@@ -665,7 +665,7 @@ enum Snapshot {
         } else if args.contains("--note") {
             root = AnyView(NoteView().frame(width: 380, height: 440))
         } else if args.contains("--history") {
-            root = AnyView(HistoryView().frame(width: 680, height: 560))
+            root = AnyView(HistoryView().frame(width: 680, height: ClaudeUsageStore.isOn ? 700 : 560))
         } else if args.contains("--limits") {
             root = AnyView(LimitsPreview())
         } else if let text = value(after: "--ai-window") {
