@@ -6,8 +6,9 @@ import AppKit
 extension LauncherModel {
     func aiSections(_ question: String) -> [LauncherSection] {
         var sections: [LauncherSection] = []
-        if !question.isEmpty {
-            sections.append(LauncherSection(id: "ai", title: "AI", items: [askItem(question)]))
+        let window = windowItem(question)
+        if !question.isEmpty || window != nil {
+            sections.append(LauncherSection(id: "ai", title: "AI", items: (question.isEmpty ? [] : [askItem(question)]) + [window].compactMap { $0 }))
         }
         if let selectedText {
             sections.append(LauncherSection(id: "selection", title: L("Seçili metin", "Selected text"),
@@ -55,6 +56,47 @@ extension LauncherModel {
                             remember: false)
     }
 
+    /// "Ask about this window": the window you were in goes along as a picture, with your question or a plain "what's
+    /// this". Only for the AIs that look at images themselves (reading only its text would miss the point).
+    func windowItem(_ question: String) -> LauncherItem? {
+        guard let engine = AIEngines.shared.resolve(ai?.engine ?? AIEngine.chosen), engine.seesImages,
+              let front = Self.frontWindow() else { return nil }
+        return LauncherItem(id: "ai:window-shot", icon: .symbol("macwindow"), title: L("Bu pencereyi sor", "Ask about this window"),
+                            subtitle: front.title.map { "\(front.app) — \($0)" } ?? front.app,
+                            accessory: engine.shortName, primaryTitle: L("Sor", "Ask"),
+                            primary: { [weak self] in self?.askAboutWindow(question) },
+                            remember: false)
+    }
+
+    /// The window behind the launcher, looked up at most once a second while you type.
+    private static var lastFront: (at: Date, window: (id: CGWindowID, app: String, title: String?)?)?
+
+    private static func frontWindow() -> (id: CGWindowID, app: String, title: String?)? {
+        if let lastFront, Date().timeIntervalSince(lastFront.at) < 1 { return lastFront.window }
+        let window = AIImages.frontWindow()
+        lastFront = (Date(), window)
+        return window
+    }
+
+    func askAboutWindow(_ question: String) {
+        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A message can't be added while an answer is still coming; the picture would be lost.
+        guard !(mode == .ai && ai?.isRunning == true) else {
+            Monitor.panelActions.flash(L("Önce cevap bitsin", "Wait for the answer to finish"))
+            return
+        }
+        Task { @MainActor [weak self] in
+            switch await AIImages.captureFrontWindow() {
+            case .success(let shot):
+                guard let self else { AIImages.remove([shot.name]); return }
+                self.ask(question.isEmpty ? L("Bu pencerede ne var? Kısaca anlat.", "What's in this window? Explain briefly.") : question,
+                         images: [shot.name])
+            case .failure(let error):
+                Monitor.panelActions.flash(error.message)
+            }
+        }
+    }
+
     func aiTaskItems(_ text: String, source: String) -> [LauncherItem] {
         let preview = text.split(whereSeparator: \.isNewline).first.map { String($0.prefix(60)) } ?? ""
         return AITextTask.allCases.map { task in
@@ -82,7 +124,7 @@ extension LauncherModel {
     // MARK: Running
 
     /// A new chat with this question, or the next message in the open one.
-    func ask(_ question: String, attachment: String? = nil, prompt: String? = nil) {
+    func ask(_ question: String, attachment: String? = nil, prompt: String? = nil, images: [String] = []) {
         let engines = AIEngines.shared
         // The CLIs are still being looked for (first open): wait for that instead of picking the wrong one.
         guard engines.searched else {
@@ -90,12 +132,12 @@ extension LauncherModel {
             Task { [weak self] in
                 for _ in 0..<100 where !engines.searched { try? await Task.sleep(for: .milliseconds(50)) }
                 guard engines.searched else { return }
-                self?.ask(question, attachment: attachment, prompt: prompt)
+                self?.ask(question, attachment: attachment, prompt: prompt, images: images)
             }
             return
         }
         if mode == .ai, let chat = ai {
-            chat.send(question, attachment: attachment, prompt: prompt)
+            chat.send(question, attachment: attachment, prompt: prompt, images: images)
             text = ""
             return
         }
@@ -106,7 +148,7 @@ extension LauncherModel {
         let chat = AIConversation(engine: engine)
         AIChatStore.shared.touch(chat)
         open(chat)
-        chat.send(question, attachment: attachment, prompt: prompt)
+        chat.send(question, attachment: attachment, prompt: prompt, images: images)
     }
 
     func open(_ chat: AIConversation) {

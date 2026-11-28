@@ -479,7 +479,24 @@ final class AIChatState {
             Monitor.panelActions.flash(L("\(name) açılamadı", "Couldn't open \(name)"))
             return
         }
-        let attachment = AIAttachment(name: name, text: AIImages.describe(""), symbol: "photo", image: stored)
+        attach(stored: stored, name: name)
+    }
+
+    /// The front window of the app behind this one, as an image.
+    func attachWindowBehind() {
+        Task { @MainActor in
+            switch await AIImages.captureFrontWindow() {
+            case .success(let shot):
+                attach(stored: shot.name, name: shot.label, symbol: "macwindow")
+                focusComposer += 1
+            case .failure(let error):
+                Monitor.panelActions.flash(error.message)
+            }
+        }
+    }
+
+    private func attach(stored: String, name: String, symbol: String = "photo") {
+        let attachment = AIAttachment(name: name, text: AIImages.describe(""), symbol: symbol, image: stored)
         attachments.append(attachment)
         Task { @MainActor in
             let text = await AIImages.text(in: stored)
@@ -1649,7 +1666,6 @@ struct AIComposer: View {
     var body: some View {
         let conversation = state.conversation
         let engine = conversation?.engine ?? state.engine
-        let model = conversation?.model ?? state.model
         let brand = engine.brand
         let running = conversation?.isRunning == true
         let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
@@ -2159,6 +2175,7 @@ private struct AddMenu: View {
             }
             Button(L("Dosya ekle…", "Add a file…"), systemImage: "doc.badge.plus") { pickFile() }
             Button(L("Ekran görüntüsü ekle", "Add a screenshot"), systemImage: "camera.viewfinder") { screenshot() }
+            Button(L("Arkadaki pencereyi ekle", "Add the window behind"), systemImage: "macwindow") { state.attachWindowBehind() }
             if NSPasteboard.general.availableType(from: [.fileURL]) == nil,
                NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil) {
                 Button(L("Panodaki görseli ekle", "Add the copied image"), systemImage: "photo.on.rectangle") {
