@@ -779,6 +779,8 @@ final class AIChatStore {
             || (LauncherPanel.shared.isVisible && LauncherPanel.shared.model.ai?.id == id)
     }
     @ObservationIgnored private var loaded = false
+    /// When the saved chats couldn't be opened, the next try waits until then.
+    @ObservationIgnored private var retryAt: Date?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     static let limit = 1_000
     /// Said once per run when old chats had to go.
@@ -799,13 +801,16 @@ final class AIChatStore {
 
     func loadIfNeeded() {
         guard !loaded else { return }
+        // After a failed try, wait a minute: this runs on every keystroke in the launcher's AI mode.
+        if let retryAt, Date() < retryAt { return }
         loaded = true
         guard Self.persists, Prefs.bool(Prefs.aiHistory), let sealed = try? Data(contentsOf: Self.file) else { return }
         // No key yet (the Keychain said no this time): leave the file alone and try again on the next use; saving
         // waits until then, so nothing is written over it.
         guard ClipVault.key != nil else {
-            Log.storage.error("chats: the Keychain key couldn't be read; they'll be opened on the next use")
+            Log.storage.error("chats: the Keychain key couldn't be read; trying again in a minute")
             loaded = false
+            retryAt = Date().addingTimeInterval(60)
             return
         }
         if let data = ClipVault.open(sealed) {
@@ -824,6 +829,7 @@ final class AIChatStore {
             SafeFile.tellKeptAside(L("Sohbetler", "Chats"), at: copy)
         } else {
             loaded = false
+            retryAt = Date().addingTimeInterval(60)
         }
     }
 

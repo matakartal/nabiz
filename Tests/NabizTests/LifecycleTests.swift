@@ -18,8 +18,12 @@ struct LifecycleTests {
         #expect(plain[Prefs.showInDock] as? Bool == true)
         #expect(plain[Prefs.mcpScripts] == nil && plain[Prefs.aiReadsMac] == nil && plain[Prefs.mcpScreen] == nil)
         #expect(Backup.restorable(settings, aiAccess: true)[Prefs.mcpScripts] as? Bool == true)
-        #expect(Backup.aiAccessTurnedOn(by: settings, current: { _ in false }) == [Prefs.aiReadsMac, Prefs.mcpScripts].sorted())
-        #expect(Backup.aiAccessTurnedOn(by: settings, current: { _ in true }).isEmpty)
+        #expect(Backup.protectedChanges(by: settings, current: { _ in false }) == [Prefs.aiReadsMac, Prefs.mcpScripts].sorted())
+        #expect(Backup.protectedChanges(by: settings, current: { _ in true }).isEmpty)
+        // Privacy text: a backup that empties the password-app exclusions needs the tick too; system keys never load.
+        let privacy: [String: Any] = [Prefs.clipboardExcluded: "", "NSWindow Frame Main": "0 0 1 1"]
+        #expect(Backup.protectedChanges(by: privacy, current: { _ in false }, currentText: { _ in "com.1password.1password" }) == [Prefs.clipboardExcluded])
+        #expect(Backup.restorable(privacy, aiAccess: false).isEmpty)
     }
 
     @Test func aProjectScriptNameRunsAsOneWord() {

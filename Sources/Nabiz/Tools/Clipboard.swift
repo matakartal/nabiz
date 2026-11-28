@@ -78,6 +78,8 @@ enum ClipVault {
     private static let service = "app.nabiz.clipboard"
     /// Read from the chat save queue as well as the main thread, so it's only touched under the lock.
     nonisolated(unsafe) private static var cached: SymmetricKey?
+    /// When the Keychain last refused: thumbnails ask for the key often, so it's asked again only after a while.
+    nonisolated(unsafe) private static var refusedAt: Date?
     private static let lock = NSLock()
 
     static var key: SymmetricKey? {
@@ -86,18 +88,21 @@ enum ClipVault {
 
     private static func loadKey() -> SymmetricKey? {
         if let cached { return cached }
+        if let refusedAt, Date().timeIntervalSince(refusedAt) < 30 { return nil }
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                     kSecAttrAccount as String: "history-key", kSecReturnData as String: true]
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecSuccess, let data = result as? Data, data.count == 32 {
+            refusedAt = nil
             cached = SymmetricKey(data: data)
             return cached
         }
         // Only a key that really isn't there is made anew. Any other answer (locked, access refused) means the key
         // exists but can't be read right now: no key this time, and the saved files stay as they are.
         guard status == errSecItemNotFound else {
-            Log.storage.error("Keychain key for saved history unavailable (status \(status, privacy: .public))")
+            if refusedAt == nil { Log.storage.error("Keychain key for saved history unavailable (status \(status, privacy: .public))") }
+            refusedAt = Date()
             return nil
         }
         let fresh = SymmetricKey(size: .bits256)
@@ -106,7 +111,13 @@ enum ClipVault {
                                   kSecAttrAccount as String: "history-key", kSecValueData as String: data,
                                   kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
                                   kSecAttrLabel as String: "Nabız clipboard history"]
-        guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { return nil }
+        let added = SecItemAdd(add as CFDictionary, nil)
+        guard added == errSecSuccess else {
+            if refusedAt == nil { Log.storage.error("Keychain key for saved history couldn't be made (status \(added, privacy: .public))") }
+            refusedAt = Date()
+            return nil
+        }
+        refusedAt = nil
         cached = fresh
         return fresh
     }
@@ -171,13 +182,14 @@ final class ClipboardHistory {
                     fileBlocked = true
                 } else if let data = ClipVault.open(sealed), let saved = try? JSONDecoder().decode([ClipItem].self, from: data) {
                     items = saved
+                    applyPendingClear()
                 } else if let copy = SafeFile.setAside(Self.file) {
                     // Another key, damaged, or from a newer version: kept aside, the history starts again.
                     SafeFile.tellKeptAside(L("Pano geçmişi", "Clipboard history"), at: copy)
                 } else {
                     fileBlocked = true
                 }
-            } else if let data = try? Data(contentsOf: Self.legacyFile) {
+            } else if let data = try? Data(contentsOf: Self.legacyFile), ClipVault.key != nil {
                 // Before 1.8: plain JSON with pictures inside. Move the pictures out, encrypt, delete the old file.
                 items = ((try? JSONDecoder().decode([ClipItem].self, from: data)) ?? []).map { item in
                     var item = item
@@ -188,8 +200,8 @@ final class ClipboardHistory {
                     }
                     return item
                 }
-                saveNow()
-                try? FileManager.default.removeItem(at: Self.legacyFile)
+                // The old file goes only once the new one is really written.
+                if saveNow() { try? FileManager.default.removeItem(at: Self.legacyFile) }
             }
         } else {
             try? FileManager.default.removeItem(at: Self.imageFolder)
@@ -332,17 +344,21 @@ final class ClipboardHistory {
 
     func save() { scheduleSave() }
 
-    func saveNow() {
+    /// True when the history is on disk as it is now.
+    @discardableResult
+    func saveNow() -> Bool {
         saveTask?.cancel()
         guard Prefs.bool(Prefs.clipboardSave) else {
             try? FileManager.default.removeItem(at: Self.file)
-            return
+            return false
         }
-        guard !fileBlocked, let data = try? JSONEncoder().encode(items), let sealed = ClipVault.seal(data) else { return }
+        guard !fileBlocked, let data = try? JSONEncoder().encode(items), let sealed = ClipVault.seal(data) else { return false }
         do {
             try sealed.write(to: Self.file, options: .atomic)
+            return true
         } catch {
             Log.storage.error("clipboard history couldn't be saved: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 
@@ -404,6 +420,21 @@ final class ClipboardHistory {
     func clear() {
         let removed = items.filter { !$0.pinned }
         items.removeAll { !$0.pinned }
+        removed.filter { $0.kind == .image }.forEach { try? FileManager.default.removeItem(at: Self.imageURL($0.id)) }
+        // The saved history couldn't be opened this run, so it can't be rewritten: remember the clear, and it's done
+        // to that file as soon as it opens, so what you cleared never comes back.
+        if fileBlocked { UserDefaults.standard.set(Date(), forKey: Self.pendingClearKey) }
+        saveNow()
+    }
+
+    private static let pendingClearKey = "clipboardPendingClear"
+
+    /// A clear asked for while the saved history couldn't be opened: everything unpinned copied before it goes.
+    private func applyPendingClear() {
+        guard let cleared = UserDefaults.standard.object(forKey: Self.pendingClearKey) as? Date else { return }
+        UserDefaults.standard.removeObject(forKey: Self.pendingClearKey)
+        let removed = items.filter { !$0.pinned && $0.date <= cleared }
+        items.removeAll { item in removed.contains { $0.id == item.id } }
         removed.filter { $0.kind == .image }.forEach { try? FileManager.default.removeItem(at: Self.imageURL($0.id)) }
         saveNow()
     }

@@ -14,10 +14,10 @@ struct LogTests {
     }
 
     @Test func aCommandThatHangsIsLogged() {
-        _ = Shell.run("/bin/sleep", ["5"], usePath: false, timeout: 0.5)
+        _ = Shell.run("/bin/sleep", ["4.25"], usePath: false, timeout: 0.5)
         let text = Log.recentText()
-        #expect(text.contains("[shell] sleep still running"))
-        #expect(!text.contains("[\"5\"]"))
+        #expect(text.contains("[shell] sleep still running after 0.5s"))
+        #expect(!text.contains("4.25"))
     }
 
     @Test func theReportStartsWithTheVersion() {

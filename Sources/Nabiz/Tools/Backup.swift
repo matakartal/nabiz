@@ -99,7 +99,7 @@ enum Backup {
             alert(L("Bu bir Nabız yedeği değil.", "This isn't a Nabız backup."), "")
             return
         }
-        let opensAI = aiAccessTurnedOn(by: settings)
+        let opensAI = protectedChanges(by: settings)
         let notes = (file["notes"] as? Data).flatMap { try? JSONDecoder().decode([Note].self, from: $0) } ?? []
         let created = (file["created"] as? Date)?.formatted(date: .abbreviated, time: .shortened) ?? "?"
         let confirm = NSAlert()
@@ -109,11 +109,12 @@ enum Backup {
         confirm.addButton(withTitle: L("Yükle", "Load"))
         confirm.addButton(withTitle: L("Vazgeç", "Cancel"))
         if !opensAI.isEmpty {
-            // A backup someone shared could open this Mac to AI apps; that takes a tick of its own, off by default.
+            // A backup someone shared could open this Mac to AI apps or loosen what stays private; that takes a tick
+            // of its own, off by default.
             confirm.showsSuppressionButton = true
-            confirm.informativeText += L("\n\nBu yedek AI izinlerini de açıyor: AI uygulamaları Mac'te işlem yapabilir, betiklerini çalıştırabilir, ekranı ya da panoyu okuyabilir. Kendi yedeğin değilse işaretleme.",
-                                         "\n\nThis backup also turns on AI permissions: AI apps could act on the Mac, run your scripts, or read the screen or the clipboard. Leave it unticked if it isn't your own backup.")
-            confirm.suppressionButton?.title = L("AI izinlerini de yükle", "Also load the AI permissions")
+            confirm.informativeText += L("\n\nBu yedek AI izinlerini ya da gizlilik ayarlarını da değiştiriyor: AI uygulamaları Mac'te işlem yapabilir, betiklerini çalıştırabilir, ekranı ya da panoyu okuyabilir; şifre uygulamalarından kopyalananlar pano geçmişine girebilir. Kendi yedeğin değilse işaretleme.",
+                                         "\n\nThis backup also changes AI permissions or privacy settings: AI apps could act on the Mac, run your scripts, or read the screen or the clipboard, and copies from password apps could be kept. Leave it unticked if it isn't your own backup.")
+            confirm.suppressionButton?.title = L("AI ve gizlilik ayarlarını da yükle", "Also load AI and privacy settings")
             confirm.suppressionButton?.state = .off
         }
         guard confirm.runModal() == .alertFirstButtonReturn else { return }
@@ -123,19 +124,31 @@ enum Backup {
         relaunch()
     }
 
-    /// Switches that let AI apps (over MCP) or the AI chat reach this Mac. Without the tick in the restore dialog they
-    /// stay as they are on this Mac, so a backup file alone never turns them on.
+    /// Switches that let AI apps (over MCP) or the AI chat reach this Mac.
     static let aiAccessKeys: Set<String> = [Prefs.mcpEnabled, Prefs.mcpCommands, Prefs.mcpNotes, Prefs.mcpClipboard,
                                             Prefs.mcpClipboardNow, Prefs.mcpScreen, Prefs.mcpScripts, Prefs.aiReadsMac]
+    /// Text that changes what stays private or what the AI is told: the apps whose copies are never kept, and the
+    /// instructions added to every chat.
+    static let privacyKeys: Set<String> = [Prefs.clipboardExcluded, Prefs.aiInstructions]
+    /// Without the tick in the restore dialog these stay as they are on this Mac, so a backup file alone never
+    /// changes them.
+    static var protectedKeys: Set<String> { aiAccessKeys.union(privacyKeys) }
 
-    /// The settings a restore writes: everything but the skipped keys, and the AI switches only when asked.
+    /// The settings a restore writes: everything but the skipped and system keys, and the protected ones only when
+    /// asked.
     static func restorable(_ settings: [String: Any], aiAccess: Bool) -> [String: Any] {
-        settings.filter { key, _ in !skipped.contains(key) && (aiAccess || !aiAccessKeys.contains(key)) }
+        settings.filter { key, _ in
+            !skipped.contains(key) && !key.hasPrefix("NS") && (aiAccess || !protectedKeys.contains(key))
+        }
     }
 
-    /// The AI switches the backup would turn on that are off on this Mac now.
-    static func aiAccessTurnedOn(by settings: [String: Any], current: (String) -> Bool = { Prefs.bool($0) }) -> [String] {
-        aiAccessKeys.filter { (settings[$0] as? Bool) == true && !current($0) }.sorted()
+    /// The protected settings the backup would change: AI switches it turns on that are off here, and privacy text
+    /// that differs from this Mac's.
+    static func protectedChanges(by settings: [String: Any], current: (String) -> Bool = { Prefs.bool($0) },
+                                 currentText: (String) -> String = { Prefs.string($0) }) -> [String] {
+        let switches = aiAccessKeys.filter { (settings[$0] as? Bool) == true && !current($0) }
+        let texts = privacyKeys.filter { key in (settings[key] as? String).map { $0 != currentText(key) } ?? false }
+        return switches.union(texts).sorted()
     }
 
     /// Opens Nabız again a moment after it quits, so everything reads the new settings.

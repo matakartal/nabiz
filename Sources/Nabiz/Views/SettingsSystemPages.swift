@@ -715,7 +715,6 @@ struct CalendarPage: View {
 struct AboutPage: View {
     /// Read once; cleared after reporting so the button goes away.
     @State private var lastCrash = CrashReporter.latest
-
     @State private var copiedLog = false
 
     private func copyLog() {
@@ -728,6 +727,7 @@ struct AboutPage: View {
             copiedLog = false
         }
     }
+
     var body: some View {
         VStack(spacing: Theme.Spacing.m) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
@@ -743,10 +743,10 @@ struct AboutPage: View {
                 .font(Theme.small).foregroundStyle(Theme.textMuted).multilineTextAlignment(.center)
             HStack(spacing: Theme.Spacing.l) {
                 Button(L("Neler yapabilir?", "What can it do?")) { HelpWindow.show() }
-                if let crash = lastCrash {
                 Button(copiedLog ? L("Kopyalandı", "Copied") : L("Günlüğü kopyala", "Copy the log")) { copyLog() }
                     .help(L("Bu açılıştan beri Nabız'ın kaydettiği hataları panoya kopyalar; bir sorunu bildirirken ekle. Yazdığın, kopyaladığın ya da sorduğun şeyler içinde olmaz.",
                             "Copies the problems Nabız noted since it opened, to add when you report one. What you type, copy or ask is never in it."))
+                if let crash = lastCrash {
                     Button(L("Son çökmeyi bildir (\(crash.date.formatted(date: .abbreviated, time: .omitted)))",
                              "Report the last crash (\(crash.date.formatted(date: .abbreviated, time: .omitted)))")) {
                         CrashReporter.report(crash.url)

@@ -784,15 +784,22 @@ enum AIFetch {
     /// others, not even for a moment.
     private static func writePrivately(_ data: Data, to path: String) {
         let temp = path + ".nabiz-\(UUID().uuidString.prefix(8))"
-        guard FileManager.default.createFile(atPath: temp, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
-        if rename(temp, path) != 0 { try? FileManager.default.removeItem(atPath: temp) }
+        // Created with its permissions, new and only for you, before a single byte goes in.
+        let fd = open(temp, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { return }
+        let written = data.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+        close(fd)
+        guard written == data.count, rename(temp, path) == 0 else {
+            unlink(temp)
+            return
+        }
     }
 
     static func grok(_ account: AIAccount) async -> AIStatus {
         var status = AIStatus(account: account)
         let file = account.file ?? NSHomeDirectory() + "/.grok/auth.json"
         guard let data = FileManager.default.contents(atPath: file),
-              var all = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let all = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let (entryKey, entry) = all.compactMap({ key, value in (value as? [String: Any]).map { (key, $0) } })
                   .first(where: { $0.1["key"] is String }),
               var token = entry["key"] as? String
@@ -824,9 +831,10 @@ enum AIFetch {
             }
             // The CLI may have renewed it meanwhile: then its newer pair stays and ours isn't written over it.
             let now = FileManager.default.contents(atPath: file).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            if ((now?[entryKey] as? [String: Any])?["refresh_token"] as? String) == refresh {
-                all[entryKey] = updated
-                if let out = try? JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys]) {
+            if var current = now, ((current[entryKey] as? [String: Any])?["refresh_token"] as? String) == refresh {
+                // Onto the file as it is now, so anything else the CLI changed meanwhile stays.
+                current[entryKey] = updated
+                if let out = try? JSONSerialization.data(withJSONObject: current, options: [.prettyPrinted, .sortedKeys]) {
                     writePrivately(out, to: file)
                 }
             }

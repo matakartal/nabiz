@@ -40,7 +40,7 @@ extension MCPTools {
             },
             MCPTool(name: "recording_list", title: "List screen recordings",
                     description: "Nabız's screen recordings, newest first: id, date, length and size.",
-                    group: .commands,
+                    group: .recording,
                     properties: ["limit": ["type": "integer", "minimum": 1, "maximum": 50]]) { args in
                 json(RecStore.all().prefix(min(max(int(args["limit"]) ?? 10, 1), 50)).map(summary))
             },

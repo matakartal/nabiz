@@ -73,7 +73,7 @@ enum Shell {
         }
         if !wait(exited, timeout) {
             // Ask politely first; a tool that ignores it (or is stuck in the kernel) is killed.
-            Log.shell.error("\(tool, privacy: .public) still running after \(Int(timeout))s, stopping it")
+            Log.shell.error("\(tool, privacy: .public) still running after \(timeout, format: .fixed(precision: 1))s, stopping it")
             process.terminate()
             if !wait(exited, 2) {
                 Log.shell.error("\(tool, privacy: .public) ignored the stop, killing it")

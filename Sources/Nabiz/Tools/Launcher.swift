@@ -1860,7 +1860,8 @@ extension LauncherModel {
         if item.id.hasPrefix("file:") {
             let url = URL(fileURLWithPath: String(item.id.dropFirst(5)))
             list.append(LauncherAction(id: "quickLook", title: L("Hızlı bakış", "Quick Look"), symbol: "eye", group: main) {
-                Task { _ = await Toolbox.run("/usr/bin/qlmanage", ["-p", url.path], timeout: .infinity) }
+                // Stays open until you close it, so it's started and not waited for.
+                _ = try? Process.run(URL(fileURLWithPath: "/usr/bin/qlmanage"), arguments: ["-p", url.path])
             })
             list.append(LauncherAction(id: "copyFile", title: L("Dosyayı kopyala", "Copy the file"), symbol: "doc.on.doc", group: main) { [weak self] in
                 NSPasteboard.general.clearContents()
