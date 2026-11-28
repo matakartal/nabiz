@@ -6,6 +6,14 @@ import Testing
 /// What the AI limits keep, pick and announce when readings fail, accounts compete or windows reset.
 @Suite("AI limits")
 struct AILimitsTests {
+    @Test func grokRenewsOnlyAtXAI() {
+        #expect(AIFetch.grokTokenURL("https://auth.x.ai")?.absoluteString == "https://auth.x.ai/oauth2/token")
+        #expect(AIFetch.grokTokenURL("https://auth.x.ai/")?.absoluteString == "https://auth.x.ai/oauth2/token")
+        for bad in ["http://auth.x.ai", "https://evil.example", "https://x.ai.evil.example", "https://evilx.ai", "auth.x.ai", ""] {
+            #expect(AIFetch.grokTokenURL(bad) == nil, "\(bad)")
+        }
+    }
+
     private func status(_ account: AIAccount, used: [Double], problem: String? = nil) -> AIStatus {
         var status = AIStatus(account: account)
         status.limits = used.enumerated().map { AILimit(id: "l\($0.offset)", label: "L", used: $0.element, resetsAt: nil, primary: $0.offset == 0) }

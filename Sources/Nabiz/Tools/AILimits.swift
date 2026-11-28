@@ -773,6 +773,21 @@ enum AIFetch {
 
     // MARK: Grok
 
+    /// The refresh token goes only to xAI's own sign-in server over HTTPS, whatever address auth.json names.
+    static func grokTokenURL(_ issuer: String) -> URL? {
+        guard let base = URL(string: issuer), base.scheme == "https", let host = base.host?.lowercased(),
+              ["x.ai", "grok.com"].contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
+        return URL(string: issuer.hasSuffix("/") ? issuer + "oauth2/token" : issuer + "/oauth2/token")
+    }
+
+    /// Written to a new file that only you can read, then moved into place, so the tokens are never readable by
+    /// others, not even for a moment.
+    private static func writePrivately(_ data: Data, to path: String) {
+        let temp = path + ".nabiz-\(UUID().uuidString.prefix(8))"
+        guard FileManager.default.createFile(atPath: temp, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
+        if rename(temp, path) != 0 { try? FileManager.default.removeItem(atPath: temp) }
+    }
+
     static func grok(_ account: AIAccount) async -> AIStatus {
         var status = AIStatus(account: account)
         let file = account.file ?? NSHomeDirectory() + "/.grok/auth.json"
@@ -791,7 +806,7 @@ enum AIFetch {
             // even if xAI replaced the refresh token.
             guard let refresh = entry["refresh_token"] as? String,
                   let client = entry["oidc_client_id"] as? String,
-                  let issuer = entry["oidc_issuer"] as? String, let url = URL(string: issuer + "/oauth2/token"),
+                  let issuer = entry["oidc_issuer"] as? String, let url = grokTokenURL(issuer),
                   let fresh = await renew(url, ["grant_type": "refresh_token", "refresh_token": refresh, "client_id": client]),
                   let access = fresh["access_token"] as? String
             else {
@@ -807,10 +822,13 @@ enum AIFetch {
                 formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
                 updated["expires_at"] = formatter.string(from: Date().addingTimeInterval(seconds))
             }
-            all[entryKey] = updated
-            if let out = try? JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys]) {
-                try? out.write(to: URL(fileURLWithPath: file), options: .atomic)
-                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file)
+            // The CLI may have renewed it meanwhile: then its newer pair stays and ours isn't written over it.
+            let now = FileManager.default.contents(atPath: file).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            if ((now?[entryKey] as? [String: Any])?["refresh_token"] as? String) == refresh {
+                all[entryKey] = updated
+                if let out = try? JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys]) {
+                    writePrivately(out, to: file)
+                }
             }
         }
         func get(_ path: String) -> URLRequest {
