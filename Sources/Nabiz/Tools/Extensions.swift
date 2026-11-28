@@ -92,6 +92,19 @@ final class Extensions {
         let icon: String?
         /// Up to three values asked for in the launcher before it runs, passed as $1 $2 $3.
         var arguments: [ScriptArgument] = []
+        /// How its output is shown ("# @raycast.mode compact"); without one it is copied and its first line shown.
+        var mode: OutputMode?
+    }
+
+    /// Raycast's output modes. `inline` (output inside the row, refreshed) is shown like no mode at all.
+    enum OutputMode: String, Sendable {
+        /// The output in full, inside the launcher, to read and copy.
+        case fullOutput
+        /// The last line, shown briefly when it ends.
+        case compact
+        /// Like compact, but the launcher closes as soon as it starts.
+        case silent
+        case inline
     }
 
     /// `# @raycast.argument1 { "type": "text", "placeholder": "Query", "optional": true }`.
@@ -153,6 +166,7 @@ final class Extensions {
         var title = fallback
         var icon: String?
         var arguments: [Int: ScriptArgument] = [:]
+        var mode: OutputMode?
         for line in head.split(separator: "\n") {
             let text = line.trimmingCharacters(in: .whitespaces)
             for tag in ["@nabiz.title", "@raycast.title"] where text.contains(tag) {
@@ -160,6 +174,9 @@ final class Extensions {
             }
             for tag in ["@nabiz.icon", "@raycast.icon"] where text.contains(tag) {
                 icon = text.components(separatedBy: tag).last?.trimmingCharacters(in: .whitespaces)
+            }
+            for tag in ["@nabiz.mode", "@raycast.mode"] where text.contains(tag) {
+                mode = (text.components(separatedBy: tag).last?.trimmingCharacters(in: .whitespaces)).flatMap(OutputMode.init(rawValue:))
             }
             for number in 1...3 {
                 for tag in ["@nabiz.argument\(number)", "@raycast.argument\(number)"] where text.contains(tag) {
@@ -169,7 +186,7 @@ final class Extensions {
             }
         }
         return Script(path: path, title: title, icon: icon?.count == 1 ? icon : nil,
-                      arguments: arguments.keys.sorted().compactMap { arguments[$0] })
+                      arguments: arguments.keys.sorted().compactMap { arguments[$0] }, mode: mode)
     }
 
     /// Runs a shortcut; what it outputs is copied and shown, and a failure says why.
@@ -188,24 +205,42 @@ final class Extensions {
         }
     }
 
-    /// Runs a script with your login shell's PATH, its arguments as $1…; whatever it prints is copied and shown.
+    /// Runs a script with your login shell's PATH, its arguments as $1…, and hands back its exit status and output.
     /// The values reach the script as separate arguments, never inside a shell line.
-    func run(_ script: Script, arguments: [String] = [], finished: @escaping @MainActor () -> Void = {}) {
+    func run(_ script: Script, arguments: [String] = [], finished: @escaping @MainActor (Int32, String) -> Void) {
         let path = script.path
         let executable = FileManager.default.isExecutableFile(atPath: path)
         let shellArguments = executable ? ["-lc", "exec \"$0\" \"$@\"", path] + arguments : ["-l", path] + arguments
         execute(title: script.title, executable: "/bin/zsh", arguments: shellArguments,
-                directory: URL(fileURLWithPath: path).deletingLastPathComponent(), timeout: Self.timeout) { status, output in
-            finished()
-            if status != 0 {
-                Monitor.panelActions.flash(L("Betik hata verdi", "Script failed") + (output.isEmpty ? "" : ": " + String(output.prefix(50))))
-            } else if output.isEmpty {
-                Monitor.panelActions.flash(L("\(script.title) çalıştı", "\(script.title) ran"))
-            } else {
-                ClipboardHistory.shared.writeOwn(output)
-                Monitor.panelActions.flash(String(output.split(separator: "\n").first?.prefix(60) ?? ""))
-            }
+                directory: URL(fileURLWithPath: path).deletingLastPathComponent(), timeout: Self.timeout, done: finished)
+    }
+
+    /// A script without a mode: whatever it prints is copied, and its first line shown.
+    static func report(_ script: Script, status: Int32, output: String) {
+        if status != 0 {
+            Monitor.panelActions.flash(L("Betik hata verdi", "Script failed") + (output.isEmpty ? "" : ": " + String(output.prefix(50))))
+        } else if output.isEmpty {
+            Monitor.panelActions.flash(L("\(script.title) çalıştı", "\(script.title) ran"))
+        } else {
+            ClipboardHistory.shared.writeOwn(output)
+            Monitor.panelActions.flash(String(output.split(separator: "\n").first?.prefix(60) ?? ""))
         }
+    }
+
+    /// Compact and silent scripts: only the last line is shown, and nothing is copied.
+    static func reportLastLine(_ script: Script, status: Int32, output: String) {
+        let line = lastLine(output)
+        if status != 0 {
+            Monitor.panelActions.flash(L("Betik hata verdi", "Script failed") + (line.map { ": " + $0 } ?? ""))
+        } else {
+            Monitor.panelActions.flash(line ?? L("\(script.title) çalıştı", "\(script.title) ran"))
+        }
+    }
+
+    /// The last line that says something, short enough for the menu bar.
+    nonisolated static func lastLine(_ output: String) -> String? {
+        output.split(whereSeparator: \.isNewline).last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            .map { String($0.trimmingCharacters(in: .whitespaces).prefix(60)) }
     }
 
     /// Stops what is running (Esc in the launcher).

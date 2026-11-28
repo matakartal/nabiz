@@ -268,6 +268,7 @@ enum SettingsIndex {
         .init(.launcher, "launcher.main", "Başlatıcıyı aç", "Open the launcher", "raycast spotlight"),
         .init(.launcher, "launcher.main", "Uygulamaları ara", "Search apps", "app"),
         .init(.launcher, "launcher.main", "Başlatıcıda pano öğeleri", "Clipboard items in the launcher", "pano clipboard"),
+        .init(.launcher, "launcher.main", "Açık pencereler arasında geç", "Switch between open windows", "pencere window switcher geçiş alt tab"),
         .init(.launcher, "launcher.search", "Varsayılan arama motoru", "Default search engine", "web google duckduckgo bing arama search"),
         .init(.launcher, "launcher.quicklinks", "Hızlı bağlantılar", "Quicklinks", "web arama google github url kısaltma keyword"),
         .init(.launcher, "launcher.bindings", "Kendi kısayolların ve takma adların", "Your shortcuts and aliases", "alias hotkey"),

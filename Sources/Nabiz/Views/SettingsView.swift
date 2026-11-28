@@ -2605,6 +2605,7 @@ private struct LauncherPage: View {
     @AppStorage(Prefs.hotkey) private var hotkey = true
     @AppStorage(Prefs.launcherApps) private var apps = true
     @AppStorage(Prefs.launcherClipboard) private var clips = true
+    @AppStorage(Prefs.launcherWindows) private var windows = true
     @AppStorage(Prefs.launcherSearch) private var searchEngine = "g"
     private let store = LauncherStore.shared
 
@@ -2615,10 +2616,11 @@ private struct LauncherPage: View {
                 Toggle(L("⌃⌥Boşluk ile aç", "Open with ⌃⌥Space"), isOn: $hotkey)
                 Toggle(L("Uygulamaları ara", "Search apps"), isOn: $apps)
                 Toggle(L("Pano öğelerini göster", "Show clipboard items"), isOn: $clips)
+                Toggle(L("Açık pencereleri göster", "Show open windows"), isOn: $windows)
                 Button(L("Başlatıcıyı aç", "Open the launcher")) { LauncherPanel.shared.show() }
             } footer: {
-                Footnote(L("Yaz: uygulama adı, komut (kilitle, uyut, sol yarı…), hesap (12*4, 100 usd, 5 km mi), \"25 dk\" zamanlayıcı ya da \"g kelime\" ile web araması. ↑↓ seç, ↩ çalıştır, ⌘↩ ikinci işlem, esc kapat.",
-                           "Type an app name, a command (lock, sleep, left half…), maths (12*4, 100 usd, 5 km mi), \"25 min\" for a timer or \"g words\" to search the web. ↑↓ to pick, ↩ to run, ⌘↩ for the second action, esc to close."))
+                Footnote(L("Yaz: uygulama adı, komut (kilitle, uyut, sol yarı…), hesap (12*4, 100 usd, 5 km mi), \"25 dk\" zamanlayıcı ya da \"g kelime\" ile web araması. \"pencere\" tüm açık pencereleri listeler. ↑↓ seç, ↩ çalıştır, ⌘↩ ikinci işlem, esc kapat.",
+                           "Type an app name, a command (lock, sleep, left half…), maths (12*4, 100 usd, 5 km mi), \"25 min\" for a timer or \"g words\" to search the web. \"windows\" lists every open window. ↑↓ to pick, ↩ to run, ⌘↩ for the second action, esc to close."))
             }
             SettingsSection("launcher.search") {
                 Picker(L("Varsayılan arama motoru", "Default search engine"), selection: $searchEngine) {
@@ -2779,8 +2781,8 @@ private struct ExtensionsSection: View {
         } header: {
             SectionTitle(L("Dosyalar, kestirmeler ve betikler", "Files, Shortcuts and scripts"))
         } footer: {
-            Footnote(L("\"/\" ile başlarsan yalnızca dosyalar aranır (Spotlight dizini). Betik klasörüne koyduğun her .sh, .py ya da çalıştırılabilir dosya başlatıcıda bir komut olur; yazdığı çıktı panoya kopyalanır. Başlık için ilk satırlara \"# @nabiz.title Adı\" yaz.",
-                       "Start with \"/\" to search only files (Spotlight's index). Every .sh, .py or executable in the scripts folder becomes a launcher command; whatever it prints is copied. Add \"# @nabiz.title Name\" near the top for its title."))
+            Footnote(L("\"/\" ile başlarsan yalnızca dosyalar aranır (Spotlight dizini). Betik klasörüne koyduğun her .sh, .py ya da çalıştırılabilir dosya başlatıcıda bir komut olur; yazdığı çıktı panoya kopyalanır. Başlık için ilk satırlara \"# @nabiz.title Adı\" yaz; \"# @nabiz.mode fullOutput\" çıktının tamamını başlatıcıda gösterir, \"compact\" yalnızca son satırını.",
+                       "Start with \"/\" to search only files (Spotlight's index). Every .sh, .py or executable in the scripts folder becomes a launcher command; whatever it prints is copied. Add \"# @nabiz.title Name\" near the top for its title; \"# @nabiz.mode fullOutput\" shows all of the output in the launcher, \"compact\" only its last line."))
         }
         .onAppear { extensions.refreshIfNeeded(force: true) }
     }
@@ -3138,8 +3140,8 @@ private struct SnippetsPage: View {
                     store.save(snippet: Snippet(keyword: "", name: L("Yeni parçacık", "New snippet"), text: ""))
                 } label: { Label(L("Parçacık ekle", "Add a snippet"), systemImage: "plus") }
             } footer: {
-                Footnote(L("Başlatıcıda kısaltmayı ya da adını yaz, ↩ ile yapıştır. Metinde {date} bugünün tarihi, {time} saat, {clipboard} panodaki metin olur; {cursor} imlecin duracağı yer. Örnek: imza, adres, IBAN açıklaması, sık yazdığın yanıtlar.",
-                           "Type the keyword or name in the launcher and press ↩ to paste. In the text, {date} becomes today's date, {time} the time and {clipboard} what's on the clipboard; {cursor} is where the cursor ends up. Good for a signature, an address, replies you write often."))
+                Footnote(L("Başlatıcıda kısaltmayı ya da adını yaz, ↩ ile yapıştır. Metinde {date} bugünün tarihi, {time} saat, {clipboard} panodaki metin, {selection} seçili metin olur; {cursor} imlecin duracağı yer. {argument Ad} yapıştırmadan önce sorulur. Örnek: imza, adres, IBAN açıklaması, sık yazdığın yanıtlar.",
+                           "Type the keyword or name in the launcher and press ↩ to paste. In the text, {date} becomes today's date, {time} the time, {clipboard} what's on the clipboard and {selection} the selected text; {cursor} is where the cursor ends up. {argument Name} is asked for before pasting. Good for a signature, an address, replies you write often."))
             }
             SettingsSection("snippets.expand") {
                 Toggle(L("Her uygulamada genişlet", "Expand in any app"), isOn: Binding(get: { expand }, set: { on in

@@ -1,6 +1,8 @@
 // Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
 import AppKit
+import QuickLookThumbnailing
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The launcher: one field for apps, commands, maths, snippets, quicklinks and the clipboard. ⌃⌥Space opens it,
 /// ⌃⌥V opens it on the clipboard history. It floats over everything without taking focus from the app in front,
@@ -29,7 +31,9 @@ final class LauncherPanel {
             // An answer still being written keeps going; it's in the chat history.
             model.ai = nil
             // Read before the launcher takes the keyboard, while the app in front still has its selection.
-            model.selectedText = Prefs.bool(Prefs.aiAsk) ? SelectedText.read() : nil
+            // Needed for AI, and for a snippet with {selection}.
+            let wanted = Prefs.bool(Prefs.aiAsk) || LauncherStore.shared.snippets.contains { $0.text.contains("{selection}") }
+            model.selectedText = wanted ? SelectedText.read() : nil
         }
         model.reset(mode: mode, text: text)
         model.cameFromLauncher = false
@@ -105,6 +109,17 @@ final class LauncherPanel {
     private func handle(keyCode: UInt16, flags: NSEvent.ModifierFlags, key: String?) -> Bool {
         let command = flags.contains(.command)
         let shift = flags.contains(.shift)
+        // A script's output on screen: ↩ copies it, Esc goes back to the list; typing goes back too (in the model).
+        if model.scriptOutput != nil {
+            switch Int(keyCode) {
+            case 36, 76: model.copyScriptOutput()
+            case 53: model.scriptOutput = nil
+            default:
+                if command && key == "w" { close(); return true }
+                return command ? edit(key) : false
+            }
+            return true
+        }
         if command && key == "k" {
             model.togglePalette()
             return true
@@ -209,17 +224,32 @@ struct LauncherView: View {
             }
             if model.mode == .ai, let chat = model.ai {
                 AITranscriptView(conversation: chat, compact: true)
-            } else if model.mode == .clipboard {
-                HStack(spacing: 0) {
-                    list(sections, selectedID: selectedID, items: items).frame(width: Theme.launcherList)
-                    Rectangle().fill(Theme.hairline).frame(width: 1)
-                    ClipPreview(clip: items.first { $0.id == selectedID }?.clip)
-                }
+            } else if let output = model.scriptOutput {
+                ScriptOutputView(output: output)
             } else {
-                list(sections, selectedID: selectedID, items: items)
+                // One list whose width changes, so moving onto a file or note keeps its scroll position.
+                let selected = items.first { $0.id == selectedID }
+                let previewing = model.mode == .clipboard || selected?.preview != nil
+                HStack(spacing: 0) {
+                    list(sections, selectedID: selectedID, items: items, narrow: previewing)
+                        .frame(width: previewing ? Theme.launcherList : Theme.launcherWidth)
+                    if model.mode == .clipboard {
+                        Rectangle().fill(Theme.hairline).frame(width: 1)
+                        ClipPreview(clip: selected?.clip)
+                    } else if let preview = selected?.preview {
+                        Rectangle().fill(Theme.hairline).frame(width: 1)
+                        ItemPreview(preview: preview)
+                    }
+                }
             }
             Rectangle().fill(Theme.hairline).frame(height: 1)
-            if model.mode == .ai, let chat = model.ai { aiFooter(chat) } else { footer(items.first { $0.id == selectedID }) }
+            if model.mode == .ai, let chat = model.ai {
+                aiFooter(chat)
+            } else if let output = model.scriptOutput {
+                outputFooter(output)
+            } else {
+                footer(items.first { $0.id == selectedID })
+            }
         }
         .frame(width: Theme.launcherWidth, height: Theme.launcherHeight)
         .appearanceRoot()
@@ -325,7 +355,7 @@ struct LauncherView: View {
         .frame(height: Theme.launcherFooter)
     }
 
-    private func list(_ sections: [LauncherSection], selectedID: String?, items: [LauncherItem]) -> some View {
+    private func list(_ sections: [LauncherSection], selectedID: String?, items: [LauncherItem], narrow: Bool) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -341,7 +371,7 @@ struct LauncherView: View {
                                 model.selectedID = item.id
                                 model.runPrimary()
                             } label: {
-                                LauncherRow(item: item, selected: item.id == selectedID, compact: model.mode == .clipboard)
+                                LauncherRow(item: item, selected: item.id == selectedID, compact: narrow)
                             }
                             .buttonStyle(.plain)
                             .focusable(false)
@@ -378,6 +408,26 @@ struct LauncherView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Theme.Spacing.xxl)
+    }
+
+    /// Under a script's output: whose it is and how it ended, and copying it.
+    private func outputFooter(_ output: ScriptOutput) -> some View {
+        HStack(spacing: Theme.Spacing.l) {
+            Text(verbatim: output.title).foregroundStyle(Theme.text).lineLimit(1)
+            Text(output.status == 0 ? L("bitti", "finished") : L("hata verdi (çıkış \(output.status))", "failed (exit \(output.status))"))
+                .foregroundStyle(output.status == 0 ? Theme.textMuted : Theme.danger)
+                .monospacedDigit().lineLimit(1)
+            Spacer()
+            Button(L("Kopyala", "Copy")) { model.copyScriptOutput() }
+                .buttonStyle(TextButtonStyle(font: Theme.small, color: Theme.accent))
+                .disabled(output.text.isEmpty)
+            KeyHint(keys: "↩", title: L("Kopyala", "Copy"), strong: true)
+            Rectangle().fill(Theme.hairline).frame(width: 1, height: Theme.Spacing.l)
+            KeyHint(keys: "esc", title: L("Geri", "Back"), strong: false)
+        }
+        .font(Theme.small)
+        .padding(.horizontal, Theme.Spacing.l)
+        .frame(height: Theme.launcherFooter)
     }
 
     private func footer(_ item: LauncherItem?) -> some View {
@@ -595,30 +645,53 @@ private struct ClipIcon: View {
     }
 }
 
+/// The right-hand pane: the thing in full, scrollable, over a few facts about it.
+private struct PreviewPane<Content: View>: View {
+    let info: [(title: String, value: String)]
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                content.frame(maxWidth: .infinity, alignment: .topLeading).padding(Theme.Spacing.l)
+            }
+            .scrollIndicators(.never)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+            VStack(spacing: Theme.Spacing.xs) {
+                ForEach(info.indices, id: \.self) { index in
+                    HStack {
+                        Text(verbatim: info[index].title).foregroundStyle(Theme.textMuted)
+                        Spacer()
+                        Text(verbatim: info[index].value).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                            .help(info[index].value)
+                    }
+                    .font(Theme.small)
+                }
+            }
+            .padding(Theme.Spacing.l)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 /// The clipboard item in full: its text, picture, colour or files, and where and when it was copied.
 private struct ClipPreview: View {
     let clip: ClipItem?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let clip {
-                ScrollView {
-                    content(clip).frame(maxWidth: .infinity, alignment: .topLeading).padding(Theme.Spacing.l)
-                }
-                .scrollIndicators(.never)
-                Rectangle().fill(Theme.hairline).frame(height: 1)
-                VStack(spacing: Theme.Spacing.xs) {
-                    info(L("Kaynak", "From"), clip.app ?? "—")
-                    info(L("Zaman", "Copied"), clip.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Format.locale)))
-                    if let text = clip.text { info(L("Karakter", "Characters"), "\(text.count)") }
-                    if clip.rtf != nil || clip.html != nil { info(L("Biçim", "Format"), L("Biçimli metin", "Formatted text")) }
-                }
-                .padding(Theme.Spacing.l)
-            } else {
-                Spacer()
-            }
+        if let clip {
+            PreviewPane(info: info(clip)) { content(clip) }
+        } else {
+            Spacer().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func info(_ clip: ClipItem) -> [(title: String, value: String)] {
+        var list = [(L("Kaynak", "From"), clip.app ?? "—"),
+                    (L("Zaman", "Copied"), clip.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Format.locale)))]
+        if let text = clip.text { list.append((L("Karakter", "Characters"), "\(text.count)")) }
+        if clip.rtf != nil || clip.html != nil { list.append((L("Biçim", "Format"), L("Biçimli metin", "Formatted text"))) }
+        return list
     }
 
     @ViewBuilder private func content(_ clip: ClipItem) -> some View {
@@ -645,14 +718,98 @@ private struct ClipPreview: View {
                 .textSelection(.enabled)
         }
     }
+}
 
-    private func info(_ title: String, _ value: String) -> some View {
-        HStack {
-            Text(verbatim: title).foregroundStyle(Theme.textMuted)
-            Spacer()
-            Text(verbatim: value).foregroundStyle(Theme.text).lineLimit(1)
+/// Everything a full-output script printed, scrollable and selectable.
+private struct ScriptOutputView: View {
+    let output: ScriptOutput
+
+    var body: some View {
+        ScrollView {
+            Group {
+                if output.text.isEmpty {
+                    Text(L("Çıktı yok", "No output")).font(Theme.body).foregroundStyle(Theme.textMuted)
+                } else {
+                    Text(verbatim: output.text).font(Theme.code).foregroundStyle(Theme.text).textSelection(.enabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(Theme.Spacing.l)
         }
-        .font(Theme.small)
+        .scrollIndicators(.never)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// A file, note or snippet in full, beside the list, like a clipboard item.
+private struct ItemPreview: View {
+    let preview: LauncherPreview
+
+    var body: some View {
+        switch preview {
+        case .file(let url):
+            FilePreview(url: url)
+        case .note(let id):
+            if let note = NoteStore.shared.notes.first(where: { $0.id == id }) {
+                PreviewPane(info: [
+                    (L("Değişti", "Changed"), note.modified.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Format.locale))),
+                    (L("Karakter", "Characters"), "\(note.text.count)"),
+                ]) {
+                    Text(verbatim: note.text).font(Theme.body).foregroundStyle(Theme.text).textSelection(.enabled)
+                }
+            }
+        case .snippet(let snippet):
+            let asks = snippet.arguments.enumerated().map { $1.name ?? L("Değer \($0 + 1)", "Value \($0 + 1)") }
+            PreviewPane(info: [(L("Kısaltma", "Keyword"), snippet.keyword.isEmpty ? "—" : snippet.keyword)]
+                + (asks.isEmpty ? [] : [(L("Sorulan", "Asks for"), asks.joined(separator: ", "))])) {
+                // As written, placeholders and all, so it's clear what will be asked and filled in.
+                Text(verbatim: snippet.text).font(Theme.code).foregroundStyle(Theme.text).textSelection(.enabled)
+            }
+        }
+    }
+}
+
+/// A file's Quick Look picture, or the start of it when it is text, read off the main thread.
+private struct FilePreview: View {
+    let url: URL
+    @State private var loaded: Thumbnails.FileLook?
+
+    var body: some View {
+        PreviewPane(info: info) {
+            if let text = loaded?.facts.text {
+                Text(verbatim: text).font(Theme.code).foregroundStyle(Theme.text).textSelection(.enabled)
+            } else if let image = loaded?.image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: .infinity, maxHeight: Theme.launcherHeight / 2)
+            }
+        }
+        .task(id: url) {
+            // The last file's look must not stay up while this one loads.
+            loaded = Thumbnails.kept(url)
+            guard loaded == nil else { return }
+            // The facts first; Quick Look can take a moment longer.
+            var look = Thumbnails.FileLook(facts: await Thumbnails.facts(url))
+            loaded = look
+            if look.facts.text == nil {
+                look.image = await Thumbnails.quickLook(url)
+                guard !Task.isCancelled else { return }
+                loaded = look
+            }
+            Thumbnails.keep(url, look)
+        }
+    }
+
+    private var info: [(title: String, value: String)] {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        var list = [(L("Konum", "Where"), url.deletingLastPathComponent().path.replacingOccurrences(of: home, with: "~"))]
+        if let facts = loaded?.facts {
+            if let kind = facts.kind { list.insert((L("Tür", "Kind"), kind), at: 0) }
+            if let size = facts.size { list.append((L("Boyut", "Size"), size)) }
+            if let modified = facts.modified {
+                list.append((L("Değişti", "Changed"), modified.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Format.locale))))
+            }
+        }
+        return list
     }
 }
 
@@ -694,6 +851,68 @@ enum Thumbnails {
     static func clear() {
         cache.removeAll()
         previews.removeAll()
+        files.removeAll()
+    }
+
+    /// What the preview pane shows for a file.
+    struct FileLook {
+        var facts: FileFacts
+        var image: NSImage?
+    }
+
+    /// Read off the main thread: what kind, how big, when changed, and the start of a text file.
+    struct FileFacts: Sendable {
+        var text: String?
+        var kind: String?
+        var size: String?
+        var modified: Date?
+    }
+
+    /// The last few files looked at, so arrowing back and forth doesn't read them again.
+    private static var files: [(path: String, look: FileLook)] = []
+
+    static func kept(_ url: URL) -> FileLook? { files.first { $0.path == url.path }?.look }
+
+    static func keep(_ url: URL, _ look: FileLook) {
+        files.removeAll { $0.path == url.path }
+        files.insert((url.path, look), at: 0)
+        if files.count > 6 { files.removeLast() }
+    }
+
+    static func facts(_ url: URL) async -> FileFacts {
+        await Task.detached(priority: .userInitiated) { readFile(url) }.value
+    }
+
+    static func quickLook(_ url: URL) async -> NSImage? {
+        let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 320, height: 320), scale: 2,
+                                                   representationTypes: .all)
+        return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+    }
+
+    /// The first lines of a text file: a few kilobytes, never the whole file.
+    nonisolated static let textLimit = 16_384
+
+    nonisolated private static func readFile(_ url: URL) -> FileFacts {
+        let values = try? url.resourceValues(forKeys: [.localizedTypeDescriptionKey, .fileSizeKey, .contentModificationDateKey,
+                                                       .contentTypeKey, .isDirectoryKey])
+        var facts = FileFacts(kind: values?.localizedTypeDescription, modified: values?.contentModificationDate)
+        let folder = values?.isDirectory == true
+        if !folder, let bytes = values?.fileSize {
+            facts.size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+        }
+        // Rich text is text too, but its raw markup is no preview: Quick Look draws it instead.
+        guard !folder, let type = values?.contentType, type.conforms(to: .text), !type.conforms(to: .rtf),
+              let handle = try? FileHandle(forReadingFrom: url) else { return facts }
+        defer { try? handle.close() }
+        facts.text = firstLines(of: (try? handle.read(upToCount: textLimit)) ?? Data(), cut: true)
+        return facts
+    }
+
+    /// Up to 80 lines. When the bytes stop early (`cut`), the last line is dropped: it may end mid-character.
+    nonisolated static func firstLines(of data: Data, cut: Bool) -> String {
+        var lines = String(decoding: data, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false)
+        if cut, data.count >= textLimit, lines.count > 1 { lines.removeLast() }
+        return lines.prefix(80).joined(separator: "\n")
     }
 }
 

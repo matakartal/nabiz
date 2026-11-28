@@ -23,8 +23,27 @@ struct LauncherItem: Identifiable {
     var secondaryTitle: String?
     var secondary: (@MainActor () -> Void)?
     var clip: ClipItem?
+    /// What the pane on the right shows while this row is selected.
+    var preview: LauncherPreview?
     /// Recents only remember apps and commands, not one-off results.
     var remember = true
+    /// Files, notes and snippets aren't recents or favourites, but what they were found with is still learned:
+    /// their ids stay the same between searches. Clipboard rows stay out; a copy comes back as a new item.
+    var learns = false
+}
+
+/// A row the launcher can show in full on the right: a file's picture or first lines, a note, a snippet.
+enum LauncherPreview {
+    case file(URL)
+    case note(UUID)
+    case snippet(Snippet)
+}
+
+/// What a full-output script printed, and how it ended.
+struct ScriptOutput: Equatable {
+    let title: String
+    let text: String
+    let status: Int32
 }
 
 struct LauncherSection: Identifiable {
@@ -44,6 +63,8 @@ final class LauncherModel {
         didSet {
             guard text != oldValue else { return }
             clearSelection()
+            // Typing goes back to the list from a script's output.
+            scriptOutput = nil
             // "?" at the start switches to asking AI.
             if mode == .all, text.hasPrefix("?"), Prefs.bool(Prefs.aiAsk) {
                 mode = .ai
@@ -111,6 +132,8 @@ final class LauncherModel {
     var favoritesChanged = 0
     /// Text selected in the app in front when the launcher opened.
     var selectedText: String?
+    /// A full-output script's output, shown in place of the list until Esc, ↩ or typing.
+    var scriptOutput: ScriptOutput?
     /// The clipboard list was opened from the launcher, so Escape goes back to it instead of closing.
     var cameFromLauncher = false
     @ObservationIgnored private var lastPointer: CGPoint?
@@ -130,15 +153,55 @@ final class LauncherModel {
         lastPointer = NSEvent.mouseLocation
         paletteOpen = false
         argument = nil
+        scriptOutput = nil
         clipFilter = .all
         self.mode = mode
         self.text = text
         clearSelection()
+        // Apps, settings and sound devices may have changed while the launcher was closed.
+        commandInputs = nil
+        sectionsChanged()
+        if mode == .all { WindowSwitcher.shared.refresh() }
         PortCache.shared.refresh()
         ProjectStore.shared.refresh()
     }
 
+    /// The rows last built. The view, the arrows and Return all read `sections`, often several times per key; building
+    /// them asks every store, the sound devices and the clipboard, so they are kept until something they were built
+    /// from changes.
+    @ObservationIgnored private var cachedSections: [LauncherSection]?
+    /// Bumped when the kept rows go stale. The view reads this instead of the stores behind the rows, so it still
+    /// redraws when one of them changes.
+    private var sectionsVersion = 0
+
     var sections: [LauncherSection] {
+        _ = sectionsVersion
+        if let cachedSections { return cachedSections }
+        // Any observed value read while building (the text, the mode, the clipboard, notes, timers…) drops the rows
+        // the moment it changes, so they are never older than what they show.
+        let built = withObservationTracking { buildSections() } onChange: { [weak self] in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { self?.sectionsChanged() }
+            } else {
+                Task { @MainActor in self?.sectionsChanged() }
+            }
+        }
+        cachedSections = built
+        builds += 1
+        return built
+    }
+
+    /// How many times the rows were built, for tests.
+    @ObservationIgnored private(set) var builds = 0
+
+    /// Drops the kept rows; the next read builds them again.
+    func sectionsChanged() {
+        guard cachedSections != nil else { return }
+        cachedSections = nil
+        sectionsVersion += 1
+    }
+
+    private func buildSections() -> [LauncherSection] {
         switch mode {
         case .clipboard: clipboardSections()
         case .all: (argument.map(argumentSections) ?? allSections()).map { section in
@@ -241,8 +304,8 @@ final class LauncherModel {
 
     /// A picked app or command moves up in the recents, and up for what was typed to find it.
     func remember(_ item: LauncherItem) {
-        guard item.remember else { return }
-        Recents.add(item.id)
+        guard item.remember || item.learns else { return }
+        if item.remember { Recents.add(item.id) }
         let query = text.trimmingCharacters(in: .whitespaces)
         if mode == .all, argument == nil, !query.isEmpty { QueryMemory.record(query, item.id) }
     }
@@ -344,13 +407,13 @@ final class LauncherModel {
             return [LauncherSection(id: "emoji", title: "Emoji", items: Array(found))].filter { !$0.items.isEmpty }
         }
 
-        // "? what is…": ask an AI.
         // "/report": files only.
         if query.hasPrefix("/") {
             let search = FileSearch.shared
             let rest = query.dropFirst().trimmingCharacters(in: .whitespaces)
             let done = search.term == rest && !search.searching
-            let files = search.term == rest ? search.results.map(fileItem) : []
+            let found = search.term == rest ? search.results : []
+            let files = Self.learnedFirst(found, id: { "file:\($0.path)" }, bonus: QueryMemory.bonus(for: query)).map(fileItem)
             // Finished with nothing found: the empty state says so instead of a bare heading.
             if rest.count >= 2 && done && files.isEmpty { return [] }
             let title = rest.count < 2 ? L("Dosya adı yaz", "Type a file name") : !done && files.isEmpty ? L("Aranıyor…", "Searching…") : L("Dosyalar", "Files")
@@ -440,6 +503,11 @@ final class LauncherModel {
             }
         }
 
+        let windows = Prefs.bool(Prefs.launcherWindows) ? WindowSwitcher.shared.windows : []
+        if Self.asksForWindows(query), !windows.isEmpty {
+            sections.append(LauncherSection(id: "windows", title: L("Açık pencereler", "Open windows"), items: windows.prefix(30).map(windowItem)))
+        }
+
         if query.count >= 3, Prefs.bool(Prefs.showWeather) || Prefs.bool(Prefs.barWeather), let report = WeatherStore.shared.report {
             let word = Fuzzy.fold(query)
             let words = ["hava", "hava durumu", "weather", "sicaklik", "temperature", "yagmur", "rain", "forecast", "tahmin"]
@@ -484,17 +552,25 @@ final class LauncherModel {
             sections.append(LauncherSection(id: "search", title: L("Ara", "Search"), items: [searchItem(link, words[1])]))
         }
 
+        // Something above already answers the text (a sum, a port, an alias): no row is picked out over it.
+        let answered = sections.contains { $0.id != "projects" && !$0.items.isEmpty }
+
         // Used lately, starred, and picked before for these very letters: each lifts a match.
         let recentIDs = Set(Recents.ids), favoriteIDs = Set(Favorites.ids), learned = QueryMemory.bonus(for: query)
+        func lift(_ id: String) -> Int {
+            (recentIDs.contains(id) ? 50 : 0) + (favoriteIDs.contains(id) ? 100 : 0) + (learned[id] ?? 0)
+        }
+        // Every shown row's points and its bare match, so the clear winner can head the list as the top hit.
+        var candidates: [TopHitCandidate] = []
         func ranked(_ items: [LauncherItem], keywords: (LauncherItem) -> String, limit: Int) -> [LauncherItem] {
-            items.compactMap { item -> (Int, LauncherItem)? in
+            let kept = items.compactMap { item -> (match: Int, score: Int, item: LauncherItem)? in
                 let best = [Fuzzy.score(query, item.title), Fuzzy.keyword(query, keywords(item))].compactMap { $0 }.max()
-                let lift = (recentIDs.contains(item.id) ? 50 : 0) + (favoriteIDs.contains(item.id) ? 100 : 0) + (learned[item.id] ?? 0)
-                return best.map { ($0 + lift, item) }
+                return best.map { ($0, $0 + lift(item.id), item) }
             }
-            .sorted { $0.0 > $1.0 }
+            .sorted { $0.score > $1.score }
             .prefix(limit)
-            .map(\.1)
+            candidates += kept.map { TopHitCandidate(id: $0.item.id, score: $0.score, match: $0.match) }
+            return kept.map(\.item)
         }
 
         sections.append(LauncherSection(id: "apps", title: L("Uygulamalar", "Apps"),
@@ -510,23 +586,52 @@ final class LauncherModel {
                                             if item.id.hasPrefix("cmd:port-") { return "port dev server sunucu durdur stop kill \(item.subtitle ?? "")" }
                                             return Self.keywords[item.id] ?? item.id.split(separator: ":").last.map(String.init) ?? ""
                                         }, limit: 8)))
+        // Another app's window, by its title: a document, a browser tab, a chat. Only close matches, from two letters.
+        if query.count >= 2, !Self.asksForWindows(query) {
+            let matched = windows.compactMap { window -> (match: Int, window: WindowSwitcher.Window)? in
+                // Long titles (browser tabs) score low on a plain substring, so any substring counts; scattered letters don't.
+                guard !window.title.isEmpty, let match = Fuzzy.score(query, window.title),
+                      match >= 700 || Fuzzy.contains(query, window.title) else { return nil }
+                return (match, window)
+            }
+            .sorted { $0.match > $1.match }
+            .prefix(4)
+            candidates += matched.map { TopHitCandidate(id: $0.window.id, score: $0.match, match: $0.match) }
+            sections.append(LauncherSection(id: "windows", title: L("Pencereler", "Windows"), items: matched.map { windowItem($0.window) }))
+        }
         sections.append(LauncherSection(id: "panes", title: L("Sistem Ayarları", "System Settings"),
                                         items: ranked(SystemPane.all.map(paneItem), keywords: { item in
                                             SystemPane.all.first { "pane:\($0.id)" == item.id }?.keywords ?? ""
                                         }, limit: 4)))
 
+        // Notes stay newest first and snippets in their saved order; one picked before for these letters moves up.
         let notes = NoteStore.shared.sorted.filter { !$0.isEmpty && (Fuzzy.score(query, $0.title) != nil || Fuzzy.contains(query, $0.text)) }
-        sections.append(LauncherSection(id: "notes", title: L("Notlar", "Notes"), items: notes.prefix(4).map(noteItem)))
-
-        let snippets = LauncherStore.shared.snippets.filter { snippet in
-            snippet.keyword.lowercased().hasPrefix(query.lowercased()) || Fuzzy.score(query, snippet.name) != nil
+        let shownNotes = Self.learnedFirst(notes, id: { "note:\($0.id)" }, bonus: learned).prefix(4)
+        for note in shownNotes {
+            // A match only inside the text is too loose to be the top hit.
+            if let match = Fuzzy.score(query, note.title) {
+                candidates.append(TopHitCandidate(id: "note:\(note.id)", score: match + lift("note:\(note.id)"), match: match))
+            }
         }
-        sections.append(LauncherSection(id: "snippets", title: L("Parçacıklar", "Snippets"), items: snippets.map(snippetItem)))
+        sections.append(LauncherSection(id: "notes", title: L("Notlar", "Notes"), items: shownNotes.map(noteItem)))
 
-        let links = LauncherStore.shared.quicklinks.filter { link in
-            words.count == 1 && (link.keyword.lowercased() == query.lowercased() || Fuzzy.score(query, link.name) != nil)
+        let snippets = LauncherStore.shared.snippets.compactMap { snippet -> (match: Int, snippet: Snippet)? in
+            let keyword = snippet.keyword.lowercased(), typed = query.lowercased()
+            // The keyword typed in full is as sure as a name typed in full.
+            let byKeyword: Int? = keyword.isEmpty ? nil : keyword == typed ? 1000 : keyword.hasPrefix(typed) ? 900 - keyword.count : nil
+            return [byKeyword, Fuzzy.score(query, snippet.name)].compactMap { $0 }.max().map { ($0, snippet) }
         }
-        sections.append(LauncherSection(id: "links", title: L("Bağlantılar", "Quicklinks"), items: links.map { searchItem($0, "") }))
+        let shownSnippets = Self.learnedFirst(snippets, id: { "snippet:\($0.snippet.id)" }, bonus: learned)
+        candidates += shownSnippets.map { TopHitCandidate(id: "snippet:\($0.snippet.id)", score: $0.match + lift("snippet:\($0.snippet.id)"), match: $0.match) }
+        sections.append(LauncherSection(id: "snippets", title: L("Parçacıklar", "Snippets"), items: shownSnippets.map { snippetItem($0.snippet) }))
+
+        let links = LauncherStore.shared.quicklinks.compactMap { link -> (match: Int, link: Quicklink)? in
+            guard words.count == 1 else { return nil }
+            let match = link.keyword.lowercased() == query.lowercased() ? 1000 : Fuzzy.score(query, link.name)
+            return match.map { ($0, link) }
+        }
+        candidates += links.map { TopHitCandidate(id: "link:\($0.link.keyword)", score: $0.match + lift("link:\($0.link.keyword)"), match: $0.match) }
+        sections.append(LauncherSection(id: "links", title: L("Bağlantılar", "Quicklinks"), items: links.map { searchItem($0.link, "") }))
 
         if Prefs.bool(Prefs.clipboardEnabled) && Prefs.bool(Prefs.launcherClipboard) {
             let clips = ClipboardHistory.shared.items.filter { Fuzzy.contains(query, $0.preview) }.prefix(4).map(clipRow)
@@ -534,7 +639,13 @@ final class LauncherModel {
         }
 
         if FileSearch.shared.term == query && !FileSearch.shared.results.isEmpty {
-            sections.append(LauncherSection(id: "files", title: L("Dosyalar", "Files"), items: FileSearch.shared.results.prefix(5).map(fileItem)))
+            let files = Self.learnedFirst(FileSearch.shared.results, id: { "file:\($0.path)" }, bonus: learned).prefix(5)
+            for url in files {
+                if let match = Fuzzy.score(query, url.lastPathComponent) {
+                    candidates.append(TopHitCandidate(id: "file:\(url.path)", score: match + lift("file:\(url.path)"), match: match))
+                }
+            }
+            sections.append(LauncherSection(id: "files", title: L("Dosyalar", "Files"), items: files.map(fileItem)))
         }
 
         // Asking AI comes before the web. A question ("…?", or a sentence of four words or more) or a query nothing
@@ -546,7 +657,13 @@ final class LauncherModel {
             let words = query.split(whereSeparator: \.isWhitespace).count
             // A note being typed stays first, however long it gets.
             let question = note == nil && (query.hasSuffix("?") || words >= 4)
-            if question || sections.allSatisfy({ $0.items.isEmpty }) { sections.insert(ask, at: 0) } else { sections.append(ask) }
+            if question || sections.allSatisfy({ $0.items.isEmpty }) {
+                sections.insert(ask, at: 0)
+                // A question is for AI: no other row goes above it.
+                candidates = []
+            } else {
+                sections.append(ask)
+            }
         }
         // Nothing else fits: search the web for it.
         // Not when a quicklink search ("gh nabiz") is already there: both rows would share the id "search".
@@ -556,7 +673,41 @@ final class LauncherModel {
         if let aliased {
             for index in sections.indices where sections[index].id != "alias" { sections[index].items.removeAll { $0.id == aliased } }
         }
+        // The one row that clearly fits best goes first, on its own, and leaves its section.
+        if !answered, aliased == nil, let id = Self.topHit(candidates),
+           let hit = sections.lazy.flatMap(\.items).first(where: { $0.id == id }) {
+            for index in sections.indices { sections[index].items.removeAll { $0.id == id } }
+            sections.insert(LauncherSection(id: "tophit", title: L("En iyi eşleşme", "Top hit"), items: [hit]), at: 0)
+        }
         return sections.filter { !$0.items.isEmpty }
+    }
+
+    /// A row's ranking points (match plus recents, favourites and learned picks) and its bare match.
+    struct TopHitCandidate: Equatable {
+        let id: String
+        let score: Int
+        let match: Int
+    }
+
+    /// The row that clearly wins: well ahead of the next one, or the only one whose name was typed in full. Nil when
+    /// two are close, so the list keeps its usual order instead of guessing.
+    nonisolated static func topHit(_ candidates: [TopHitCandidate]) -> String? {
+        let sorted = candidates.sorted { $0.score > $1.score }
+        guard let best = sorted.first, best.score >= 700 else { return nil }
+        guard let next = sorted.dropFirst().first(where: { $0.id != best.id }) else { return best.id }
+        // 150: more than a name starting with the letters has over one with a word starting with them.
+        if best.score - next.score >= 150 { return best.id }
+        if best.match == 1000 && next.match < 1000 { return best.id }
+        return nil
+    }
+
+    /// Rows picked before for these letters first, the most picked on top; the rest keep their order.
+    nonisolated static func learnedFirst<T>(_ list: [T], id: (T) -> String, bonus: [String: Int]) -> [T] {
+        guard !bonus.isEmpty else { return list }
+        return list.enumerated().sorted { a, b in
+            let x = bonus[id(a.element)] ?? 0, y = bonus[id(b.element)] ?? 0
+            return x != y ? x > y : a.offset < b.offset
+        }.map(\.element)
     }
 
     func searchItem(_ link: Quicklink, _ query: String) -> LauncherItem {
@@ -610,7 +761,7 @@ final class LauncherModel {
                                 self?.close()
                                 NSWorkspace.shared.activateFileViewerSelecting([url])
                             },
-                            remember: false)
+                            preview: .file(url), remember: false, learns: true)
     }
 
     private func downloadItems(_ url: URL) -> [LauncherItem] {
@@ -722,7 +873,7 @@ final class LauncherModel {
                          self?.close()
                          Monitor.panelActions.flash(L("Kopyalandı", "Copied"))
                      },
-                     remember: false)
+                     preview: .note(note.id), remember: false, learns: true)
     }
 
     private func paneItem(_ pane: SystemPane) -> LauncherItem {
@@ -773,21 +924,24 @@ final class LauncherModel {
     }
 
     private func snippetItem(_ snippet: Snippet) -> LauncherItem {
-        LauncherItem(id: "snippet:\(snippet.id)", icon: .symbol("text.quote"), title: snippet.name,
-                     subtitle: snippet.text.replacingOccurrences(of: "\n", with: " "), accessory: snippet.keyword,
-                     primaryTitle: Paster.canPaste ? L("Yapıştır", "Paste") : L("Kopyala", "Copy"),
-                     primary: { [weak self] in
-                         let (text, back) = snippet.expandedWithCursor
-                         self?.paste(text: text, cursorBack: back)
-                     },
-                     secondaryTitle: L("Kopyala", "Copy"),
-                     secondary: { [weak self] in
-                         NSPasteboard.general.clearContents()
-                         NSPasteboard.general.setString(snippet.expanded, forType: .string)
-                         self?.close()
-                         Monitor.panelActions.flash(L("Kopyalandı", "Copied"))
-                     },
-                     remember: false)
+        let paste = Paster.canPaste ? L("Yapıştır", "Paste") : L("Kopyala", "Copy")
+        // One with {argument}s asks for its values in the field first; Copy then comes at the last value (⌘↩).
+        if !snippet.arguments.isEmpty {
+            return LauncherItem(id: "snippet:\(snippet.id)", icon: .symbol("text.quote"), title: snippet.name,
+                                subtitle: snippet.text.replacingOccurrences(of: "\n", with: " "), accessory: snippet.keyword,
+                                primaryTitle: paste + "…",
+                                primary: { [weak self] in self?.enterArgument(.snippet(snippet)) },
+                                preview: .snippet(snippet),
+                                remember: false, learns: true)
+        }
+        return LauncherItem(id: "snippet:\(snippet.id)", icon: .symbol("text.quote"), title: snippet.name,
+                            subtitle: snippet.text.replacingOccurrences(of: "\n", with: " "), accessory: snippet.keyword,
+                            primaryTitle: paste,
+                            primary: { [weak self] in self?.pasteSnippet(snippet) },
+                            secondaryTitle: L("Kopyala", "Copy"),
+                            secondary: { [weak self] in self?.pasteSnippet(snippet, copy: true) },
+                            preview: .snippet(snippet),
+                            remember: false, learns: true)
     }
 
     private func appItem(_ app: AppIndex.App, running: NSRunningApplication?) -> LauncherItem {
@@ -808,7 +962,6 @@ final class LauncherModel {
                             })
     }
 
-    /// "25 dk", "timer 10", "zamanlayıcı 5": a timer for that many minutes.
     /// "bluetooth", "airpods": the paired devices.
     private func soundItems(_ query: String) -> [LauncherItem] {
         BluetoothDevices.devices(for: query).map(bluetoothItem)
@@ -858,6 +1011,7 @@ final class LauncherModel {
                      })
     }
 
+    /// "25 dk", "timer 10", "zamanlayıcı 5": a timer for that many minutes.
     private func timerItems(_ query: String) -> [LauncherItem] {
         let pattern = #"^(?:timer|zamanlayıcı|zamanlayici|sayaç|sayac)?\s*(\d{1,3})\s*(?:dk|dakika|min|m)?$"#
         guard let match = query.lowercased().firstMatch(of: try! Regex(pattern)), let range = match.output[1].range,
@@ -911,7 +1065,40 @@ final class LauncherModel {
                      remember: remember)
     }
 
+    /// What the commands show that is slow to read: the sound devices (CoreAudio) and what's on the clipboard.
+    struct CommandInputs {
+        var outputs: [SoundOutput.Device]
+        var currentOutput: SoundOutput.Device.ID?
+        var readAt: Date
+        /// The clipboard is read again only when it changes.
+        var pasteboardChange: Int
+        var copiedImage: Bool
+        var copiedText: String?
+    }
+
+    /// Read when the launcher opens; the devices again after a few seconds, the clipboard when something is copied.
+    @ObservationIgnored private var commandInputs: CommandInputs?
+
+    private func currentInputs() -> CommandInputs {
+        let pasteboard = NSPasteboard.general
+        var inputs = commandInputs ?? CommandInputs(outputs: [], currentOutput: nil, readAt: .distantPast, pasteboardChange: -1,
+                                                    copiedImage: false, copiedText: nil)
+        if Date().timeIntervalSince(inputs.readAt) > 3 {
+            inputs.outputs = SoundOutput.outputs
+            inputs.currentOutput = SoundOutput.currentOutput
+            inputs.readAt = Date()
+        }
+        if inputs.pasteboardChange != pasteboard.changeCount {
+            inputs.pasteboardChange = pasteboard.changeCount
+            inputs.copiedImage = pasteboard.canReadObject(forClasses: [NSImage.self], options: nil)
+            inputs.copiedText = pasteboard.string(forType: .string)
+        }
+        commandInputs = inputs
+        return inputs
+    }
+
     private func commandItems() -> [LauncherItem] {
+        let inputs = currentInputs()
         var items: [LauncherItem] = [
             command("clipboard", "doc.on.clipboard", L("Pano geçmişi", "Clipboard history"), accessory: HotKey.label(.clipboard), keepOpen: true) { [weak self] in
                 self?.cameFromLauncher = true
@@ -982,7 +1169,7 @@ final class LauncherModel {
             items.append(command("capture-\(mode.rawValue)", mode.symbol, L("Ekran görüntüsü: ", "Screenshot: ") + mode.title,
                                  accessory: mode == .area && Prefs.bool(Prefs.shotHotkey) ? HotKey.label(.screenshot) : nil) { Capture.run(mode) })
         }
-        if NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil) {
+        if inputs.copiedImage {
             items.append(command("shot-clipboard", "pencil.tip.crop.circle", L("Panodaki resmi düzenle", "Mark up the copied image")) { ShotEditor.showClipboard() })
         }
         items.append(command("shot-open", "photo.badge.plus", L("Resim dosyasını düzenle…", "Mark up an image file…")) { ShotEditor.choose() })
@@ -997,7 +1184,7 @@ final class LauncherModel {
                 Monitor.panelActions.flash(L("Önce bir video bağlantısı kopyala", "Copy a video link first"))
             }
         })
-        if let copied = NSPasteboard.general.string(forType: .string), !copied.isEmpty, copied.count < 2000 {
+        if let copied = inputs.copiedText, !copied.isEmpty, copied.count < 2000 {
             items.append(command("qr", "qrcode", L("Panodaki metinden QR kodu", "QR code from the clipboard")) { Capture.copyQR(copied) })
         }
         let muted = Toolbox.shared.micMuted
@@ -1030,8 +1217,8 @@ final class LauncherModel {
         })
         items.append(command("volume-up", "speaker.plus", L("Sesi artır", "Volume up"), accessory: SoundOutput.volume.map { L("%\($0)", "\($0)%") }) { SoundOutput.change(by: 10) })
         items.append(command("volume-down", "speaker.minus", L("Sesi azalt", "Volume down"), accessory: SoundOutput.volume.map { L("%\($0)", "\($0)%") }) { SoundOutput.change(by: -10) })
-        let current = SoundOutput.currentOutput
-        for device in SoundOutput.outputs {
+        let current = inputs.currentOutput
+        for device in inputs.outputs {
             items.append(LauncherItem(id: "audio:\(device.uid)", icon: .symbol(device.name.lowercased().contains("airpods") ? "airpods" : "hifispeaker"),
                                       title: L("Ses çıkışı: \(device.name)", "Sound output: \(device.name)"),
                                       accessory: device.id == current ? L("Şu an", "Current") : L("Ses", "Sound"), primaryTitle: L("Seç", "Select"),
@@ -1085,7 +1272,6 @@ final class LauncherModel {
                                           WindowLayouts.shared.applySet(name)
                                       }))
         }
-        // These already exist as commands above (or open the launcher itself).
         for script in Extensions.shared.scripts {
             items.append(LauncherItem(id: "script:\(script.path)", icon: script.icon.map { .emoji($0) } ?? .symbol("terminal"),
                                       title: script.title, accessory: L("Betik", "Script"),
@@ -1103,6 +1289,7 @@ final class LauncherModel {
                                       }))
         }
         items.append(command("help", "questionmark.circle", L("Neler yapabilir?", "What can Nabız do?")) { HelpWindow.show() })
+        // These already exist as commands above (or open the launcher itself).
         let skip: Set<ToolKind> = [.aiChat, .calculator, .keepAwake, .timer, .clipboard, .note, .displayOff, .pomodoro, .focus, .screenshot,
                                    .readText, .download, .mic, .sleepTimer]
         for tool in ToolKind.allCases where !skip.contains(tool) {
