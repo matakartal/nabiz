@@ -1848,14 +1848,14 @@ private struct MCPPage: View {
                 Toggle(L("Betiklerimi ve Kestirmelerimi çalıştırsın", "Let AI apps run my scripts and Shortcuts"), isOn: $scripts)
                     .disabled(!commands)
                 Toggle(L("Notları ve parçacıkları okuyup yazsın", "Read and write notes and snippets"), isOn: $notes)
-                Toggle(L("Ekran görüntüsü alsın", "Take screenshots"), isOn: $screen)
+                Toggle(L("Ekran görüntüsü ve kayıt alsın", "Take screenshots and recordings"), isOn: $screen)
                 Toggle(L("Panodaki metni okusun", "Read what's on the clipboard now"), isOn: $clipboardNow)
                 Toggle(L("Pano geçmişini okusun", "Read the clipboard history"), isOn: $clipboard)
             } header: {
                 SectionTitle(L("Neleri kullanabilsin", "What it may use"))
             } footer: {
-                Footnote(L("İşlemler: uygulama açma, pencere yerleştirme, ses, zamanlayıcı, odak modu. Kendi betiklerin ve Kestirmelerin her şeyi yapabildiği için, uyku ve kilitle birlikte ayrıca izin ister. Yeniden başlatma, kapatma, çöpü boşaltma gibi geri alınamayanlar hiçbir zaman çalıştırılmaz. Ekran ve panoda şifre gibi şeyler olabilir; o yüzden bunlar kapalı başlar.",
-                           "Actions: opening apps, placing windows, sound, timers, focus mode. Your own scripts and Shortcuts can do anything, so they need their own yes, as do sleep and lock. Things that can't be undone, like restart, shut down or emptying the Trash, are never run. The screen and the clipboard may show things like passwords, so those start off."))
+                Footnote(L("İşlemler: uygulama açma, pencere yerleştirme, ses, zamanlayıcı, odak modu. Kendi betiklerin ve Kestirmelerin her şeyi yapabildiği için, uyku ve kilitle birlikte ayrıca izin ister. Yeniden başlatma, kapatma, çöpü boşaltma gibi geri alınamayanlar hiçbir zaman çalıştırılmaz. Ekran kaydı hem işlem hem ekran izni ister. Ekran ve panoda şifre gibi şeyler olabilir; o yüzden bunlar kapalı başlar.",
+                           "Actions: opening apps, placing windows, sound, timers, focus mode. Your own scripts and Shortcuts can do anything, so they need their own yes, as do sleep and lock. Things that can't be undone, like restart, shut down or emptying the Trash, are never run. Screen recordings need both actions and the screen. The screen and the clipboard may show things like passwords, so those start off."))
             }
             .disabled(!enabled)
             SettingsSection("mcp.connect") {

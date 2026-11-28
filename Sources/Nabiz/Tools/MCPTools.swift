@@ -23,7 +23,9 @@ enum MCPContent {
 @MainActor
 struct MCPTool {
     /// Which Settings → MCP switch it follows.
-    enum Group { case basic, commands, notes, clipboard, clipboardNow, screen }
+    /// `recording` sees the screen (and maybe the microphone) and acts, so it needs both "Act on the Mac" and the
+    /// screen switch: turning the screen off must also keep recordings out.
+    enum Group { case basic, commands, notes, clipboard, clipboardNow, screen, recording }
 
     let name: String
     let title: String
@@ -124,6 +126,7 @@ enum MCPTools {
             case .clipboard: Prefs.bool(Prefs.mcpClipboard)
             case .clipboardNow: Prefs.bool(Prefs.mcpClipboardNow)
             case .screen: Prefs.bool(Prefs.mcpScreen)
+            case .recording: Prefs.bool(Prefs.mcpCommands) && Prefs.bool(Prefs.mcpScreen)
             }
         }
     }

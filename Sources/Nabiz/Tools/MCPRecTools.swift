@@ -16,7 +16,7 @@ extension MCPTools {
                     launch video: record a window or an area of about 16:9, move the pointer calmly, pause ~1 s after each step, and \
                     stop with recording_stop.
                     """,
-                    group: .commands, readOnly: false,
+                    group: .recording, readOnly: false,
                     properties: [
                         "target": ["type": "string", "enum": ["screen", "window", "area"], "description": "Default: screen"],
                         "app": ["type": "string", "description": "For target window: the app whose front window is recorded"],
@@ -30,7 +30,7 @@ extension MCPTools {
             },
             MCPTool(name: "recording_stop", title: "Stop the screen recording",
                     description: "Stops the running recording and saves it. Returns its id, length, size and how many zooms were planned. open_editor shows Nabız's editor to the user.",
-                    group: .commands, readOnly: false,
+                    group: .recording, readOnly: false,
                     properties: ["open_editor": ["type": "boolean", "description": "Default false"]]) { args in
                 guard RecRecorder.shared.isRecording else { throw MCPToolError("Nothing is being recorded.") }
                 guard let meta = await RecControl.stopNow(openEditor: args["open_editor"] as? Bool ?? false) else {
@@ -50,7 +50,7 @@ extension MCPTools {
                     typing bursts, shortcuts pressed, and the current edit as JSON (style, zooms, speeds, cuts, captions, notes, trim). \
                     Times are seconds of the original recording, before speed-ups.
                     """,
-                    group: .commands,
+                    group: .recording,
                     properties: ["id": ["type": "string", "description": "Default: the newest"]]) { args in
                 let meta = try recording(args["id"])
                 var info = summary(meta)
@@ -73,7 +73,7 @@ extension MCPTools {
                     seconds (trim_end 0 = the end). auto_zooms: plan zooms again from the clicks and typing. speed_up_typing: add \
                     speed-ups over long typing. Times are seconds of the original recording. Check the result with recording_frame.
                     """,
-                    group: .commands, readOnly: false, destructive: true,
+                    group: .recording, readOnly: false, destructive: true,
                     properties: [
                         "id": ["type": "string", "description": "Default: the newest"],
                         "style": ["type": "object"],
@@ -89,7 +89,7 @@ extension MCPTools {
             },
             MCPTool(name: "recording_frame", title: "See a frame of a recording",
                     description: "Draws the finished video (with its style, zooms, pointer, captions and notes) at one moment: returns the picture itself and the path of the PNG it was saved as. time: seconds of the original recording.",
-                    group: .commands,
+                    group: .recording,
                     properties: ["id": ["type": "string"], "time": ["type": "number"], "width": ["type": "integer", "description": "Default 1600"]],
                     required: ["time"], content: { args in
                 let (url, png) = try await frame(args)
@@ -97,7 +97,7 @@ extension MCPTools {
             }),
             MCPTool(name: "recording_export", title: "Export a screen recording",
                     description: "Makes the finished file: MP4 at full size, 4K or 1080p, or a GIF. Saved in the screenshots folder unless path is given. Returns the file's path.",
-                    group: .commands, readOnly: false,
+                    group: .recording, readOnly: false,
                     properties: [
                         "id": ["type": "string", "description": "Default: the newest"],
                         "format": ["type": "string", "enum": ["original", "4k", "1080p", "gif"], "description": "Default 1080p"],
@@ -107,7 +107,7 @@ extension MCPTools {
             },
             MCPTool(name: "recording_open", title: "Open a recording in the editor",
                     description: "Shows Nabız's recording editor to the user, on this recording.",
-                    group: .commands, readOnly: false,
+                    group: .recording, readOnly: false,
                     properties: ["id": ["type": "string", "description": "Default: the newest"]]) { args in
                 let meta = try recording(args["id"])
                 RecEditor.show(meta)

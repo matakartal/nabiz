@@ -75,6 +75,22 @@ struct MCPTests {
         #expect((reply?["result"] as? [String: Any])?["isError"] as? Bool == true)
     }
 
+    @Test func recordingsNeedTheScreenSwitchToo() {
+        let screen = UserDefaults.standard.object(forKey: Prefs.mcpScreen)
+        defer { UserDefaults.standard.set(screen, forKey: Prefs.mcpScreen) }
+        UserDefaults.standard.set(true, forKey: Prefs.mcpCommands)
+        UserDefaults.standard.set(false, forKey: Prefs.mcpScreen)
+        var names = Set(MCPTools.available.map(\.name))
+        #expect(names.contains("recording_list"))
+        #expect(names.isDisjoint(with: ["screenshot", "recording_start", "recording_frame", "recording_info", "recording_export"]))
+        UserDefaults.standard.set(true, forKey: Prefs.mcpScreen)
+        names = Set(MCPTools.available.map(\.name))
+        #expect(names.isSuperset(of: ["recording_start", "recording_frame", "recording_info"]))
+        UserDefaults.standard.set(false, forKey: Prefs.mcpCommands)
+        #expect(!MCPTools.available.contains { $0.name == "recording_start" })
+        UserDefaults.standard.set(true, forKey: Prefs.mcpCommands)
+    }
+
     @Test func toolListCanChange() async {
         let reply = await call(["jsonrpc": "2.0", "id": 8, "method": "initialize", "params": [:]])
         let tools = ((reply?["result"] as? [String: Any])?["capabilities"] as? [String: Any])?["tools"] as? [String: Any]
