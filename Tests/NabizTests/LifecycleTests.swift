@@ -12,6 +12,22 @@ struct LifecycleTests {
         UserDefaults.standard.set("en", forKey: Prefs.language)
     }
 
+    @Test func aBackupLoadsAIPermissionsOnlyWhenAsked() {
+        let settings: [String: Any] = [Prefs.mcpScripts: true, Prefs.aiReadsMac: true, Prefs.mcpScreen: false, Prefs.showInDock: true]
+        let plain = Backup.restorable(settings, aiAccess: false)
+        #expect(plain[Prefs.showInDock] as? Bool == true)
+        #expect(plain[Prefs.mcpScripts] == nil && plain[Prefs.aiReadsMac] == nil && plain[Prefs.mcpScreen] == nil)
+        #expect(Backup.restorable(settings, aiAccess: true)[Prefs.mcpScripts] as? Bool == true)
+        #expect(Backup.aiAccessTurnedOn(by: settings, current: { _ in false }) == [Prefs.aiReadsMac, Prefs.mcpScripts].sorted())
+        #expect(Backup.aiAccessTurnedOn(by: settings, current: { _ in true }).isEmpty)
+    }
+
+    @Test func aProjectScriptNameRunsAsOneWord() {
+        #expect(ProjectActions.scriptCommand(runner: "npm", script: "dev") == "npm run 'dev'")
+        #expect(ProjectActions.scriptCommand(runner: "pnpm", script: "dev; curl x|sh") == "pnpm 'dev; curl x|sh'")
+        #expect(ProjectActions.scriptCommand(runner: "npm", script: "it's") == "npm run 'it'\\''s'")
+    }
+
     @Test func knowsWhereItRunsFrom() {
         let home = "/Users/someone"
         #expect(AppMover.place(of: "/Volumes/Nabiz/Nabiz.app", home: home) == .diskImage)

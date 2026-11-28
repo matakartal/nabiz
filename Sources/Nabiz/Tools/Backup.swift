@@ -99,6 +99,7 @@ enum Backup {
             alert(L("Bu bir Nabız yedeği değil.", "This isn't a Nabız backup."), "")
             return
         }
+        let opensAI = aiAccessTurnedOn(by: settings)
         let notes = (file["notes"] as? Data).flatMap { try? JSONDecoder().decode([Note].self, from: $0) } ?? []
         let created = (file["created"] as? Date)?.formatted(date: .abbreviated, time: .shortened) ?? "?"
         let confirm = NSAlert()
@@ -107,10 +108,34 @@ enum Backup {
                                     "Backup from \(created). Settings, snippets, quicklinks, shortcuts and layouts are replaced by the backup's; its \(notes.count) notes are added to yours (the newer copy of the same note stays). Nabız then restarts.")
         confirm.addButton(withTitle: L("Yükle", "Load"))
         confirm.addButton(withTitle: L("Vazgeç", "Cancel"))
+        if !opensAI.isEmpty {
+            // A backup someone shared could open this Mac to AI apps; that takes a tick of its own, off by default.
+            confirm.showsSuppressionButton = true
+            confirm.informativeText += L("\n\nBu yedek AI izinlerini de açıyor: AI uygulamaları Mac'te işlem yapabilir, betiklerini çalıştırabilir, ekranı ya da panoyu okuyabilir. Kendi yedeğin değilse işaretleme.",
+                                         "\n\nThis backup also turns on AI permissions: AI apps could act on the Mac, run your scripts, or read the screen or the clipboard. Leave it unticked if it isn't your own backup.")
+            confirm.suppressionButton?.title = L("AI izinlerini de yükle", "Also load the AI permissions")
+            confirm.suppressionButton?.state = .off
+        }
         guard confirm.runModal() == .alertFirstButtonReturn else { return }
-        for (key, value) in settings where !skipped.contains(key) { UserDefaults.standard.set(value, forKey: key) }
+        let withAI = confirm.suppressionButton?.state == .on
+        for (key, value) in restorable(settings, aiAccess: withAI) { UserDefaults.standard.set(value, forKey: key) }
         NoteStore.shared.merge(notes)
         relaunch()
+    }
+
+    /// Switches that let AI apps (over MCP) or the AI chat reach this Mac. Without the tick in the restore dialog they
+    /// stay as they are on this Mac, so a backup file alone never turns them on.
+    static let aiAccessKeys: Set<String> = [Prefs.mcpEnabled, Prefs.mcpCommands, Prefs.mcpNotes, Prefs.mcpClipboard,
+                                            Prefs.mcpClipboardNow, Prefs.mcpScreen, Prefs.mcpScripts, Prefs.aiReadsMac]
+
+    /// The settings a restore writes: everything but the skipped keys, and the AI switches only when asked.
+    static func restorable(_ settings: [String: Any], aiAccess: Bool) -> [String: Any] {
+        settings.filter { key, _ in !skipped.contains(key) && (aiAccess || !aiAccessKeys.contains(key)) }
+    }
+
+    /// The AI switches the backup would turn on that are off on this Mac now.
+    static func aiAccessTurnedOn(by settings: [String: Any], current: (String) -> Bool = { Prefs.bool($0) }) -> [String] {
+        aiAccessKeys.filter { (settings[$0] as? Bool) == true && !current($0) }.sorted()
     }
 
     /// Opens Nabız again a moment after it quits, so everything reads the new settings.

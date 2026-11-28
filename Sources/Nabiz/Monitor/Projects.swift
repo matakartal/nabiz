@@ -315,9 +315,14 @@ enum ProjectActions {
     }
 
     static func runScript(_ project: Project, _ script: String) {
-        let runner = project.packageManager ?? "npm"
-        let command = runner == "npm" ? "npm run \(script)" : "\(runner) \(script)"
-        TerminalLauncher.open(project.path, run: command, title: "\(project.name) · \(script)")
+        TerminalLauncher.open(project.path, run: scriptCommand(runner: project.packageManager ?? "npm", script: script),
+                              title: "\(project.name) · \(script)")
+    }
+
+    /// The name comes from the project's package.json, so it's quoted: a name like "dev; curl …" stays one word and
+    /// runs nothing else.
+    nonisolated static func scriptCommand(runner: String, script: String) -> String {
+        runner == "npm" ? "npm run \(Shell.quote(script))" : "\(runner) \(Shell.quote(script))"
     }
 
     static func startDev(_ project: Project) {
