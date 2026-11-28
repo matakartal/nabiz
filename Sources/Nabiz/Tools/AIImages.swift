@@ -134,7 +134,13 @@ enum AIImages {
         guard let name = store(NSImage(cgImage: image, size: .zero)) else {
             return .failure(AIError(L("Görüntü kaydedilemedi", "Couldn't keep the picture")))
         }
-        return .success((name, front.title.map { "\(front.app) — \($0)" } ?? front.app))
+        return .success((name, windowLabel(app: front.app, title: front.title)))
+    }
+
+    /// "Safari — Apple", or just the app when the title only repeats its name.
+    static func windowLabel(app: String, title: String?) -> String {
+        guard let title, !title.isEmpty, title != app else { return app }
+        return "\(app) — \(title)"
     }
 
     /// What an AI that can't see the image reads instead.

@@ -189,6 +189,12 @@ struct AIAssistantTests {
         #expect(AIProjectContext.block(for: nil, small: false).isEmpty)
     }
 
+    @Test func windowLabelSkipsARepeatedName() {
+        #expect(AIImages.windowLabel(app: "Claude", title: "Claude") == "Claude")
+        #expect(AIImages.windowLabel(app: "Safari", title: nil) == "Safari")
+        #expect(AIImages.windowLabel(app: "Safari", title: "Apple") == "Safari — Apple")
+    }
+
     @Test func codexReportsUsage() {
         let parser = StreamParser(engine: .codex)
         parser.feed(line(["type": "turn.completed", "usage": ["input_tokens": 18794, "output_tokens": 6]]))

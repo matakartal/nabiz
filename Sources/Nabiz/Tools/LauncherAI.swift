@@ -62,7 +62,7 @@ extension LauncherModel {
         guard let engine = AIEngines.shared.resolve(ai?.engine ?? AIEngine.chosen), engine.seesImages,
               let front = Self.frontWindow() else { return nil }
         return LauncherItem(id: "ai:window-shot", icon: .symbol("macwindow"), title: L("Bu pencereyi sor", "Ask about this window"),
-                            subtitle: front.title.map { "\(front.app) — \($0)" } ?? front.app,
+                            subtitle: AIImages.windowLabel(app: front.app, title: front.title),
                             accessory: engine.shortName, primaryTitle: L("Sor", "Ask"),
                             primary: { [weak self] in self?.askAboutWindow(question) },
                             remember: false)
