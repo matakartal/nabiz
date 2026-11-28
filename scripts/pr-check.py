@@ -14,6 +14,7 @@ Prints GitHub annotations when run in Actions, plain lines otherwise. Exit code 
 import importlib.util
 import os
 import re
+from collections import Counter
 import subprocess
 import sys
 from pathlib import Path
@@ -64,6 +65,10 @@ def main():
 
     # Only the lines this change adds, so older code doesn't block a contribution.
     diff = git("diff", "-U0", merge_base, "--", "*.swift")
+    # A line removed in one place and added in another was moved (a file split in two, a type moved), not
+    # written now: it's older code too, so it's let through as often as it was removed.
+    moved = Counter(line[1:].strip() for line in diff.splitlines()
+                    if line.startswith("-") and not line.startswith("---") and line[1:].strip())
     current, number = None, 0
     for line in diff.splitlines():
         if line.startswith("+++ "):
@@ -76,6 +81,10 @@ def main():
         if current is None or not line.startswith("+") or line.startswith("+++"):
             continue
         text = line[1:]
+        if moved[text.strip()] > 0:
+            moved[text.strip()] -= 1
+            number += 1
+            continue
         skip = "Theme.swift" in current or "/DesignSystem/" in current or current.startswith("Tests/")
         if not skip and "nabiz-ui: ignore" not in text and not text.lstrip().startswith("//"):
             for rule, pattern, hint in RULES:
