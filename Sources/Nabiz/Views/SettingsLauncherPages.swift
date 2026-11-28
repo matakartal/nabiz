@@ -71,6 +71,7 @@ struct ExtensionsPage: View {
             Section {} header: { PageHeader(page: .extensions) }
             ExtensionsSection()
             DownloadSection()
+            FileShelfSection()
         }
         .formStyle(.grouped)
     }
@@ -470,6 +471,7 @@ struct ClipboardPage: View {
                        role: .destructive) { clear() }
                     .disabled(history.items.allSatisfy(\.pinned))
             }
+            SelectionBarSection()
         }
         .formStyle(.grouped)
     }

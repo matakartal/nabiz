@@ -9,6 +9,15 @@
 - **Arrange several windows at once:** ⌃⌥G lays out every window on the screen side by side, in quarters or in
   rows, front window first; the launcher also has "Two windows side by side", "Arrange three windows" and "Four
   windows in quarters". A gap between windows can be set, and the launcher adds two thirds, larger and smaller.
+- **Hyper key:** Caps Lock can become ⌃⌥⇧⌘ while held (✦), a combination no app uses, so shortcuts you give apps and
+  commands in the launcher (⌘K) never clash; tapped alone it's Escape. Settings → Shortcuts, off by default; quitting
+  Nabız gives Caps Lock back.
+- **Selection bar:** select text with the mouse in any app and a small bar appears over it — copy, search the web,
+  open the link, the answer to a sum, translate, ask AI, or change its case in place. Never in password fields.
+  Settings → Clipboard, off by default.
+- **File shelf:** shake the pointer while dragging files and a shelf opens under it; drop them, find where they go,
+  then drag them all or one by one out of it. The files stay where they are. Settings → Extensions, or "shelf" in the
+  launcher.
 
 ## 1.12.0
 

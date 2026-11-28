@@ -1118,6 +1118,7 @@ final class LauncherModel {
         "cmd:download": "download indir video youtube yt mp3 ses", "cmd:qr": "qr kod code", "cmd:mic": "mic mikrofon mute sessiz",
         "cmd:sleep-15": "sleep uyut uyku timer", "cmd:sleep-30": "sleep uyut uyku", "cmd:sleep-60": "sleep uyut uyku",
         "cmd:sleep-90": "sleep uyut uyku", "cmd:sleep-off": "sleep uyku iptal",
+        "cmd:shelf": "raf shelf dosya file sürükle drag yoink dropover tut hold",
         "cmd:menubar-hider": "menü çubuğu menu bar gizle hide simge icon sadeleştir tidy bartender ice",
     ]
 
@@ -1194,6 +1195,10 @@ final class LauncherModel {
         if CountdownTimer.shared.isRunning {
             items.append(command("timer-off", "timer", L("Zamanlayıcıyı durdur", "Stop the timer")) { CountdownTimer.shared.stop() })
         }
+        items.append(command("shelf", "tray.full", L("Dosya rafı", "File shelf"),
+                             subtitle: FileShelf.shared.files.isEmpty ? nil : L("\(FileShelf.shared.files.count) dosya", "\(FileShelf.shared.files.count) files")) {
+            FileShelf.shared.toggle()
+        })
         items.append(command("menubar-hider", "menubar.arrow.up.rectangle",
                              Prefs.bool(Prefs.menuBarHider) ? (MenuBarHider.shared.folded ? L("Gizli simgeleri göster", "Show hidden menu bar icons")
                                                                                           : L("Menü çubuğu simgelerini gizle", "Hide menu bar icons"))

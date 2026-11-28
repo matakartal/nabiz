@@ -121,6 +121,7 @@ struct ShortcutsPage: View {
                 Footnote(L("Fare hangi ekrandaysa tuşlar onu ayarlar; yerleşik ekranda her zamanki gibi çalışır. ⇧⌥ ile daha ince adımlar. Harici ekranın kendi menüsünde DDC/CI açık olmalı. Panelde Ekranlar bölümü de her ekran için bir sürgü gösterir.",
                            "The keys change the display the pointer is on; on the built-in display they work as always. ⇧⌥ gives finer steps. The display's own menu must have DDC/CI on. The panel's Displays section also shows a slider for each display."))
             }
+            HyperKeySection()
         }
         .formStyle(.grouped)
     }

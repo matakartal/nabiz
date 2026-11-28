@@ -362,6 +362,7 @@ struct HelpView: View {
             key(anywhere, "⌃⌥↩", L("Ekranı kapla; yeniden basınca eski boyutu", "Maximize; press again for the size before")),
             key(anywhere, "⌃⌥⌫", L("Pencereyi eski yerine döndür", "Put the window back where it was")),
             key(anywhere, "⌃⌥⌘← →", L("Pencereyi öbür ekrana taşı", "Move the window to the other display")),
+            key(anywhere, L("Caps Lock + tuş", "Caps Lock + key"), L("Hyper: ⌃⌥⇧⌘ ile basılmış olur, kendi kısayolların için (Ayarlar → Kısayollar)", "Hyper: as if pressed with ⌃⌥⇧⌘, for shortcuts of your own (Settings → Shortcuts)")),
             key(anywhere, "⌃⌥G", L("Bu ekrandaki bütün pencereleri diz", "Arrange every window on this screen")),
             key(anywhere, "🔅 🔆", L("Fare hangi harici ekrandaysa onun parlaklığı (Ayarlar → Kısayollar)", "The brightness of the external display under the pointer (Settings → Shortcuts)")),
             key(inLauncher, "↑ ↓", L("Seç", "Pick")), key(inLauncher, "↩", L("Çalıştır, aç ya da yapıştır", "Run, open or paste")),

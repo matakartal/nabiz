@@ -191,7 +191,7 @@ final class SnippetExpander {
     }
 
     /// Password managers and the apps the clipboard history skips.
-    private static func frontIsExcluded() -> Bool {
+    static func frontIsExcluded() -> Bool {
         guard let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return false }
         let excluded = Set(ClipboardHistory.defaultExcluded).union(Prefs.string(Prefs.clipboardExcluded).split(separator: ",").map(String.init))
         return excluded.contains(bundle)

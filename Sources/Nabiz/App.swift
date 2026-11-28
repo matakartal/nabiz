@@ -233,6 +233,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppearanceMode.apply()
         ClipboardHistory.shared.update()
         SnippetExpander.shared.update()
+        HyperKey.shared.update()
+        SelectionBar.shared.update()
+        FileShelf.shared.update()
         AppIndex.shared.refreshIfNeeded()
         applyDock()
         HotKey.togglePanel = { [weak self] in self?.togglePanel() }
@@ -250,6 +253,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 AppearanceMode.apply()
                 ClipboardHistory.shared.update()
                 SnippetExpander.shared.update()
+                HyperKey.shared.update()
+                SelectionBar.shared.update()
+                FileShelf.shared.update()
                 AILimitsStore.shared.refreshIfNeeded()
                 self?.updateButton()
             }
@@ -281,6 +287,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ClipboardHistory.shared.saveNow()
         AIChatStore.shared.saveNow()
         FocusMode.shared.stop()
+        // Caps Lock goes back to being Caps Lock.
+        HyperKey.shared.stop()
     }
 
     @objc private func togglePanel() {

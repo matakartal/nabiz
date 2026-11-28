@@ -56,7 +56,7 @@ Sen yazıyorsun, ajanlar kuruyor, Mac'in sessizce doluyor. Nabız bu çalışma 
   commit'ler, Docker, simülatörler, sorarak yapılan temizlik, notarize takibi ve MCP sunucusu. Çalışan bütün Claude Code
   oturumları izin bekleyenler önde listelenir; bugün ve bu hafta kaç token kullandığın ve API fiyatıyla ne tuttuğu
   oturum, proje ve modele göre görünür; bir hesap dolarken diğer hesapla tek tıkla yeni CLI oturumu açılır.
-- **Günlük araçlar:** Pomodoro ve odak modu, uyanık kal, zamanlayıcı, notlar (⌃⌥M), pencere düzenleri (klavyeden yarım, çeyrek, üçte bir ya da bütün pencereleri dizme), renk al,
+- **Günlük araçlar:** Pomodoro ve odak modu, uyanık kal, zamanlayıcı, notlar (⌃⌥M), pencere düzenleri (klavyeden yarım, çeyrek, üçte bir ya da bütün pencereleri dizme), Hyper tuşu (Caps Lock), seçili metnin üstünde eylem çubuğu, sürüklerken sallayınca açılan dosya rafı, renk al,
   ekrandan metin oku, hız testi, şifre üret, zamanlanmış görevler ve yedek.
 
 <p align="center">

@@ -166,7 +166,8 @@ You prompt, agents build, and your Mac quietly fills up. Nabız keeps up with ho
 ### And the everyday tools
 
 Pomodoro and focus mode (with website blocking), keep awake, timers, notes that float over every app (⌃⌥M), window
-layouts (halves, quarters and thirds from the keyboard, or every window arranged at once), pick a colour, read text or QR on screen, speed test, password and UUID, eject disks, cache cleaners,
+layouts (halves, quarters and thirds from the keyboard, or every window arranged at once), Caps Lock as a Hyper key, a
+bar over selected text, a file shelf you shake open while dragging, pick a colour, read text or QR on screen, speed test, password and UUID, eject disks, cache cleaners,
 hidden files, desktop icons, schedules and a one-file backup.
 
 Settings has a searchable sidebar in Turkish and English, and **What can it do?** lists every shortcut and tool.

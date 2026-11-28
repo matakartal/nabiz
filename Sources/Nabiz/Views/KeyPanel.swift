@@ -319,6 +319,8 @@ enum HotKey {
         if flags.contains(.option) { carbon |= optionKey; symbols += "⌥" }
         if flags.contains(.shift) { carbon |= shiftKey; symbols += "⇧" }
         if flags.contains(.command) { carbon |= cmdKey; symbols += "⌘" }
+        // All four at once is what the Hyper key (Caps Lock) sends.
+        if symbols == "⌃⌥⇧⌘" { symbols = "✦" }
         return (carbon, symbols)
     }
 
