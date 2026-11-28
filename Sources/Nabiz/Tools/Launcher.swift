@@ -25,6 +25,9 @@ struct LauncherItem: Identifiable {
     var clip: ClipItem?
     /// Recents only remember apps and commands, not one-off results.
     var remember = true
+    /// Files, notes and snippets aren't recents or favourites, but what they were found with is still learned:
+    /// their ids stay the same between searches. Clipboard rows stay out; a copy comes back as a new item.
+    var learns = false
 }
 
 struct LauncherSection: Identifiable {
@@ -241,8 +244,8 @@ final class LauncherModel {
 
     /// A picked app or command moves up in the recents, and up for what was typed to find it.
     func remember(_ item: LauncherItem) {
-        guard item.remember else { return }
-        Recents.add(item.id)
+        guard item.remember || item.learns else { return }
+        if item.remember { Recents.add(item.id) }
         let query = text.trimmingCharacters(in: .whitespaces)
         if mode == .all, argument == nil, !query.isEmpty { QueryMemory.record(query, item.id) }
     }
@@ -344,13 +347,13 @@ final class LauncherModel {
             return [LauncherSection(id: "emoji", title: "Emoji", items: Array(found))].filter { !$0.items.isEmpty }
         }
 
-        // "? what is…": ask an AI.
         // "/report": files only.
         if query.hasPrefix("/") {
             let search = FileSearch.shared
             let rest = query.dropFirst().trimmingCharacters(in: .whitespaces)
             let done = search.term == rest && !search.searching
-            let files = search.term == rest ? search.results.map(fileItem) : []
+            let found = search.term == rest ? search.results : []
+            let files = Self.learnedFirst(found, id: { "file:\($0.path)" }, bonus: QueryMemory.bonus(for: query)).map(fileItem)
             // Finished with nothing found: the empty state says so instead of a bare heading.
             if rest.count >= 2 && done && files.isEmpty { return [] }
             let title = rest.count < 2 ? L("Dosya adı yaz", "Type a file name") : !done && files.isEmpty ? L("Aranıyor…", "Searching…") : L("Dosyalar", "Files")
@@ -484,17 +487,25 @@ final class LauncherModel {
             sections.append(LauncherSection(id: "search", title: L("Ara", "Search"), items: [searchItem(link, words[1])]))
         }
 
+        // Something above already answers the text (a sum, a port, an alias): no row is picked out over it.
+        let answered = sections.contains { $0.id != "projects" && !$0.items.isEmpty }
+
         // Used lately, starred, and picked before for these very letters: each lifts a match.
         let recentIDs = Set(Recents.ids), favoriteIDs = Set(Favorites.ids), learned = QueryMemory.bonus(for: query)
+        func lift(_ id: String) -> Int {
+            (recentIDs.contains(id) ? 50 : 0) + (favoriteIDs.contains(id) ? 100 : 0) + (learned[id] ?? 0)
+        }
+        // Every shown row's points and its bare match, so the clear winner can head the list as the top hit.
+        var candidates: [TopHitCandidate] = []
         func ranked(_ items: [LauncherItem], keywords: (LauncherItem) -> String, limit: Int) -> [LauncherItem] {
-            items.compactMap { item -> (Int, LauncherItem)? in
+            let kept = items.compactMap { item -> (match: Int, score: Int, item: LauncherItem)? in
                 let best = [Fuzzy.score(query, item.title), Fuzzy.keyword(query, keywords(item))].compactMap { $0 }.max()
-                let lift = (recentIDs.contains(item.id) ? 50 : 0) + (favoriteIDs.contains(item.id) ? 100 : 0) + (learned[item.id] ?? 0)
-                return best.map { ($0 + lift, item) }
+                return best.map { ($0, $0 + lift(item.id), item) }
             }
-            .sorted { $0.0 > $1.0 }
+            .sorted { $0.score > $1.score }
             .prefix(limit)
-            .map(\.1)
+            candidates += kept.map { TopHitCandidate(id: $0.item.id, score: $0.score, match: $0.match) }
+            return kept.map(\.item)
         }
 
         sections.append(LauncherSection(id: "apps", title: L("Uygulamalar", "Apps"),
@@ -515,18 +526,34 @@ final class LauncherModel {
                                             SystemPane.all.first { "pane:\($0.id)" == item.id }?.keywords ?? ""
                                         }, limit: 4)))
 
+        // Notes stay newest first and snippets in their saved order; one picked before for these letters moves up.
         let notes = NoteStore.shared.sorted.filter { !$0.isEmpty && (Fuzzy.score(query, $0.title) != nil || Fuzzy.contains(query, $0.text)) }
-        sections.append(LauncherSection(id: "notes", title: L("Notlar", "Notes"), items: notes.prefix(4).map(noteItem)))
-
-        let snippets = LauncherStore.shared.snippets.filter { snippet in
-            snippet.keyword.lowercased().hasPrefix(query.lowercased()) || Fuzzy.score(query, snippet.name) != nil
+        let shownNotes = Self.learnedFirst(notes, id: { "note:\($0.id)" }, bonus: learned).prefix(4)
+        for note in shownNotes {
+            // A match only inside the text is too loose to be the top hit.
+            if let match = Fuzzy.score(query, note.title) {
+                candidates.append(TopHitCandidate(id: "note:\(note.id)", score: match + lift("note:\(note.id)"), match: match))
+            }
         }
-        sections.append(LauncherSection(id: "snippets", title: L("Parçacıklar", "Snippets"), items: snippets.map(snippetItem)))
+        sections.append(LauncherSection(id: "notes", title: L("Notlar", "Notes"), items: shownNotes.map(noteItem)))
 
-        let links = LauncherStore.shared.quicklinks.filter { link in
-            words.count == 1 && (link.keyword.lowercased() == query.lowercased() || Fuzzy.score(query, link.name) != nil)
+        let snippets = LauncherStore.shared.snippets.compactMap { snippet -> (match: Int, snippet: Snippet)? in
+            let keyword = snippet.keyword.lowercased(), typed = query.lowercased()
+            // The keyword typed in full is as sure as a name typed in full.
+            let byKeyword: Int? = keyword.isEmpty ? nil : keyword == typed ? 1000 : keyword.hasPrefix(typed) ? 900 - keyword.count : nil
+            return [byKeyword, Fuzzy.score(query, snippet.name)].compactMap { $0 }.max().map { ($0, snippet) }
         }
-        sections.append(LauncherSection(id: "links", title: L("Bağlantılar", "Quicklinks"), items: links.map { searchItem($0, "") }))
+        let shownSnippets = Self.learnedFirst(snippets, id: { "snippet:\($0.snippet.id)" }, bonus: learned)
+        candidates += shownSnippets.map { TopHitCandidate(id: "snippet:\($0.snippet.id)", score: $0.match + lift("snippet:\($0.snippet.id)"), match: $0.match) }
+        sections.append(LauncherSection(id: "snippets", title: L("Parçacıklar", "Snippets"), items: shownSnippets.map { snippetItem($0.snippet) }))
+
+        let links = LauncherStore.shared.quicklinks.compactMap { link -> (match: Int, link: Quicklink)? in
+            guard words.count == 1 else { return nil }
+            let match = link.keyword.lowercased() == query.lowercased() ? 1000 : Fuzzy.score(query, link.name)
+            return match.map { ($0, link) }
+        }
+        candidates += links.map { TopHitCandidate(id: "link:\($0.link.keyword)", score: $0.match + lift("link:\($0.link.keyword)"), match: $0.match) }
+        sections.append(LauncherSection(id: "links", title: L("Bağlantılar", "Quicklinks"), items: links.map { searchItem($0.link, "") }))
 
         if Prefs.bool(Prefs.clipboardEnabled) && Prefs.bool(Prefs.launcherClipboard) {
             let clips = ClipboardHistory.shared.items.filter { Fuzzy.contains(query, $0.preview) }.prefix(4).map(clipRow)
@@ -534,7 +561,13 @@ final class LauncherModel {
         }
 
         if FileSearch.shared.term == query && !FileSearch.shared.results.isEmpty {
-            sections.append(LauncherSection(id: "files", title: L("Dosyalar", "Files"), items: FileSearch.shared.results.prefix(5).map(fileItem)))
+            let files = Self.learnedFirst(FileSearch.shared.results, id: { "file:\($0.path)" }, bonus: learned).prefix(5)
+            for url in files {
+                if let match = Fuzzy.score(query, url.lastPathComponent) {
+                    candidates.append(TopHitCandidate(id: "file:\(url.path)", score: match + lift("file:\(url.path)"), match: match))
+                }
+            }
+            sections.append(LauncherSection(id: "files", title: L("Dosyalar", "Files"), items: files.map(fileItem)))
         }
 
         // Asking AI comes before the web. A question ("…?", or a sentence of four words or more) or a query nothing
@@ -546,7 +579,13 @@ final class LauncherModel {
             let words = query.split(whereSeparator: \.isWhitespace).count
             // A note being typed stays first, however long it gets.
             let question = note == nil && (query.hasSuffix("?") || words >= 4)
-            if question || sections.allSatisfy({ $0.items.isEmpty }) { sections.insert(ask, at: 0) } else { sections.append(ask) }
+            if question || sections.allSatisfy({ $0.items.isEmpty }) {
+                sections.insert(ask, at: 0)
+                // A question is for AI: no other row goes above it.
+                candidates = []
+            } else {
+                sections.append(ask)
+            }
         }
         // Nothing else fits: search the web for it.
         // Not when a quicklink search ("gh nabiz") is already there: both rows would share the id "search".
@@ -556,7 +595,41 @@ final class LauncherModel {
         if let aliased {
             for index in sections.indices where sections[index].id != "alias" { sections[index].items.removeAll { $0.id == aliased } }
         }
+        // The one row that clearly fits best goes first, on its own, and leaves its section.
+        if !answered, aliased == nil, let id = Self.topHit(candidates),
+           let hit = sections.lazy.flatMap(\.items).first(where: { $0.id == id }) {
+            for index in sections.indices { sections[index].items.removeAll { $0.id == id } }
+            sections.insert(LauncherSection(id: "tophit", title: L("En iyi eşleşme", "Top hit"), items: [hit]), at: 0)
+        }
         return sections.filter { !$0.items.isEmpty }
+    }
+
+    /// A row's ranking points (match plus recents, favourites and learned picks) and its bare match.
+    struct TopHitCandidate: Equatable {
+        let id: String
+        let score: Int
+        let match: Int
+    }
+
+    /// The row that clearly wins: well ahead of the next one, or the only one whose name was typed in full. Nil when
+    /// two are close, so the list keeps its usual order instead of guessing.
+    nonisolated static func topHit(_ candidates: [TopHitCandidate]) -> String? {
+        let sorted = candidates.sorted { $0.score > $1.score }
+        guard let best = sorted.first, best.score >= 700 else { return nil }
+        guard let next = sorted.dropFirst().first(where: { $0.id != best.id }) else { return best.id }
+        // 150: more than a name starting with the letters has over one with a word starting with them.
+        if best.score - next.score >= 150 { return best.id }
+        if best.match == 1000 && next.match < 1000 { return best.id }
+        return nil
+    }
+
+    /// Rows picked before for these letters first, the most picked on top; the rest keep their order.
+    nonisolated static func learnedFirst<T>(_ list: [T], id: (T) -> String, bonus: [String: Int]) -> [T] {
+        guard !bonus.isEmpty else { return list }
+        return list.enumerated().sorted { a, b in
+            let x = bonus[id(a.element)] ?? 0, y = bonus[id(b.element)] ?? 0
+            return x != y ? x > y : a.offset < b.offset
+        }.map(\.element)
     }
 
     func searchItem(_ link: Quicklink, _ query: String) -> LauncherItem {
@@ -610,7 +683,7 @@ final class LauncherModel {
                                 self?.close()
                                 NSWorkspace.shared.activateFileViewerSelecting([url])
                             },
-                            remember: false)
+                            remember: false, learns: true)
     }
 
     private func downloadItems(_ url: URL) -> [LauncherItem] {
@@ -722,7 +795,7 @@ final class LauncherModel {
                          self?.close()
                          Monitor.panelActions.flash(L("Kopyalandı", "Copied"))
                      },
-                     remember: false)
+                     remember: false, learns: true)
     }
 
     private func paneItem(_ pane: SystemPane) -> LauncherItem {
@@ -787,7 +860,7 @@ final class LauncherModel {
                          self?.close()
                          Monitor.panelActions.flash(L("Kopyalandı", "Copied"))
                      },
-                     remember: false)
+                     remember: false, learns: true)
     }
 
     private func appItem(_ app: AppIndex.App, running: NSRunningApplication?) -> LauncherItem {
@@ -808,7 +881,6 @@ final class LauncherModel {
                             })
     }
 
-    /// "25 dk", "timer 10", "zamanlayıcı 5": a timer for that many minutes.
     /// "bluetooth", "airpods": the paired devices.
     private func soundItems(_ query: String) -> [LauncherItem] {
         BluetoothDevices.devices(for: query).map(bluetoothItem)
@@ -858,6 +930,7 @@ final class LauncherModel {
                      })
     }
 
+    /// "25 dk", "timer 10", "zamanlayıcı 5": a timer for that many minutes.
     private func timerItems(_ query: String) -> [LauncherItem] {
         let pattern = #"^(?:timer|zamanlayıcı|zamanlayici|sayaç|sayac)?\s*(\d{1,3})\s*(?:dk|dakika|min|m)?$"#
         guard let match = query.lowercased().firstMatch(of: try! Regex(pattern)), let range = match.output[1].range,
@@ -1085,7 +1158,6 @@ final class LauncherModel {
                                           WindowLayouts.shared.applySet(name)
                                       }))
         }
-        // These already exist as commands above (or open the launcher itself).
         for script in Extensions.shared.scripts {
             items.append(LauncherItem(id: "script:\(script.path)", icon: script.icon.map { .emoji($0) } ?? .symbol("terminal"),
                                       title: script.title, accessory: L("Betik", "Script"),
@@ -1103,6 +1175,7 @@ final class LauncherModel {
                                       }))
         }
         items.append(command("help", "questionmark.circle", L("Neler yapabilir?", "What can Nabız do?")) { HelpWindow.show() })
+        // These already exist as commands above (or open the launcher itself).
         let skip: Set<ToolKind> = [.aiChat, .calculator, .keepAwake, .timer, .clipboard, .note, .displayOff, .pomodoro, .focus, .screenshot,
                                    .readText, .download, .mic, .sleepTimer]
         for tool in ToolKind.allCases where !skip.contains(tool) {

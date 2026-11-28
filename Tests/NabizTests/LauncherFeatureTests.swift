@@ -1,0 +1,61 @@
+// Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
+import Foundation
+import Testing
+@testable import Nabiz
+
+/// The top hit, learning for more rows, snippet arguments, window rows and script output modes.
+@MainActor
+@Suite("Launcher features")
+struct LauncherFeatureTests {
+    init() {
+        Prefs.registerDefaults()
+        UserDefaults.standard.set("en", forKey: Prefs.language)
+    }
+
+    private func candidate(_ id: String, _ score: Int, match: Int? = nil) -> LauncherModel.TopHitCandidate {
+        LauncherModel.TopHitCandidate(id: id, score: score, match: match ?? score)
+    }
+
+    @Test("A row is the top hit only when it clearly beats the next")
+    func topHit() {
+        // Well ahead of the next one.
+        #expect(LauncherModel.topHit([candidate("a", 900), candidate("b", 740)]) == "a")
+        // A name starting with the letters over one with a word starting with them: too close to call.
+        #expect(LauncherModel.topHit([candidate("a", 888), candidate("b", 786)]) == nil)
+        // Too close to call: no top hit.
+        #expect(LauncherModel.topHit([candidate("a", 900), candidate("b", 850)]) == nil)
+        // The only name typed in full wins even when close.
+        #expect(LauncherModel.topHit([candidate("a", 1000), candidate("b", 950)]) == "a")
+        // Two names typed in full: neither.
+        #expect(LauncherModel.topHit([candidate("a", 1050, match: 1000), candidate("b", 1000)]) == nil)
+        // Alone but weak: a loose match is not a top hit.
+        #expect(LauncherModel.topHit([candidate("a", 600)]) == nil)
+        #expect(LauncherModel.topHit([candidate("a", 750)]) == "a")
+        #expect(LauncherModel.topHit([]) == nil)
+        // Picked before for these letters: the lift makes it clear.
+        #expect(LauncherModel.topHit([candidate("slack", 1093, match: 893), candidate("safari", 894)]) == "slack")
+    }
+
+    @Test("Files, notes and snippets learn what found them without joining the recents")
+    func learnsWithoutRecents() {
+        let model = LauncherModel()
+        // "=" keeps a file search from starting; the letters are what matter here.
+        model.text = "=learn-\(UUID().uuidString.prefix(6))"
+        let id = "file:/tmp/\(UUID().uuidString).txt"
+        var row = LauncherItem(id: id, icon: .symbol("doc"), title: "x.txt", primaryTitle: "Open", primary: {}, remember: false)
+        model.remember(row)
+        #expect(QueryMemory.bonus(for: model.text)[id] == nil)
+        row.learns = true
+        model.remember(row)
+        #expect((QueryMemory.bonus(for: model.text)[id] ?? 0) > 0)
+        #expect(!Recents.ids.contains(id))
+    }
+
+    @Test("Rows picked before move up; the rest keep their order")
+    func learnedFirst() {
+        let list = ["a", "b", "c", "d"]
+        #expect(LauncherModel.learnedFirst(list, id: { $0 }, bonus: [:]) == list)
+        #expect(LauncherModel.learnedFirst(list, id: { $0 }, bonus: ["c": 150]) == ["c", "a", "b", "d"])
+        #expect(LauncherModel.learnedFirst(list, id: { $0 }, bonus: ["d": 150, "b": 300]) == ["b", "d", "a", "c"])
+    }
+}
