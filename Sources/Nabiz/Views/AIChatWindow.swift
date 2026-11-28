@@ -484,7 +484,24 @@ final class AIChatState {
             Monitor.panelActions.flash(L("\(name) açılamadı", "Couldn't open \(name)"))
             return
         }
-        let attachment = AIAttachment(name: name, text: AIImages.describe(""), symbol: "photo", image: stored)
+        attach(stored: stored, name: name)
+    }
+
+    /// The front window of the app behind this one, as an image.
+    func attachWindowBehind() {
+        Task { @MainActor in
+            switch await AIImages.captureFrontWindow() {
+            case .success(let shot):
+                attach(stored: shot.name, name: shot.label, symbol: "macwindow")
+                focusComposer += 1
+            case .failure(let error):
+                Monitor.panelActions.flash(error.message)
+            }
+        }
+    }
+
+    private func attach(stored: String, name: String, symbol: String = "photo") {
+        let attachment = AIAttachment(name: name, text: AIImages.describe(""), symbol: symbol, image: stored)
         attachments.append(attachment)
         Task { @MainActor in
             let text = await AIImages.text(in: stored)
@@ -1072,6 +1089,9 @@ private struct FolderInstructionsSheet: View {
     let folder: AIFolder
     let close: () -> Void
     @State private var text = ""
+    /// The linked project's folder; "" for none.
+    @State private var project = ""
+    private let projects = ProjectStore.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
@@ -1085,11 +1105,27 @@ private struct FolderInstructionsSheet: View {
                 .padding(Theme.Spacing.xs)
                 .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
                 .frame(minHeight: 140)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Picker(L("Proje", "Project"), selection: $project) {
+                    Text(L("Yok", "None")).tag("")
+                    // The linked one stays listed even if it's no longer among the projects found.
+                    if !project.isEmpty, !projects.recent.contains(where: { $0.path == project }) {
+                        Text(verbatim: (project as NSString).lastPathComponent).tag(project)
+                    }
+                    ForEach(projects.recent) { item in
+                        Text(verbatim: item.displayName).tag(item.path)
+                    }
+                }
+                Text(L("Projenin adı ve README'sinin başı bu klasördeki sohbetlerde AI'a arka plan olarak gider.",
+                       "The project's name and the start of its README go to the AI as background in this folder's chats."))
+                    .font(Theme.small).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Spacer()
                 Button(L("Vazgeç", "Cancel"), action: close).keyboardShortcut(.cancelAction)
                 Button(L("Kaydet", "Save")) {
                     AIChatStore.shared.setInstructions(folder.id, text)
+                    AIChatStore.shared.setProject(folder.id, project)
                     close()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -1097,7 +1133,12 @@ private struct FolderInstructionsSheet: View {
         }
         .padding(Theme.Spacing.l)
         .frame(width: 440)
-        .onAppear { text = AIChatStore.shared.folders.first { $0.id == folder.id }?.instructions ?? "" }
+        .onAppear {
+            let saved = AIChatStore.shared.folders.first { $0.id == folder.id }
+            text = saved?.instructions ?? ""
+            project = saved?.project ?? ""
+            projects.refresh()
+        }
     }
 }
 
@@ -2039,7 +2080,8 @@ private struct ContextMeter: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(L("Sohbetin \(Int((fraction * 100).rounded()))%'i dolu", "Chat is \(Int((fraction * 100).rounded()))% full"))
+        .help(L("Sohbetin %\(Int((fraction * 100).rounded()))'i dolu · bu sohbet \(conversation.spend.line) · bugün \(AIChatStore.shared.spentToday.line)",
+                "Chat is \(Int((fraction * 100).rounded()))% full · this chat \(conversation.spend.line) · today \(AIChatStore.shared.spentToday.line)"))
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Text(L("Sohbetin boyutu", "Chat size")).font(Theme.bodyStrong)
@@ -2051,6 +2093,8 @@ private struct ContextMeter: View {
                            "This answer is about \(cost.formatted(.currency(code: "USD"))) at API prices; it comes out of your plan, not billed."))
                         .font(Theme.small).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
                 }
+                SpendRow(title: L("Bu sohbet", "This chat"), spend: conversation.spend)
+                SpendRow(title: L("Bugün, tüm sohbetler", "Today, all chats"), spend: AIChatStore.shared.spentToday)
                 Text(fraction >= 0.8
                      ? L("Doluyor: yeni bir sohbet açmak ya da \"Buradan yeni sohbet\" ile dallanmak daha iyi cevap verir.",
                          "Filling up: a new chat, or branching with \"New chat from here\", will answer better.")
@@ -2076,6 +2120,25 @@ private struct ContextMeter: View {
     static func short(_ tokens: Int) -> String {
         tokens >= 1_000_000 ? String(format: "%.1fM", Double(tokens) / 1_000_000).replacingOccurrences(of: ".0M", with: "M")
             : tokens >= 1_000 ? "\(Int((Double(tokens) / 1_000).rounded()))K" : "\(tokens)"
+    }
+}
+
+/// One line of totals in the meter's popover: what it covers, then tokens and the API-price worth.
+private struct SpendRow: View {
+    let title: String
+    let spend: AISpend
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Text(title).font(Theme.small).foregroundStyle(Theme.textMuted)
+            Spacer(minLength: Theme.Spacing.s)
+            Text(verbatim: spend.line).font(Theme.small).monospacedDigit().foregroundStyle(Theme.text)
+        }
+        .lineLimit(1)
+        .help(spend.priced > 0
+              ? L("\(spend.answers) cevap; tutar API fiyatıyla, aboneliğinden düşer, ayrıca ödenmez.",
+                  "\(spend.answers) answers; the amount is at API prices, it comes out of your plan, not billed.")
+              : L("\(spend.answers) cevap", "\(spend.answers) answers"))
     }
 }
 
@@ -2141,6 +2204,7 @@ private struct AddMenu: View {
             }
             Button(L("Dosya ekle…", "Add a file…"), systemImage: "doc.badge.plus") { pickFile() }
             Button(L("Ekran görüntüsü ekle", "Add a screenshot"), systemImage: "camera.viewfinder") { screenshot() }
+            Button(L("Arkadaki pencereyi ekle", "Add the window behind"), systemImage: "macwindow") { state.attachWindowBehind() }
             if NSPasteboard.general.availableType(from: [.fileURL]) == nil,
                NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil) {
                 Button(L("Panodaki görseli ekle", "Add the copied image"), systemImage: "photo.on.rectangle") {
@@ -2793,7 +2857,8 @@ private struct AIAnswer: View {
                 ThinkingDisclosure(message: message, engine: engine, size: size)
             }
             if message.streaming && message.searching {
-                AIThinkingLabel(engine: engine, text: L("Web'de arıyor…", "Searching the web…"), size: size)
+                AIThinkingLabel(engine: engine, text: message.readingMac == true ? L("Mac'ine bakıyor…", "Looking at your Mac…")
+                                    : L("Web'de arıyor…", "Searching the web…"), size: size)
             }
             if message.text.isEmpty && message.streaming {
                 if message.thinking.isEmpty && !message.searching { AIThinkingLabel(engine: engine, size: size) }

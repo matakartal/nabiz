@@ -241,6 +241,8 @@ enum Prefs {
     static let aiSuggest = "aiSuggest"
     /// Claude, Codex and Grok may search the web when a question needs it.
     static let aiWebSearch = "aiWebSearch"
+    /// Claude and Codex in the chat may use Nabız's read-only tools (system status, calendar, notes, projects…). Off by default.
+    static let aiReadsMac = "aiReadsMac"
     /// "About you / how to answer": added to every chat's instructions.
     static let aiInstructions = "aiInstructions"
     /// Nabız also shows in the Dock and ⌘⇥, with a full menu bar (off: only the menu bar item).
@@ -284,7 +286,7 @@ enum Prefs {
             downloadQuality: "best", downloadFolder: "",
             appearanceMode: "system", fontDesign: "standard", density: "normal", meterStyle: "thin",
             barSymbol: "gauge.with.dots.needle.33percent", customAccent: "#1DB954", sectionOrder: "",
-            aiAsk: true, aiEngine: "onDevice", aiHistory: true, aiHotkey: true, aiChatHotkey: true, aiClaudeSessions: true, aiNotify: true, aiSuggest: true, aiWebSearch: true, aiInstructions: "", showInDock: false, seenVersion: "",
+            aiAsk: true, aiEngine: "onDevice", aiHistory: true, aiHotkey: true, aiChatHotkey: true, aiClaudeSessions: true, aiNotify: true, aiSuggest: true, aiWebSearch: true, aiReadsMac: false, aiInstructions: "", showInDock: false, seenVersion: "",
         ])
         defaults.register(defaults: [showClaudeSessions: true, claudeSessionNotify: true, claudeUsage: true, "expanded.claudeCode": true, barClaudeCost: false])
         defaults.register(defaults: [showPositions: true, "expanded.positions": true, hyperliquidAddress: "", liquidationAlerts: true])

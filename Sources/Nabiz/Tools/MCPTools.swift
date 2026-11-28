@@ -128,6 +128,17 @@ enum MCPTools {
         }
     }
 
+    /// What Nabız's own AI chat may use when "Let the AI read this Mac" is on: tools that only read, by name, so a
+    /// tool added later never joins without being listed here. That one switch is the user's say for all of them,
+    /// apart from the Settings → MCP switches meant for other AI apps.
+    nonisolated static let chatNames = ["system_status", "ai_limits", "claude_usage", "calendar_events", "notes_search", "note_read",
+                            "dev_servers", "market_prices", "exchange_rates", "port_info", "projects", "window_list"]
+
+    static var chat: [MCPTool] {
+        // A tool that ever stops being read-only drops out here, even if its name is still listed.
+        all.filter { chatNames.contains($0.name) && $0.readOnly && !$0.destructive }
+    }
+
     static var all: [MCPTool] {
         [
             // MARK: Reading the Mac

@@ -76,9 +76,10 @@ final class MCPServer {
     /// The tools offered when AI apps last heard, to tell them when that changes.
     @ObservationIgnored private var offered: [String]?
 
-    /// Starts or stops with the setting; tells connected AI apps when the tools they may use change.
+    /// Starts or stops with the settings; tells connected AI apps when the tools they may use change. Nabız's own AI
+    /// chat needs the socket too when it may read this Mac, but only for the read-only tools (see `MCPTools.chat`).
     func update() {
-        if Prefs.bool(Prefs.mcpEnabled) { start() } else { stop() }
+        if Prefs.bool(Prefs.mcpEnabled) || Prefs.bool(Prefs.aiReadsMac) { start() } else { stop() }
         let names = MCPTools.available.map(\.name)
         if let offered, offered != names, let note = MCPProtocol.encode(["jsonrpc": "2.0", "method": "notifications/tools/list_changed"]) {
             MCPConnections.broadcast(note)
@@ -163,6 +164,9 @@ final class MCPConnection: @unchecked Sendable {
     private let fd: Int32
     private let lock = NSLock()
     private var closed = false
+    /// Started by `Nabiz --mcp --read-only` (Nabız's own AI chat): only the read-only tools, for the whole session.
+    /// Only the reading thread touches it; it can be set, never cleared.
+    private var readOnly = false
 
     init(fd: Int32) { self.fd = fd }
 
@@ -194,13 +198,18 @@ final class MCPConnection: @unchecked Sendable {
                 let line = Data(buffer[buffer.startIndex..<newline])
                 buffer.removeSubrange(buffer.startIndex...newline)
                 guard !line.allSatisfy({ $0 == 0x20 || $0 == 0x0D }) else { continue }
+                if MCPProtocol.isReadOnlyHello(line) {
+                    readOnly = true
+                    continue
+                }
                 if let pong = MCPProtocol.quickReply(line) {
                     send(pong)
                     continue
                 }
                 pending.enter()
+                let scope: MCPProtocol.Scope = readOnly ? .chat : .apps
                 Task { @MainActor in
-                    if let reply = await MCPProtocol.handle(line) { self.send(reply) }
+                    if let reply = await MCPProtocol.handle(line, scope: scope) { self.send(reply) }
                     pending.leave()
                 }
             }
@@ -231,6 +240,27 @@ final class MCPConnection: @unchecked Sendable {
 enum MCPProtocol {
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
+    /// Who is asking: AI apps (the tools the user allowed in Settings → MCP, while MCP is on), or Nabız's own AI chat
+    /// (only the read-only tools, while "Let the AI read this Mac" is on).
+    enum Scope: Sendable { case apps, chat }
+
+    /// The line `Nabiz --mcp --read-only` sends first. It can only narrow a session, never widen it, so it needs no
+    /// proof of who sent it.
+    nonisolated static let readOnlyHello = #"{"jsonrpc":"2.0","method":"nabiz/readOnly"}"#
+
+    nonisolated static func isReadOnlyHello(_ data: Data) -> Bool {
+        guard let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return message["method"] as? String == "nabiz/readOnly" && message["id"] == nil
+    }
+
+    /// The tools this asker may see and use now.
+    static func tools(_ scope: Scope) -> [MCPTool] {
+        switch scope {
+        case .apps: Prefs.bool(Prefs.mcpEnabled) ? MCPTools.available : []
+        case .chat: Prefs.bool(Prefs.aiReadsMac) ? MCPTools.chat : []
+        }
+    }
+
     /// A ping, answered on the reading thread without waiting for anything; nil for every other message.
     nonisolated static func quickReply(_ data: Data) -> Data? {
         guard let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -238,7 +268,7 @@ enum MCPProtocol {
         return encode(["jsonrpc": "2.0", "id": id, "result": [String: Any]()])
     }
 
-    static func handle(_ data: Data) async -> Data? {
+    static func handle(_ data: Data, scope: Scope = .apps) async -> Data? {
         guard let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return encode(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": "Parse error"]])
         }
@@ -264,14 +294,17 @@ enum MCPProtocol {
         case "ping":
             result = [String: Any]()
         case "tools/list":
-            result = ["tools": MCPTools.available.map(\.descriptor)]
+            result = ["tools": tools(scope).map(\.descriptor)]
         case "tools/call":
-            guard let name = params["name"] as? String, MCPTools.all.contains(where: { $0.name == name }) else {
+            // The chat never even learns that the other tools exist.
+            let known = scope == .chat ? MCPTools.chat : MCPTools.all
+            guard let name = params["name"] as? String, known.contains(where: { $0.name == name }) else {
                 return error(id, -32602, "Unknown tool: \(params["name"] as? String ?? "")")
             }
             // A tool the user turned off (an AI app may still have the old list): a plain tool error it can read out.
-            guard let tool = MCPTools.available.first(where: { $0.name == name }) else {
-                result = toolResult([.text("\(name) is turned off in Settings → MCP. The user can turn it on in Nabız → Settings → MCP.")], isError: true)
+            guard let tool = tools(scope).first(where: { $0.name == name }) else {
+                let page = scope == .chat ? "Settings → AI" : "Settings → MCP"
+                result = toolResult([.text("\(name) is turned off in \(page). The user can turn it on in Nabız → \(page).")], isError: true)
                 break
             }
             MCPServer.shared.noteCall(name)
@@ -309,8 +342,9 @@ enum MCPProtocol {
 // MARK: Bridge (`Nabiz --mcp`, started by the AI app)
 
 enum MCPBridge {
-    /// Connects stdin/stdout to the running app, starting it first if needed. Never returns.
-    nonisolated static func run() -> Never {
+    /// Connects stdin/stdout to the running app, starting it first if needed. Never returns. `readOnly` (Nabız's own
+    /// AI chat) tells the app first, so the session only ever offers the read-only tools.
+    nonisolated static func run(readOnly: Bool = false) -> Never {
         signal(SIGPIPE, SIG_IGN)
         var fd = MCPSocket.connect()
         if fd < 0 {
@@ -336,6 +370,7 @@ enum MCPBridge {
             exit(1)
         }
         let socket = fd
+        if readOnly, !MCPSocket.writeAll(socket, Data((MCPProtocol.readOnlyHello + "\n").utf8)) { exit(1) }
         // App → AI app.
         Thread.detachNewThread {
             var chunk = [UInt8](repeating: 0, count: 64 * 1024)

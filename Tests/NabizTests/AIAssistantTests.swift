@@ -130,6 +130,69 @@ struct AIAssistantTests {
         #expect(progress.usage?.tokens == 1510)
         #expect(progress.usage?.window == 1_000_000)
         #expect(progress.usage?.cost == 0.02)
+        #expect(progress.usage?.spent == 1510)
+    }
+
+    @Test func claudeCountsEveryStepOfAnAnswer() {
+        // A tool call makes two requests: the chat holds the last one, the answer used both.
+        let parser = StreamParser(engine: .claude)
+        parser.feed(line(["type": "result", "result": "Hi", "is_error": false, "total_cost_usd": 0.05,
+                          "usage": ["input_tokens": 10, "cache_read_input_tokens": 3000, "output_tokens": 90,
+                                    "iterations": [["type": "message", "input_tokens": 4, "cache_read_input_tokens": 1500, "output_tokens": 30],
+                                                   ["type": "message", "input_tokens": 6, "cache_read_input_tokens": 1500, "output_tokens": 60]]]]))
+        #expect(parser.progress.usage?.tokens == 1566)
+        #expect(parser.progress.usage?.spent == 3100)
+    }
+
+    @Test func spendAddsUpEveryAnswerAndVersion() {
+        let today = Date()
+        let old = today.addingTimeInterval(-3 * 86_400)
+        var first = AIMessage(role: .assistant, text: "a", date: old, usage: AIUsage(tokens: 1000, cost: 0.5))
+        first.versions = [AIMessage(role: .assistant, text: "a0", date: old, usage: AIUsage(tokens: 800, cost: 0.25, spent: 900))]
+        let messages = [
+            AIMessage(role: .user, text: "q", usage: AIUsage(tokens: 99_999)),
+            first,
+            AIMessage(role: .assistant, text: "b", date: today, usage: AIUsage(tokens: 2000, spent: 2500)),
+            AIMessage(role: .assistant, text: "failed", date: today),
+        ]
+        let all = AISpend.of(messages)
+        #expect(all.answers == 3 && all.tokens == 1000 + 900 + 2500 && all.priced == 2)
+        #expect(abs(all.cost - 0.75) < 0.000_1)
+        let recent = AISpend.of(messages, since: Calendar.current.startOfDay(for: today))
+        #expect(recent.answers == 1 && recent.tokens == 2500 && recent.priced == 0)
+        UserDefaults.standard.set("en", forKey: Prefs.language)
+        #expect(recent.line == "2.5K tokens".replacingOccurrences(of: "2.5K", with: AISpend.short(2500)))
+        #expect(AISpend.short(1_200_000) == "1.2M" && AISpend.short(950) == "950")
+        #expect((all + recent).answers == 4)
+    }
+
+    @Test func linkedProjectGoesAlongAsBackground() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("nabiz-project-\(UUID().uuidString)")
+            .appendingPathComponent("my-app")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+        // No README yet: the name still goes.
+        #expect(AIProjectContext.block(for: folder.path, small: false).contains("It has no README"))
+        // README.md wins over readme.txt; a long one is cut whole characters only, and says so.
+        let long = String(repeating: "ğ", count: 9_000)
+        try Data(("# My app\n" + long).utf8).write(to: folder.appendingPathComponent("README.md"))
+        try Data("other".utf8).write(to: folder.appendingPathComponent("readme.txt"))
+        #expect(AIProjectContext.readme(in: folder.path)?.lastPathComponent == "README.md")
+        let block = AIProjectContext.block(for: folder.path, small: false)
+        #expect(block.contains("name=\"my-app\"") && block.contains("# My app") && block.contains("[…]"))
+        #expect(!block.contains("\u{FFFD}") && block.utf8.count < AIProjectContext.readmeLimit + 600)
+        #expect(AIProjectContext.block(for: folder.path, small: true).utf8.count < AIProjectContext.smallReadmeLimit + 600)
+        // It reaches the system prompt for a chat in that folder, and nothing for a missing folder or none.
+        let linked = AIFolder(name: "Work", project: folder.path)
+        #expect(AIAssistant.system(for: .claude, folder: linked, about: "").contains("<project name=\"my-app\">"))
+        #expect(AIProjectContext.block(for: folder.path + "-gone", small: false).isEmpty)
+        #expect(AIProjectContext.block(for: nil, small: false).isEmpty)
+    }
+
+    @Test func windowLabelSkipsARepeatedName() {
+        #expect(AIImages.windowLabel(app: "Claude", title: "Claude") == "Claude")
+        #expect(AIImages.windowLabel(app: "Safari", title: nil) == "Safari")
+        #expect(AIImages.windowLabel(app: "Safari", title: "Apple") == "Safari — Apple")
     }
 
     @Test func codexReportsUsage() {
@@ -325,6 +388,60 @@ struct AIAssistantTests {
         let codex = AIRequest(engine: .codex, model: "gpt-6-luna", effort: "low", system: "SYS", prompt: "Hi")
         #expect(AIRunner.arguments(codex, compatible: false).contains("model_reasoning_effort=\"low\""))
         #expect(AIRunner.input(codex).hasPrefix("SYS"))
+    }
+
+    @Test func claudeReadsTheMacOnlyThroughNabizReadOnly() throws {
+        var request = AIRequest(engine: .claude, system: "SYS", prompt: "Hi")
+        request.macTools = true
+        for compatible in [false, true] {
+            let arguments = AIRunner.arguments(request, compatible: compatible)
+            // No built-in tool at all, and only Nabız's read-only names allowed.
+            let tools = try #require(arguments.firstIndex(of: "--tools"))
+            #expect(arguments[tools + 1] == "")
+            let allowed = try #require(arguments.firstIndex(of: "--allowedTools"))
+            let names = arguments[allowed + 1].split(separator: ",").map(String.init)
+            #expect(names == MCPTools.chatNames.map { "mcp__nabiz__" + $0 })
+            #expect(!names.contains { $0.contains("run_command") || $0.contains("set_volume") || $0.contains("Bash") })
+            // Nothing of the user's own setup, only our server, started read-only, and no asking.
+            let sources = try #require(arguments.firstIndex(of: "--setting-sources"))
+            #expect(arguments[sources + 1] == "")
+            #expect(arguments.contains("--strict-mcp-config"))
+            let mode = try #require(arguments.firstIndex(of: "--permission-mode"))
+            #expect(arguments[mode + 1] == "dontAsk")
+            let config = try #require(arguments.firstIndex(of: "--mcp-config"))
+            let json = try #require(try JSONSerialization.jsonObject(with: Data(arguments[config + 1].utf8)) as? [String: Any])
+            let servers = try #require(json["mcpServers"] as? [String: Any])
+            #expect(servers.keys.sorted() == ["nabiz"])
+            #expect((servers["nabiz"] as? [String: Any])?["args"] as? [String] == ["--mcp", "--read-only"])
+        }
+        // Web search on as well: the web tools plus ours, nothing more.
+        request.web = true
+        let arguments = AIRunner.arguments(request, compatible: false)
+        let tools = try #require(arguments.firstIndex(of: "--tools"))
+        #expect(arguments[tools + 1] == "WebSearch,WebFetch")
+        // Off: the usual safe mode and no MCP at all.
+        request.macTools = false
+        let plain = AIRunner.arguments(request, compatible: false)
+        #expect(plain.contains("--safe-mode") && !plain.contains("--mcp-config"))
+        // Codex: only Nabız's server, read-only, with only those tools on, and still its read-only sandbox.
+        var codex = AIRequest(engine: .codex, system: "s", prompt: "p")
+        codex.macTools = true
+        let list = AIRunner.arguments(codex, compatible: true)
+        #expect(list.contains("--ignore-user-config") && list.contains("read-only"))
+        #expect(list.contains("mcp_servers.nabiz.args=[\"--mcp\",\"--read-only\"]"))
+        let enabled = try #require(list.first { $0.hasPrefix("mcp_servers.nabiz.enabled_tools=") })
+        #expect(enabled == "mcp_servers.nabiz.enabled_tools=[" + MCPTools.chatNames.map { "\"\($0)\"" }.joined(separator: ",") + "]")
+        #expect(AIRunner.tomlString("a\"b\\c\n") == #""a\"b\\c""#)
+        // Grok and Gemini never get them.
+        #expect(!AIEngine.gemini.readsMac && !AIEngine.grok.readsMac && AIEngine.claude.readsMac && AIEngine.codex.readsMac)
+    }
+
+    @Test func codexShowsWhenItLooksAtTheMac() {
+        let parser = StreamParser(engine: .codex)
+        parser.feed(Data(#"{"type":"item.started","item":{"id":"i1","type":"mcp_tool_call","server":"nabiz","tool":"system_status"}}"#.utf8 + [0x0A]))
+        #expect(parser.progress.searching && parser.progress.readingMac)
+        parser.feed(Data(#"{"type":"item.completed","item":{"id":"i1","type":"mcp_tool_call","server":"nabiz","tool":"system_status"}}"#.utf8 + [0x0A]))
+        #expect(!parser.progress.searching)
     }
 
     @Test func defaultModelNamesDoNotLoop() {

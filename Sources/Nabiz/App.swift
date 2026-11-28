@@ -10,7 +10,7 @@ enum Entry {
         Prefs.registerDefaults()
         let args = CommandLine.arguments
         // `Nabiz --mcp`: started by an AI app (Claude Code, Claude Desktop…), it connects them to the running Nabız.
-        if args.contains("--mcp") { MCPBridge.run() }
+        if args.contains("--mcp") { MCPBridge.run(readOnly: args.contains("--read-only")) }
         // `Nabiz --statusline`: Claude Code's status line; reads a small file the running app keeps, and exits.
         if args.contains("--statusline") { Statusline.run() }
         // `Nabiz --calc "100 usd"` prints what the quick calculator would show.

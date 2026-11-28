@@ -30,6 +30,9 @@ enum AIEngine: String, CaseIterable, Identifiable, Codable, Sendable {
     var seesImages: Bool { self == .claude || self == .codex }
     /// Claude, Codex and Grok can search the web themselves.
     var searchesWeb: Bool { self == .claude || self == .codex || self == .grok }
+    /// Claude and Codex can be held to Nabız's read-only tools alone (`AIRunner.arguments`); Grok and Gemini can't be
+    /// limited that tightly, so they don't get them.
+    var readsMac: Bool { self == .claude || self == .codex }
 
     /// For "Ask Claude…".
     var shortName: String { self == .onDevice ? "Apple" : title }
@@ -415,6 +418,8 @@ struct AIRequest: Sendable {
     var fallback = ""
     /// It may search the web (Claude, Codex, Grok).
     var web = false
+    /// It may use Nabız's read-only tools (Claude and Codex, with "Let the AI read this Mac").
+    var macTools = false
 }
 
 /// An answer so far: the CLIs report the whole text each time, so updates never need ordering.
@@ -427,6 +432,8 @@ struct AIProgress: Sendable, Equatable {
     var usage: AIUsage?
     /// Searching the web right now.
     var searching = false
+    /// The search is one of Nabız's read-only tools instead (with "Let the AI read this Mac").
+    var readingMac = false
     /// The plan's limit, when the CLI reports it during the answer (Claude does).
     var limit: AILiveLimit?
 }
@@ -436,6 +443,9 @@ struct AIUsage: Codable, Equatable, Sendable {
     var tokens: Int
     var window: Int?
     var cost: Double?
+    /// Tokens the answer read and wrote in all (its every step), for the chat's total; answers saved before this
+    /// count `tokens`.
+    var spent: Int?
 
     var fraction: Double? { window.map { $0 > 0 ? min(1, Double(tokens) / Double($0)) : 0 } }
 }
@@ -536,15 +546,26 @@ enum AIRunner {
             // No tools, so it only writes. Its own chat prompt replaces Claude Code's coding one, so it answers like
             // the Claude app; safe mode skips your CLAUDE.md, hooks and plugins.
             // Only the web tools when web search is on (no files, no commands); none otherwise.
-            list = request.web ? ["-p", "--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"] : ["-p", "--tools", ""]
+            let builtIn = request.web ? ["WebSearch", "WebFetch"] : []
+            let nabiz = request.macTools ? MCPTools.chatNames.map { "mcp__nabiz__" + $0 } : []
+            list = ["-p", "--tools", builtIn.joined(separator: ",")]
+            if !(builtIn + nabiz).isEmpty { list += ["--allowedTools", (builtIn + nabiz).joined(separator: ",")] }
             if let session = request.session {
                 list += request.resume ? ["--resume", session] : ["--session-id", session]
             } else {
                 list.append("--no-session-persistence")
             }
-            // Safe mode always: an older Claude that doesn't know it gets an "update" error, never a run without it.
-            list += ["--output-format", "stream-json", "--include-partial-messages", "--verbose", "--system-prompt", request.system,
-                     "--safe-mode"]
+            list += ["--output-format", "stream-json", "--include-partial-messages", "--verbose", "--system-prompt", request.system]
+            if request.macTools {
+                // Safe mode would also drop the one MCP server we give it, so the same walls are built by hand: none of
+                // your settings files (their hooks, plugins, permission rules), no CLAUDE.md or memory (environment, in
+                // `run`), only Nabız's server, started read-only so it never even lists a tool that acts, and anything
+                // not allowed above is refused without asking.
+                list += ["--setting-sources", "", "--strict-mcp-config", "--mcp-config", mcpConfig, "--permission-mode", "dontAsk"]
+            } else {
+                // Safe mode always: an older Claude that doesn't know it gets an "update" error, never a run without it.
+                list.append("--safe-mode")
+            }
             if !request.model.isEmpty { list += ["--model", request.model] }
             if !request.effort.isEmpty, !compatible { list += ["--effort", request.effort] }
             if !request.images.isEmpty { list += ["--input-format", "stream-json"] }
@@ -556,6 +577,13 @@ enum AIRunner {
             for feature in ["apps", "plugins", "browser_use", "browser_use_external", "in_app_browser", "computer_use",
                             "multi_agent", "multi_agent_v2", "memories", "image_generation"] {
                 list += ["--disable", feature]
+            }
+            if request.macTools {
+                // Your own config is skipped (above), so this is its only MCP server: Nabız, started read-only, with
+                // only the read-only tools switched on. Its shell stays in the read-only sandbox as always.
+                list += ["-c", "mcp_servers.nabiz.command=\(tomlString(mcpCommand))",
+                         "-c", "mcp_servers.nabiz.args=[\"--mcp\",\"--read-only\"]",
+                         "-c", "mcp_servers.nabiz.enabled_tools=[\(MCPTools.chatNames.map(tomlString).joined(separator: ","))]"]
             }
             if !request.model.isEmpty { list += ["-m", request.model] }
             if !request.effort.isEmpty { list += ["-c", "model_reasoning_effort=\"\(request.effort)\""] }
@@ -577,11 +605,29 @@ enum AIRunner {
         return list
     }
 
+    /// Nabız's MCP server for Claude and Codex, started in read-only mode: this app's own binary with `--mcp --read-only`.
+    static var mcpCommand: String { Bundle.main.executablePath ?? "/Applications/Nabiz.app/Contents/MacOS/Nabiz" }
+
+    static var mcpConfig: String {
+        let object: [String: Any] = ["mcpServers": ["nabiz": ["type": "stdio", "command": mcpCommand, "args": ["--mcp", "--read-only"]]]]
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes, .sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// A TOML basic string for Codex's `-c`: quotes and backslashes escaped, control characters left out.
+    static func tomlString(_ text: String) -> String {
+        let escaped = text.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F }.map { scalar -> String in
+            scalar == "\"" ? "\\\"" : scalar == "\\" ? "\\\\" : String(scalar)
+        }.joined()
+        return "\"" + escaped + "\""
+    }
+
     /// The flags that keep a CLI from acting on the Mac (no tools, read-only, none of your own config, hooks or
     /// plugins). Compatible mode never drops these: a CLI too old to know one isn't run at all.
     static func safetyFlags(_ engine: AIEngine) -> [String] {
         switch engine {
-        case .claude: ["--tools", "--allowedTools", "--safe-mode", "--no-session-persistence"]
+        case .claude: ["--tools", "--allowedTools", "--safe-mode", "--no-session-persistence", "--setting-sources",
+                       "--strict-mcp-config", "--mcp-config", "--permission-mode"]
         case .codex: ["--sandbox", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--disable"]
         case .grok: ["--permission-mode", "--max-turns", "--no-subagents", "--disable-web-search", "--system-prompt-override"]
         case .gemini: ["--approval-mode"]
@@ -684,6 +730,11 @@ enum AIRunner {
         if !shellPath.isEmpty { environment["PATH"] = shellPath }
         environment["NO_COLOR"] = "1"
         environment["GEMINI_CLI_TRUST_WORKSPACE"] = "true"
+        if request.macTools {
+            // Without safe mode (see `arguments`): none of your CLAUDE.md files or Claude's memory either.
+            environment["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1"
+            environment["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+        }
         process.environment = environment
         let input = Pipe(), output = Pipe(), errors = Pipe()
         process.standardInput = input
@@ -957,6 +1008,7 @@ final class StreamParser: @unchecked Sendable {
             if event["type"] as? String == "content_block_start", let block = event["content_block"] as? [String: Any],
                let kind = block["type"] as? String, kind == "server_tool_use" || kind == "tool_use" {
                 _progress.searching = true
+                _progress.readingMac = (block["name"] as? String)?.hasPrefix("mcp__nabiz__") == true
                 return true
             }
             if event["type"] as? String == "content_block_start", let block = event["content_block"] as? [String: Any],
@@ -999,7 +1051,10 @@ final class StreamParser: @unchecked Sendable {
                     .reduce(0) { $0 &+ max(last[$1] as? Int ?? 0, 0) }
                 let models = object["modelUsage"] as? [String: [String: Any]]
                 let window = models?.values.compactMap { $0["contextWindow"] as? Int }.max()
-                _progress.usage = AIUsage(tokens: tokens, window: window, cost: object["total_cost_usd"] as? Double)
+                // What this answer read and wrote in all, every step of it (a tool call is a step too).
+                let spent = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"]
+                    .reduce(0) { $0 &+ max(usage[$1] as? Int ?? 0, 0) }
+                _progress.usage = AIUsage(tokens: tokens, window: window, cost: object["total_cost_usd"] as? Double, spent: max(spent, tokens))
             }
             let result = object["result"] as? String ?? ""
             if object["is_error"] as? Bool == true {
@@ -1040,8 +1095,9 @@ final class StreamParser: @unchecked Sendable {
         switch object["type"] as? String {
         case "item.started", "item.updated", "item.completed":
             guard let item = object["item"] as? [String: Any], let kind = item["type"] as? String else { return false }
-            if kind == "web_search" {
+            if kind == "web_search" || kind == "mcp_tool_call" {
                 _progress.searching = object["type"] as? String != "item.completed"
+                _progress.readingMac = kind == "mcp_tool_call" && item["server"] as? String == "nabiz"
                 return true
             }
             guard kind == "agent_message" || kind == "reasoning" else { return false }
