@@ -22,6 +22,24 @@
   orange near liquidation and red when close, with an optional notification. Read-only: only the address is sent.
 - **A market next to CPU, RAM and GPU:** the panel's header has a fourth meter with BTC's last 24 hours — the move,
   the line and the price. Turn it off or pick another market in Settings → Markets → Chart at the top.
+- **Claude Code's cost, everywhere:** the menu bar can show what today's Claude Code use would cost at API prices
+  (off by default, Settings → Menu Bar); History shows the cost per day for the last 30 days (hover a day for its
+  tokens and models); and Claude Code's own status line can show the 5-hour and weekly limits, today's cost and the
+  session's (Settings → AI Limits → Copy setup).
+- **Launcher:** the clearest match comes first as a top hit; files, notes and snippets you pick move up next time;
+  switch to any open window by typing part of its title (or "windows"); snippets can ask for values
+  (`{argument name}`) and put in the selected text (`{selection}`); files, notes and snippets get a preview on the
+  right; scripts honour Raycast's `fullOutput`, `compact` and `silent` modes; and the list is built far less often,
+  so typing stays light.
+- **AI chat can read this Mac** when you allow it (Settings → AI chat, off by default): Claude and Codex may use
+  Nabız's read-only tools — system status, limits, calendar, notes, projects, dev servers, markets — and nothing that
+  acts. What they read goes to that provider, like the rest of the chat.
+- **AI chat:** see what a chat and all of today's chats used, in tokens and API-price dollars; ask about the window you
+  were in (launcher "?" or the + menu); link a chat folder to a project so its README comes along; saving no longer
+  slows the window while an answer streams.
+- **Fixes:** Return runs the highlighted launcher row again, and pastes with formatting in the clipboard list;
+  starring a row shows at once; quicklink searches keep `+ & = #`; side chats see the main chat as it is now;
+  deleting a chat also deletes Claude Code's own copy of it; an edited message's old pictures are removed.
 - **AI limits:** Claude's 5-hour window no longer shows twice (as "5-hour" and "Session"), and an Ultra account
   doesn't show one at all; Grok has xAI's real mark.
 

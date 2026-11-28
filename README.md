@@ -250,6 +250,7 @@ Everything about your Mac is measured locally. Nabız has no analytics and no ac
 | Updates | GitHub releases | Periodically |
 | AI limits | Each provider's own usage endpoint, with the sign-in its CLI already keeps | Only for providers you turn on |
 | AI chat | The provider you pick, through its own CLI | When you chat; Apple's on-device model never leaves the Mac |
+| AI chat reading this Mac | What Nabız's read-only tools return (system status, limits, calendar, notes, projects…) goes to that provider | Only if you turn on "Let the AI read this Mac" |
 | Your requests | Web search, yt-dlp, speed test | Only when you ask |
 
 Nabız reads only your own user's processes and never asks for administrator rights. Some tools ask macOS once for
