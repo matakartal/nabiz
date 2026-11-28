@@ -69,7 +69,9 @@ def main():
     # written now: it's older code too, so it's let through as often as it was removed.
     moved = Counter(line[1:].strip() for line in diff.splitlines()
                     if line.startswith("-") and not line.startswith("---") and line[1:].strip())
-    current, number = None, 0
+    # Only a run of three or more such lines in a row counts as moved, so a single rule-breaking line can't pass
+    # because a similar one was deleted somewhere else.
+    added, current, number = [], None, 0
     for line in diff.splitlines():
         if line.startswith("+++ "):
             current = line[6:] if line.startswith("+++ b/") else None
@@ -80,17 +82,33 @@ def main():
             continue
         if current is None or not line.startswith("+") or line.startswith("+++"):
             continue
-        text = line[1:]
-        if moved[text.strip()] > 0:
-            moved[text.strip()] -= 1
-            number += 1
+        added.append((current, number, line[1:]))
+        number += 1
+    is_moved = []
+    for _, _, text in added:
+        key = text.strip()
+        is_moved.append(bool(key) and moved[key] > 0)
+        if is_moved[-1]:
+            moved[key] -= 1
+    let_through = [False] * len(added)
+    start = 0
+    while start < len(added):
+        end = start
+        while end < len(added) and is_moved[end] and added[end][0] == added[start][0] \
+                and added[end][1] == added[start][1] + (end - start):
+            end += 1
+        if end - start >= 3:
+            for k in range(start, end):
+                let_through[k] = True
+        start = max(end, start + 1)
+    for (current, number, text), passed in zip(added, let_through):
+        if passed:
             continue
         skip = "Theme.swift" in current or "/DesignSystem/" in current or current.startswith("Tests/")
         if not skip and "nabiz-ui: ignore" not in text and not text.lstrip().startswith("//"):
             for rule, pattern, hint in RULES:
                 if pattern.search(text):
                     report(current, number, f"[{rule}] {hint}")
-        number += 1
 
     print(f"pr-check: {problems} problem(s) in {len(files)} changed file(s)")
     return 1 if problems else 0
