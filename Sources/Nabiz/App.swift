@@ -169,6 +169,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var flashUntil: Date?
     private var flashMessage = ""
     private var timerWasRunning = false
+    /// What the status item shows now, so a tick with the same values doesn't redraw and re-lay out the menu bar.
+    private var shownBar: String?
+    private var shownTitle: NSAttributedString?
+    private var barRolling = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         CrashReporter.shared.start()
@@ -461,14 +465,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.imagePosition = .imageLeading
             button.image = symbol("checkmark.circle.fill")
             button.attributedTitle = NSAttributedString(string: " " + flashMessage, attributes: [.font: font])
+            shownBar = nil
             return
         }
         let critical = monitor.system?.pressure == .critical
-        let icon = symbol(critical ? "exclamationmark.triangle.fill" : BarSymbol.current)
+        let iconName = critical ? "exclamationmark.triangle.fill" : BarSymbol.current
+        let height = NSStatusBar.system.thickness
         if MenuBarText.stacked {
             let parts = MenuBarText.parts(monitor: monitor)
             let showIcon = Prefs.bool(Prefs.barIcon) || parts.isEmpty || critical
-            button.image = MenuBarText.image(parts: parts, icon: showIcon ? icon : nil, height: NSStatusBar.system.thickness)
+            // Coloured values are drawn into the image, so a light/dark switch needs a new one.
+            let shown = "stacked|\(showIcon ? iconName : "")|\(Prefs.bool(Prefs.barColors))|\(height)|\(button.effectiveAppearance.name.rawValue)|"
+                + parts.map { "\($0.item.rawValue)\t\($0.label)\t\($0.value)\t\($0.tone)\t\($0.symbol ?? "")" }.joined(separator: "\n")
+            // Same values and nothing rolling: the image on screen is already right. After a roll, one more
+            // drawing settles the digits.
+            guard shown != shownBar || barRolling || BarRoll.shared.isAnimating else { return }
+            shownBar = shown
+            let icon = symbol(iconName)
+            button.image = MenuBarText.image(parts: parts, icon: showIcon ? icon : nil, height: height)
+            barRolling = BarRoll.shared.isAnimating
             button.imagePosition = .imageOnly
             button.title = ""
             scheduleRollFrame()
@@ -476,11 +491,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let text = MenuBarText.compose(monitor: monitor)
         let showIcon = Prefs.bool(Prefs.barIcon) || text.isEmpty || critical
-        button.image = showIcon ? icon : nil
-        button.imagePosition = .imageLeading
-        button.attributedTitle = Prefs.bool(Prefs.barColors)
+        let title = Prefs.bool(Prefs.barColors)
             ? MenuBarText.colouredLine(monitor: monitor, font: font, leadingSpace: showIcon)
             : NSAttributedString(string: text.isEmpty ? "" : (showIcon ? " " : "") + text, attributes: [.font: font])
+        // Attributed strings compare their colours too, so a value that only changes tone still redraws.
+        let shown = "line|\(showIcon ? iconName : "")"
+        guard shown != shownBar || shownTitle != title else { return }
+        shownBar = shown
+        shownTitle = title
+        button.image = showIcon ? symbol(iconName) : nil
+        button.imagePosition = .imageLeading
+        button.attributedTitle = title
     }
 
     private func copy(_ text: String) {

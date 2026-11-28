@@ -1242,8 +1242,10 @@ private struct MarketsPage: View {
             }
 
             Section {
+                // Split the watched list once, not once per row on every price update.
+                let watchedSet = Set(watchedIDs)
                 ForEach(results.prefix(250)) { market in
-                    Toggle(isOn: Binding(get: { watchedIDs.contains(market.id) }, set: { set(market.id, $0) })) {
+                    Toggle(isOn: Binding(get: { watchedSet.contains(market.id) }, set: { set(market.id, $0) })) {
                         MarketLabel(id: market.id, market: market, dexTitle: store.dexTitle(market.dex))
                     }
                 }
