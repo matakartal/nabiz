@@ -82,6 +82,7 @@ struct PanelContent: View {
     @AppStorage(Prefs.showTools) private var showTools = true
     @AppStorage(Prefs.showAI) private var showAI = true
     @AppStorage(Prefs.showClaudeSessions) private var showClaudeSessions = true
+    @AppStorage(Prefs.claudeUsage) private var claudeUsage = true
     @AppStorage(Prefs.memoryAppCount) private var memoryCount = 5
     @AppStorage(Prefs.cpuAppCount) private var cpuCount = 3
     @AppStorage(Prefs.baseCurrency) private var base = Prefs.defaultBaseCurrency
@@ -166,8 +167,10 @@ struct PanelContent: View {
             }
         case .claudeCode:
             let sessions = ClaudeSessionStore.shared.sessions
-            if showClaudeSessions && !sessions.isEmpty {
-                let summary = ClaudeSessions.summary(sessions)
+            // Shown while a session runs, or when Claude Code was used this week.
+            let usage = claudeUsage ? ClaudeUsageStore.shared.shownToday : nil
+            if showClaudeSessions && (!sessions.isEmpty || usage != nil) {
+                let summary = ClaudeSessionSection.summary(sessions, today: usage)
                 CollapsibleSection(.claudeCode, summary: summary.text, summaryColor: summary.attention ? Theme.warning.mark : Theme.textMuted) {
                     ClaudeSessionSection()
                 }
@@ -1089,7 +1092,10 @@ private struct AISection: View {
                         store.refreshIfNeeded(force: true)
                     }
                 }
-                ForEach(status.limits) { LimitRow(limit: $0) }
+                ForEach(status.limits) { limit in
+                    LimitRow(limit: limit, note: status.provider == .claude
+                        ? ClaudeUsageStore.shared.windowText(folder: status.account.folder, limit: limit) : nil)
+                }
                 // Under the provider's last account: another one of its accounts has room.
                 if let pick, pick.to.provider == status.provider,
                    store.statuses.last(where: { $0.provider == status.provider })?.id == status.id {
@@ -1194,6 +1200,8 @@ private struct AIProblemLine: View {
 /// The colour says where the window is heading; the forecast and exact reset time are in the tooltip.
 private struct LimitRow: View {
     let limit: AILimit
+    /// One more line for the tooltip (what Claude Code used in this window).
+    var note: String?
     @AppStorage(Prefs.aiRemaining) private var showRemaining = true
 
     var body: some View {
@@ -1257,6 +1265,7 @@ private struct LimitRow: View {
             let date = resetsAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Format.locale))
             lines.append(L("Sıfırlanma: \(date)", "Resets: \(date)"))
         }
+        if let note { lines.append(note) }
         return lines.joined(separator: "\n")
     }
 }

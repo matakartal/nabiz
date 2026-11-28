@@ -52,7 +52,7 @@ You prompt, agents build, and your Mac quietly fills up. Nabız keeps up with ho
 - **Your AI limits before you hit them:** Claude, Codex and Gemini windows in the menu bar, with a warning when one
   burns fast. When one account is nearly out and another has room, open a new CLI session with the other in one click.
 - **Every Claude Code session at a glance:** the ones waiting for your permission first, with a notification when one
-  starts waiting.
+  starts waiting, and what you used today and this week in tokens and at API prices — per session, project and model.
 - **The mess agents leave behind:** finished worktrees, build folders, idle `node_modules`, extra simulators — sized,
   listed and cleaned only after asking. Unpushed commits and projects show at a glance.
 - **Ship and show it:** notarization finishes as a notification, screenshots get arrows and steps, and recordings come
@@ -199,8 +199,8 @@ claude mcp add --scope user nabiz -- /Applications/Nabiz.app/Contents/MacOS/Nabi
 ```
 
 Your agents can then see this Mac's status, the dev servers and ports already running (so they reuse a server
-instead of starting a second one), your projects, Docker, AI limits, calendar and notes — and start timers, focus
-mode or a screen recording.
+instead of starting a second one), your projects, Docker, AI limits and where they're heading, Claude Code's usage
+and running sessions, calendar and notes — and start timers, focus mode or a screen recording.
 
 ## Shortcuts
 

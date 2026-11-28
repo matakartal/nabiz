@@ -19,6 +19,17 @@ enum Entry {
             }
             exit(0)
         }
+        // `Nabiz --claude-usage [days]` prints the Claude Code usage report AI apps get through MCP, and how long reading took.
+        if let index = args.firstIndex(of: "--claude-usage") {
+            let days = args.indices.contains(index + 1) ? Int(args[index + 1]) ?? 7 : 7
+            let started = Date()
+            var files = ClaudeUsage.loadCache()
+            let dirs = ClaudeUsage.configDirs(extra: AILimitsStore.shared.folders[AIProvider.claude.rawValue] ?? [])
+            if ClaudeUsage.update(&files, dirs: dirs) { ClaudeUsage.saveCache(files) }
+            print(MCPTools.json(ClaudeUsageReport.object(ClaudeUsage.records(files, dirs: dirs), days: days, project: nil)))
+            FileHandle.standardError.write(Data("\(files.count) transcripts, \(String(format: "%.1f", Date().timeIntervalSince(started))) s\n".utf8))
+            exit(0)
+        }
         if let index = args.firstIndex(of: "--calc"), index + 1 < args.count {
             print(Calculator.evaluate(args[index + 1])?.text ?? "—")
             return
@@ -613,6 +624,7 @@ enum Snapshot {
         WeatherStore.shared.refreshIfNeeded()
         ProjectStore.shared.refresh(force: true)
         DockerStore.shared.refresh()
+        _ = await ClaudeUsageStore.shared.current()
         await monitor.tick(forceSimulators: true)
         for _ in 0..<6 {
             try? await Task.sleep(for: .milliseconds(400))

@@ -52,7 +52,8 @@ Sen yazıyorsun, ajanlar kuruyor, Mac'in sessizce doluyor. Nabız bu çalışma 
   geçmişi (⌃⌥V), ses ve Bluetooth, her satıra kendi kısayolun.
 - **Geliştiriciler için:** portlar (`:3000`), çalışan sunucular (telefonda QR ile aç), projeler ve gönderilmemiş
   commit'ler, Docker, simülatörler, sorarak yapılan temizlik, notarize takibi ve MCP sunucusu. Çalışan bütün Claude Code
-  oturumları izin bekleyenler önde listelenir; bir hesap dolarken diğer hesapla tek tıkla yeni CLI oturumu açılır.
+  oturumları izin bekleyenler önde listelenir; bugün ve bu hafta kaç token kullandığın ve API fiyatıyla ne tuttuğu
+  oturum, proje ve modele göre görünür; bir hesap dolarken diğer hesapla tek tıkla yeni CLI oturumu açılır.
 - **Günlük araçlar:** Pomodoro ve odak modu, uyanık kal, zamanlayıcı, notlar (⌃⌥M), pencere düzenleri, renk al,
   ekrandan metin oku, hız testi, şifre üret, zamanlanmış görevler ve yedek.
 

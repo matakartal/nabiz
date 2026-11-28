@@ -1615,6 +1615,7 @@ private struct AILimitsPage: View {
     @AppStorage("ai.grok") private var grok = false
     @AppStorage(Prefs.aiRemaining) private var remaining = true
     @AppStorage(Prefs.aiBarAccount) private var barAccount = AIFeatured.tightest
+    @AppStorage(Prefs.claudeUsage) private var claudeUsage = true
     @State private var adding: AIProvider?
     @State private var newNickname = ""
     @State private var folderMessage = ""
@@ -1686,6 +1687,12 @@ private struct AILimitsPage: View {
             } footer: {
                 Footnote(L("Örnek: haftalık limitin %94'ü kullanıldıysa \"%6 kaldı\" ya da \"%94\" yazar. Çubuk da aynısını gösterir; kalanı seçersen harcadıkça kısalır.",
                            "Example: with 94% of the weekly limit used it reads \"6% left\" or \"94%\". The bar shows the same; with what's left it shrinks as you use it."))
+            }
+            SettingsSection("aiLimits.claudeCode") {
+                Toggle(L("Claude Code kullanımı", "Claude Code usage"), isOn: $claudeUsage)
+            } footer: {
+                Footnote(L("Claude Code bölümünde bugün ve son 7 günde kaç token kullandığını ve bunun Claude API liste fiyatıyla ne tutacağını gösterir; oturumların ve limit pencerelerinin ipuçlarında da görünür. Claude Code'un bu Mac'teki konuşma kayıtlarından yalnızca token sayıları okunur, hiçbir şey gönderilmez. Aboneliğin bunu ayrıca ödemez; ne kadarlık kullanım aldığını gösterir.",
+                           "Shows in the Claude Code section how many tokens you used today and in the last 7 days, and what that would cost at Claude API list prices; sessions and limit windows show it in their tooltips too. Only token counts are read from Claude Code's transcripts on this Mac, and nothing is sent. Your subscription doesn't pay this on top; it shows how much use you get."))
             }
             SettingsSection("aiLimits.grok") {
                 LabeledContent("Grok") {

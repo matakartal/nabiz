@@ -5,6 +5,15 @@
 - **Claude Code sessions:** a new panel section lists every running Claude Code session — waiting for your permission
   first (in orange), then working, then idle — with its project and account. "Show" brings its app forward, and a
   notification tells you when one needs permission (Settings → Notifications).
+- **Claude Code usage:** the Claude Code section shows how many tokens you used today and in the last 7 days and what
+  that would cost at Claude API list prices, with the busiest project; tooltips break it down by model, day and
+  project. Each session's tooltip shows what it has used, and Claude's limit windows show what Claude Code used in
+  them. Read from Claude Code's own transcripts on this Mac (every account, subagents too); only token counts are
+  read and nothing is sent. Turn it off in Settings → AI limits.
+- **More for AI apps over MCP:** `claude_usage` gives Claude Code's tokens and API-price worth by day, project, model
+  and session; `claude_sessions` lists the running sessions, waiting ones first, with what each has used; and
+  `ai_limits` now says where each window is heading — even pace, where the current speed lands by the reset, and
+  whether and when it runs out first.
 - **Switch account:** each AI account has "Open…", which starts its CLI with that account in a new Terminal, in a
   recent project. When one account is nearly out and another has room, a "Switch account" row says so. Running
   sessions keep their account; nothing needs to close.

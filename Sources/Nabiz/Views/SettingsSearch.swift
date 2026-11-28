@@ -244,6 +244,8 @@ enum SettingsIndex {
         .init(.aiLimits, "aiLimits.display", "Kalanı ya da kullanılanı göster", "Show what's left or used", "yüzde percent"),
         .init(.aiLimits, "aiLimits.display", "Menü çubuğunda hangi limit", "Menu bar shows",
               "en sıkı tightest hesap account menü çubuğu menu bar"),
+        .init(.aiLimits, "aiLimits.claudeCode", "Claude Code kullanımı", "Claude Code usage",
+              "token maliyet cost fiyat price dolar dollar api bugün today hafta week ccusage"),
         .init(.aiLimits, "aiLimits.grok", "Grok", "Grok", "xai"),
         .init(.aiLimits, "aiLimits.refresh", "Limitleri şimdi yenile", "Refresh limits now", "güncelle update"),
         // MCP

@@ -86,6 +86,8 @@ enum Prefs {
     static let showClaudeSessions = "showClaudeSessions"
     /// A notification when a Claude Code session starts waiting for permission (with Notifications on).
     static let claudeSessionNotify = "claudeSessionNotify"
+    /// Claude Code's token use and its API-price worth, read from the transcripts on this Mac.
+    static let claudeUsage = "claudeUsage"
     static let memoryAppCount = "memoryAppCount"
     static let cpuAppCount = "cpuAppCount"
 
@@ -282,7 +284,7 @@ enum Prefs {
             barSymbol: "gauge.with.dots.needle.33percent", customAccent: "#1DB954", sectionOrder: "",
             aiAsk: true, aiEngine: "onDevice", aiHistory: true, aiHotkey: true, aiChatHotkey: true, aiClaudeSessions: true, aiNotify: true, aiSuggest: true, aiWebSearch: true, aiInstructions: "", showInDock: false, seenVersion: "",
         ])
-        defaults.register(defaults: [showClaudeSessions: true, claudeSessionNotify: true, "expanded.claudeCode": true])
+        defaults.register(defaults: [showClaudeSessions: true, claudeSessionNotify: true, claudeUsage: true, "expanded.claudeCode": true])
         defaults.register(defaults: [showPositions: true, "expanded.positions": true, hyperliquidAddress: "", liquidationAlerts: true])
         AdviceKind.registerDefaults()
     }

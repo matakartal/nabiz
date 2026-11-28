@@ -286,6 +286,13 @@ final class ClaudeSessionStore {
         }
     }
 
+    /// A fresh reading, for MCP.
+    func current() async -> [ClaudeSession] {
+        refresh()
+        for _ in 0..<60 where reading { try? await Task.sleep(for: .milliseconds(50)) }
+        return sessions
+    }
+
     private func update(_ list: [ClaudeSession]) {
         if list != sessions { sessions = list }
         let apps = Set(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map(\.processIdentifier))

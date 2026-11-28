@@ -28,7 +28,7 @@ Claude、Codex、Grok、Gemini 订阅）、开发服务器与端口、启动器�
   macOS 26）。也可切换到 Claude、Codex、Grok 或 Gemini；Claude、Codex 和 Grok 可以联网搜索并附上来源。
 - **为 AI 时代的开发者而做：** 查看并一键停止被遗忘的开发服务器，输入 `:3000` 查看谁占用了端口；Claude Code 和
   Cursor 可以通过 **MCP**（模型上下文协议）读取这些信息，复用已在运行的服务器。在用完之前看到 Claude、Codex、Gemini 的用量限额；一个账号快用完时，一键用另一个账号打开新的 CLI 会话。
-  列出所有正在运行的 Claude Code 会话，等待授权的排在最前，并可发送通知。
+  列出所有正在运行的 Claude Code 会话，等待授权的排在最前，并可发送通知；还能看到今天和本周用了多少 token、按 API 价格折合多少钱（按会话、项目和模型）。
   清理 AI 智能体（agent）用完的 Git worktree、构建目录、闲置的 `node_modules` 和多余的模拟器——列出大小，询问后才删除。
 - **截图（⌃⌥S）与录屏（⌃⌥R）：** 箭头、方框、文字、步骤编号、模糊和边框；录屏会平滑指针并在点击处放大，可导出
   4K MP4 或 GIF。
