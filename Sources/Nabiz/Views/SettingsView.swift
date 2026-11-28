@@ -1619,6 +1619,7 @@ private struct AILimitsPage: View {
     @AppStorage(Prefs.aiRemaining) private var remaining = true
     @AppStorage(Prefs.aiBarAccount) private var barAccount = AIFeatured.tightest
     @AppStorage(Prefs.claudeUsage) private var claudeUsage = true
+    @State private var statuslineCopied = false
     @State private var adding: AIProvider?
     @State private var newNickname = ""
     @State private var folderMessage = ""
@@ -1696,6 +1697,22 @@ private struct AILimitsPage: View {
             } footer: {
                 Footnote(L("Claude Code bölümünde bugün ve son 7 günde kaç token kullandığını ve bunun Claude API liste fiyatıyla ne tutacağını gösterir; oturumların ve limit pencerelerinin ipuçlarında da görünür. Claude Code'un bu Mac'teki konuşma kayıtlarından yalnızca token sayıları okunur, hiçbir şey gönderilmez. Aboneliğin bunu ayrıca ödemez; ne kadarlık kullanım aldığını gösterir.",
                            "Shows in the Claude Code section how many tokens you used today and in the last 7 days, and what that would cost at Claude API list prices; sessions and limit windows show it in their tooltips too. Only token counts are read from Claude Code's transcripts on this Mac, and nothing is sent. Your subscription doesn't pay this on top; it shows how much use you get."))
+            }
+            SettingsSection("aiLimits.statusline") {
+                LabeledContent(L("Claude Code durum satırı", "Claude Code status line")) {
+                    Button(statuslineCopied ? L("Kopyalandı", "Copied") : L("Ayarı kopyala", "Copy setup")) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(Statusline.setupJSON, forType: .string)
+                        statuslineCopied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            statuslineCopied = false
+                        }
+                    }
+                }
+            } footer: {
+                Footnote(L("Claude Code'un altında bu hesabın 5 saatlik ve haftalık limitini, bugünkü ve bu oturumdaki maliyeti gösterir. Kopyalanan satırı ~/.claude/settings.json dosyasına ekle. Nabız açıkken güncel kalır; limitler için Claude açık olmalı.",
+                           "Shows this account's 5-hour and weekly limits and the cost today and in this session under Claude Code. Add the copied lines to ~/.claude/settings.json. It stays current while Nabız is running; limits need Claude turned on above."))
             }
             SettingsSection("aiLimits.grok") {
                 LabeledContent("Grok") {

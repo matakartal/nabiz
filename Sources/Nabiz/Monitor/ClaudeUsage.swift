@@ -596,8 +596,9 @@ final class ClaudeUsageStore {
     /// On, and the panel shows it somewhere: the Claude Code section or Claude's limits.
     static var wanted: Bool { isOn && (Prefs.bool(Prefs.showClaudeSessions) || Prefs.bool(AIProvider.claude.prefKey)) }
 
-    /// On, and the menu bar shows today's value: read in the background too.
-    static var wantedInBackground: Bool { isOn && Prefs.bool(Prefs.barClaudeCost) }
+    /// On, and something outside the panel shows it (the menu bar's "today" value, Claude Code's status line):
+    /// read in the background too.
+    static var wantedInBackground: Bool { isOn && (Prefs.bool(Prefs.barClaudeCost) || Statusline.inUse) }
 
     /// Reads again when the last reading is older than `maxAge` seconds.
     func refresh(maxAge: TimeInterval = 30) {

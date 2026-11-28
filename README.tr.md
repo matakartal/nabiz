@@ -26,7 +26,9 @@ Sen yazıyorsun, ajanlar kuruyor, Mac'in sessizce doluyor. Nabız bu çalışma 
 
 - **Unutulan sunucular ve port çakışmaları:** ajanların açtığı her sunucu projesi ve portuyla; tek tıkla durdur ya da
   `:3000` yazıp portu kimin tuttuğunu gör. Claude Code ve Cursor da **MCP** ile sorar, ikinci sunucu açmaz.
-- **AI limitlerin bitmeden:** Claude, Codex ve Gemini limitleri menü çubuğunda; hızlı biterken uyarı.
+- **AI limitlerin bitmeden:** Claude, Codex ve Gemini limitleri menü çubuğunda; hızlı biterken uyarı. Claude Code'un
+  durum satırında da: hesabın 5 saatlik ve haftalık limiti, bugünkü ve oturumdaki maliyet (Ayarlar → AI limitleri →
+  **Ayarı kopyala**, sonra `~/.claude/settings.json` dosyasına ekle).
 - **Ajanların bıraktığı dağınıklık:** bitmiş worktree'ler, build klasörleri, eski `node_modules`, fazla simülatörler —
   boyutlarıyla listelenir, sorulmadan silinmez.
 - **Yayınla ve göster:** notarize bitince bildirim, oklu ekran görüntüleri ve yakınlaşan, paylaşmaya hazır ekran

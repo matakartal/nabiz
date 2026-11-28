@@ -247,6 +247,8 @@ enum SettingsIndex {
               "en sıkı tightest hesap account menü çubuğu menu bar"),
         .init(.aiLimits, "aiLimits.claudeCode", "Claude Code kullanımı", "Claude Code usage",
               "token maliyet cost fiyat price dolar dollar api bugün today hafta week ccusage"),
+        .init(.aiLimits, "aiLimits.statusline", "Claude Code durum satırı", "Claude Code status line",
+              "statusline status line terminal limit maliyet cost settings.json"),
         .init(.aiLimits, "aiLimits.grok", "Grok", "Grok", "xai"),
         .init(.aiLimits, "aiLimits.refresh", "Limitleri şimdi yenile", "Refresh limits now", "güncelle update"),
         // MCP
