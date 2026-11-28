@@ -352,8 +352,9 @@ final class AIConversation: Identifiable {
                                 images: engine.seesImages ? AIAssistant.recentImages(in: promptMessages).map(AIImages.url) : [],
                                 web: Prefs.bool(Prefs.aiWebSearch) && engine.searchesWeb)
         // Claude keeps the chat itself while it has exactly what's here; otherwise a new copy starts with the whole chat.
+        // A side chat never resumes: its main chat may have moved on, and only a whole prompt carries that along.
         var sessionID: String?
-        if engine == .claude && AIChatStore.nativeSessions {
+        if engine == .claude && AIChatStore.nativeSessions && !isSide {
             if let session = claudeSession, claudeCovered > 0, claudeCovered == messages.count - 1 {
                 request.session = session
                 request.resume = true
@@ -739,6 +740,7 @@ final class AIChatStore {
     func delete(_ conversation: AIConversation) {
         conversation.stop()
         AIImages.remove(conversation.messages.flatMap { $0.images ?? [] })
+        AIRunner.removeClaudeSessions(conversation.claudeSession.map { [$0] } ?? [])
         conversations.removeAll { $0 === conversation }
         scheduleSave()
     }
@@ -793,6 +795,8 @@ final class AIChatStore {
         folders.removeAll()
         try? FileManager.default.removeItem(at: Self.file)
         AIImages.removeAll()
+        // Every chat Claude Code keeps for Nabız lives in this one folder, used by nothing else.
+        try? FileManager.default.removeItem(at: AIRunner.claudeSessionFolder)
     }
 
     func scheduleSave() {
@@ -822,12 +826,15 @@ final class AIChatStore {
         let saved = Saved(folders: folders, chats: conversations.filter { !$0.messages.isEmpty }.map(\.record))
         guard let data = try? JSONEncoder().encode(saved), let sealed = ClipVault.seal(data) else { return }
         let file = Self.file
+        // One queue, in order: an older snapshot can never land after a newer one.
         if waiting {
-            Self.write(sealed, to: file)
+            Self.writes.sync { Self.write(sealed, to: file) }
         } else {
-            Task.detached(priority: .utility) { Self.write(sealed, to: file) }
+            Self.writes.async { Self.write(sealed, to: file) }
         }
     }
+
+    nonisolated private static let writes = DispatchQueue(label: "nabiz.ai-chats.save", qos: .utility)
 
     nonisolated private static func write(_ sealed: Data, to file: URL) {
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

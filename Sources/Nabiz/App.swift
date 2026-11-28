@@ -46,7 +46,7 @@ enum Entry {
                 let model = args.firstIndex(of: "--model").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
                 let chat = AIConversation(engine: resolved, model: model ?? "")
                 // Every message after the first is a follow-up in the same chat: `--ask "a" "b"`.
-                for question in args[(index + 1)...].prefix { !$0.hasPrefix("--") } {
+                for question in args[(index + 1)...].prefix(while: { !$0.hasPrefix("--") }) {
                     chat.send(question)
                     while chat.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
                     guard let answer = chat.lastAnswer else { exit(1) }

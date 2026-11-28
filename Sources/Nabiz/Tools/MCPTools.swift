@@ -235,7 +235,7 @@ enum MCPTools {
             MCPTool(name: "docker_containers", title: "Docker containers",
                     description: "Docker containers on this Mac (running and stopped): name, image, state, host ports and the compose project with its folder. Empty when Docker isn't running.",
                     group: .basic) { _ in
-                guard let containers = await Task.detached(priority: .userInitiated) { Docker.containers() }.value else {
+                guard let containers = await Task.detached(priority: .userInitiated, operation: { Docker.containers() }).value else {
                     return "Docker isn't running."
                 }
                 return json(containers.map { container -> [String: Any] in

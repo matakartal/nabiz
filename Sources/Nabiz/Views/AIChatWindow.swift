@@ -395,6 +395,11 @@ final class AIChatState {
             draft = ""
             attachments = []
         }
+        // The edit is final now: the pictures of the messages it replaced go, unless they're being sent again.
+        if let editing {
+            let kept = Set(images)
+            AIImages.remove(editing.removed.flatMap { $0.images ?? [] }.filter { !kept.contains($0) })
+        }
         editing = nil
         if let selection { suggestions[selection] = nil }
         let conversation: AIConversation
@@ -1649,7 +1654,6 @@ struct AIComposer: View {
     var body: some View {
         let conversation = state.conversation
         let engine = conversation?.engine ?? state.engine
-        let model = conversation?.model ?? state.model
         let brand = engine.brand
         let running = conversation?.isRunning == true
         let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)

@@ -513,6 +513,22 @@ enum AIRunner {
         return url
     }()
 
+    /// Where Claude Code keeps its own copy of the chats Nabız runs in `workFolder`: it names the folder after the
+    /// path, every character that isn't a letter or digit turned into "-".
+    static var claudeSessionFolder: URL {
+        let name = String(workFolder.path.map { $0.isLetter || $0.isNumber ? $0 : "-" })
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects/\(name)")
+    }
+
+    /// Claude Code's plain-text copy goes with the chat, so a deleted chat is gone from this Mac.
+    static func removeClaudeSessions(_ ids: [String]) {
+        let folder = claudeSessionFolder
+        for id in ids where UUID(uuidString: id) != nil {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent("\(id).jsonl"))
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(id))
+        }
+    }
+
     static func arguments(_ request: AIRequest, compatible: Bool) -> [String] {
         var list: [String]
         switch request.engine {

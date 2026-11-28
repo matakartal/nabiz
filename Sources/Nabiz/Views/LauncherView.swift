@@ -148,7 +148,9 @@ final class LauncherPanel {
         case 126 where command && flags.contains(.option): model.moveFavoriteSelected(-1)
         case 125: model.move(1)
         case 126: model.move(-1)
-        case 36, 76 where shift && !command && model.mode == .clipboard: model.pastePlainSelected()
+        // Each pattern needs its own `where`: Swift applies one only to the pattern right before it.
+        case 36 where shift && !command && model.mode == .clipboard,
+             76 where shift && !command && model.mode == .clipboard: model.pastePlainSelected()
         case 36, 76: command ? model.runSecondary() : model.runPrimary()
         case 48: return model.tab()
         case 51 where !command && model.argument != nil && model.text.isEmpty: model.leaveArgument(keepKeyword: true)

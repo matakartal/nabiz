@@ -515,7 +515,9 @@ final class ShotTextView: NSTextView {
         switch Int(event.keyCode) {
         case 53:
             onFinish()
-        case 36, 76 where event.modifierFlags.intersection([.shift, .option]).isEmpty:
+        // Each pattern carries its own `where`, or ⇧↩ (a new line) would end the text too.
+        case 36 where event.modifierFlags.intersection([.shift, .option]).isEmpty,
+             76 where event.modifierFlags.intersection([.shift, .option]).isEmpty:
             onFinish()
         default:
             super.keyDown(with: event)

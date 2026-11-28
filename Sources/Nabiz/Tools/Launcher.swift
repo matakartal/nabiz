@@ -1420,6 +1420,8 @@ extension LauncherModel {
     func toggleFavoriteSelected() {
         guard let item = selected, item.remember else { return }
         Favorites.toggle(item.id)
+        // The favourites section reads this counter, so the star shows at once.
+        favoritesChanged += 1
     }
 
     /// ⌥⌘↑ / ⌥⌘↓ on a favourite: moves it in the list; the selection follows it.
@@ -1670,8 +1672,9 @@ extension LauncherModel {
         if item.remember {
             let starred = Favorites.ids.contains(item.id)
             list.append(LauncherAction(id: "favorite", title: starred ? L("Favorilerden çıkar", "Remove from favourites") : L("Favorilere ekle", "Add to favourites"),
-                                       symbol: starred ? "star.slash" : "star", shortcut: "⇧⌘F", group: L("Başlatıcı", "Launcher")) {
+                                       symbol: starred ? "star.slash" : "star", shortcut: "⇧⌘F", group: L("Başlatıcı", "Launcher")) { [weak self] in
                 Favorites.toggle(item.id)
+                self?.favoritesChanged += 1
             })
             if starred, let index = Favorites.ids.firstIndex(of: item.id) {
                 if index > 0 {

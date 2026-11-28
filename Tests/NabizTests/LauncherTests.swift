@@ -47,6 +47,8 @@ struct LauncherTests {
         let link = Quicklink(keyword: "g", name: "Google", url: "https://www.google.com/search?q={query}")
         #expect(link.url(for: "nabız app")?.absoluteString == "https://www.google.com/search?q=nab%C4%B1z%20app")
         #expect(link.url(for: "")?.absoluteString == "https://www.google.com/search?q=")
+        // Characters that mean something in an address are encoded too.
+        #expect(link.url(for: "c++ a&b=#")?.absoluteString == "https://www.google.com/search?q=c%2B%2B%20a%26b%3D%23")
     }
 
     @MainActor

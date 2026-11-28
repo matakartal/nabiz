@@ -45,8 +45,11 @@ struct Quicklink: Codable, Identifiable, Equatable, Sendable {
     /// The address has a place for a search ("{query}"); without one the link just opens.
     var takesQuery: Bool { url.contains("{query}") }
 
+    private static let queryValue = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+
     func url(for query: String) -> URL? {
-        let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        // Only ASCII letters, digits and "-._~" stay as they are: "c++" or "a&b" would otherwise change the address itself.
+        let encoded = query.addingPercentEncoding(withAllowedCharacters: Self.queryValue) ?? query
         return URL(string: url.replacingOccurrences(of: "{query}", with: encoded))
     }
 }
