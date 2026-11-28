@@ -25,14 +25,15 @@ struct WindowLayout: Codable, Identifiable, Equatable {
         return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
     }
 
-    /// The frame on a screen whose usable area (AppKit coordinates, bottom-left origin) is `v`.
-    func frame(in v: CGRect) -> CGRect {
-        let clamp: (Int) -> CGFloat = { CGFloat(min(max($0, 0), 100)) / 100 }
-        let w = v.width * clamp(width), h = v.height * clamp(height)
-        let left = v.minX + v.width * clamp(x)
-        let top = v.maxY - v.height * clamp(y)
-        return CGRect(x: min(left, v.maxX - w), y: max(top - h, v.minY), width: w, height: h)
+    /// Where it goes as shares of the screen from the top left, kept on the screen.
+    var unit: CGRect {
+        let share: (Int) -> CGFloat = { CGFloat(min(max($0, 0), 100)) / 100 }
+        let w = share(width), h = share(height)
+        return CGRect(x: min(share(x), 1 - w), y: min(share(y), 1 - h), width: w, height: h)
     }
+
+    /// The frame on a screen whose usable area (AppKit coordinates, bottom-left origin) is `v`.
+    func frame(in v: CGRect, gap: CGFloat = 0) -> CGRect { WindowAction.frame(unit, in: v, gap: gap) }
 
     static var presets: [WindowLayout] { [
         WindowLayout(name: L("Sol üçte iki", "Left two thirds"), x: 0, y: 0, width: 67, height: 100),
@@ -89,7 +90,7 @@ final class WindowLayouts {
                     Monitor.panelActions.flash(L("\(layout.appName ?? bundle) penceresi bulunamadı", "No \(layout.appName ?? bundle) window"))
                 }
             }
-        } else if let window = Self.frontWindow() {
+        } else if let window = WindowMover.frontWindow() {
             Self.place(window, layout)
         } else {
             NSSound.beep()
@@ -106,26 +107,10 @@ final class WindowLayouts {
 
     // MARK: Accessibility
 
-    private static func frontWindow() -> AXUIElement? {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
-        return focusedWindow(of: app.processIdentifier)
-    }
-
-    private static func focusedWindow(of pid: pid_t) -> AXUIElement? {
-        let element = AXUIElementCreateApplication(pid)
-        var value: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &value) == .success,
-           let value, CFGetTypeID(value) == AXUIElementGetTypeID() { return (value as! AXUIElement) }
-        var list: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &list) == .success,
-              let windows = list as? [AXUIElement] else { return nil }
-        return windows.first
-    }
-
     /// The app's main window; opens the app first and waits up to 5 s for a window when it isn't running.
     private static func withWindow(of bundle: String, _ body: @escaping @MainActor (AXUIElement?) -> Void) {
         if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first,
-           let window = focusedWindow(of: running.processIdentifier) {
+           let window = WindowMover.focusedWindow(of: running.processIdentifier) {
             body(window)
             return
         }
@@ -136,7 +121,7 @@ final class WindowLayouts {
             Task { @MainActor in
                 for _ in 0..<25 {
                     if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first,
-                       let window = focusedWindow(of: running.processIdentifier) {
+                       let window = WindowMover.focusedWindow(of: running.processIdentifier) {
                         body(window)
                         return
                     }
@@ -148,28 +133,7 @@ final class WindowLayouts {
     }
 
     private static func place(_ window: AXUIElement, _ layout: WindowLayout) {
-        var positionValue: CFTypeRef?, sizeValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &positionValue) == .success,
-              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeValue) == .success,
-              let positionValue, let sizeValue else { return }
-        var position = CGPoint.zero, current = CGSize.zero
-        AXValueGetValue(positionValue as! AXValue, .cgPoint, &position)
-        AXValueGetValue(sizeValue as! AXValue, .cgSize, &current)
-        // AX uses a top-left origin on the main screen; AppKit a bottom-left one.
-        let mainHeight = NSScreen.screens.first?.frame.height ?? 0
-        let appKitFrame = CGRect(x: position.x, y: mainHeight - position.y - current.height, width: current.width, height: current.height)
-        let screen = NSScreen.screens.max {
-            $0.frame.intersection(appKitFrame).width * $0.frame.intersection(appKitFrame).height
-                < $1.frame.intersection(appKitFrame).width * $1.frame.intersection(appKitFrame).height
-        } ?? NSScreen.main
-        guard let screen else { return }
-        let target = layout.frame(in: screen.visibleFrame)
-        var origin = CGPoint(x: target.minX, y: mainHeight - target.maxY)
-        var size = target.size
-        if let newPosition = AXValueCreate(.cgPoint, &origin), let newSize = AXValueCreate(.cgSize, &size) {
-            AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, newSize)
-            AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, newPosition)
-            AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, newSize)
-        }
+        guard let current = WindowMover.frame(of: window), let screen = WindowMover.screen(of: current) else { return }
+        WindowMover.move(window, from: current, to: layout.frame(in: screen.visibleFrame, gap: WindowMover.gap), unit: layout.unit)
     }
 }

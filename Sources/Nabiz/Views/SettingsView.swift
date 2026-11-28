@@ -3196,6 +3196,7 @@ private struct SnippetRow: View {
 
 private struct WindowsPage: View {
     @AppStorage(Prefs.windowHotkeys) private var hotkeys = false
+    @AppStorage(Prefs.windowGap) private var gap = 0
 
     var body: some View {
         Form {
@@ -3207,22 +3208,45 @@ private struct WindowsPage: View {
                 }))
                 AccessibilityRow()
             } footer: {
-                Footnote(L("Öndeki pencereyi taşır ve boyutlandırır. Bunun için Erişilebilirlik izni gerekir. Kısayolları kapalı olsa da başlatıcıda \"sol yarı\", \"ortala\" yazarak kullanabilirsin.",
-                           "Moves and resizes the front window. This needs Accessibility permission. With shortcuts off you can still type \"left half\" or \"center\" in the launcher."))
+                Footnote(L("Öndeki pencereyi taşır ve boyutlandırır. Bunun için Erişilebilirlik izni gerekir. Kısayolları kapalı olsa da başlatıcıda \"sol yarı\", \"dörde böl\" yazarak kullanabilirsin.",
+                           "Moves and resizes the front window. This needs Accessibility permission. With shortcuts off you can still type \"left half\" or \"quarters\" in the launcher."))
             }
-            SettingsSection("windows.layouts", title: L("Yerleşimler", "Layouts")) {
-                ForEach(WindowAction.allCases) { action in
-                    LabeledContent {
-                        Text(verbatim: action.shortcut ?? L("Başlatıcıdan", "From the launcher"))
-                            .monospacedDigit().foregroundStyle(Theme.textMuted)
-                    } label: {
-                        Label(action.title, systemImage: action.symbol)
-                    }
+            SettingsSection("windows.layouts") {
+                Picker(L("Pencere arası boşluk", "Gap between windows"), selection: $gap) {
+                    Text(L("Yok", "None")).tag(0)
+                    ForEach([4, 8, 12, 16, 24], id: \.self) { Text(verbatim: "\($0) pt").tag($0) }
                 }
+                ForEach(WindowAction.allCases.filter { $0.tiles == nil }) { action in ActionRow(action: action) }
+            } header: {
+                SectionTitle(L("Yerleşimler", "Layouts"))
+            } footer: {
+                Footnote(L("Oklar birbirinin üstüne kurulur: sol yarıdayken ⌃⌥↑ sol üst çeyreğe alır; çeyrekte oklar yandaki çeyreğe geçirir. Aynı oka yeniden basınca genişlik ½, ⅔, ⅓ olur. ⌃⌥↩ tam ekrandaki pencereyi, ⌃⌥⌫ her pencereyi Nabız taşımadan önceki yerine döndürür.",
+                           "The arrows build on each other: on the left half, ⌃⌥↑ takes the top left quarter, and on a quarter the arrows step to the one beside it. The same arrow again makes it ½, ⅔ or ⅓ wide. ⌃⌥↩ on a full-screen window, and ⌃⌥⌫ on any, put it back where it was before Nabız moved it."))
+            }
+            SettingsSection("windows.tile") {
+                ForEach(WindowAction.allCases.filter { $0.tiles != nil }) { action in ActionRow(action: action) }
+            } header: {
+                SectionTitle(L("Birden çok pencere", "Several windows"))
+            } footer: {
+                Footnote(L("Öndeki pencerenin ekranındaki pencereleri önden arkaya dizer: öndeki pencere sola ya da sol üste gelir. Küçültülmüş ve gizli pencerelere dokunmaz.",
+                           "Arranges the windows on the front window's screen, front to back: the window in front goes left or top left. Minimized and hidden windows stay as they are."))
             }
             CustomLayoutsSection()
         }
         .formStyle(.grouped)
+    }
+
+    private struct ActionRow: View {
+        let action: WindowAction
+
+        var body: some View {
+            LabeledContent {
+                Text(verbatim: action.shortcut ?? L("Başlatıcıdan", "From the launcher"))
+                    .monospacedDigit().foregroundStyle(Theme.textMuted)
+            } label: {
+                Label(action.title, systemImage: action.symbol)
+            }
+        }
     }
 }
 

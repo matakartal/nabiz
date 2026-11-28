@@ -23,9 +23,11 @@ extension MCPTools {
                     group: .commands) { _ in windowList() },
             MCPTool(name: "place_window", title: "Place a window",
                     description: """
-                    Moves and sizes a window, with Nabız's window layouts. position: leftHalf, rightHalf, topHalf, bottomHalf, \
-                    maximize, almostMaximize, center, leftThird, centerThird, rightThird, nextDisplay; or x, y, width, height as \
-                    percent of the screen from the top-left. app: whose window (it comes to the front); leave out for the window in front.
+                    Moves and sizes a window, with Nabız's window layouts. position: halves (leftHalf…), quarters (topLeft…), \
+                    thirds and two thirds, maximize, almostMaximize, center, larger, smaller, restore (back to before Nabız moved it), \
+                    nextDisplay, previousDisplay; tileTwo, tileThree, tileFour and tileAll arrange that many windows of the screen, \
+                    front first. Or x, y, width, height as percent of the screen from the top-left. app: whose window (it comes \
+                    to the front); leave out for the window in front.
                     """,
                     group: .commands, readOnly: false, destructive: true,
                     properties: ["app": ["type": "string"],
@@ -136,6 +138,7 @@ extension MCPTools {
         if let raw = args["position"] as? String {
             guard let action = WindowAction(rawValue: raw) else { throw MCPToolError("Unknown position \(raw).") }
             action.run()
+            if action.tiles != nil { return "Arranged the windows on that screen: \(action.rawValue)." }
             return "Placed \(appName): \(action.rawValue)."
         }
         guard let x = int(args["x"]), let y = int(args["y"]), let width = int(args["width"]), let height = int(args["height"]) else {

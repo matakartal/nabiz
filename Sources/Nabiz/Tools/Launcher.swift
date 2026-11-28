@@ -646,6 +646,7 @@ final class LauncherModel {
                                             if item.id.hasPrefix("shortcut:") { return "shortcut kestirme" }
                                             if item.id.hasPrefix("aicmd:") { return "ai yapay zeka komut command prompt" }
                                             if item.id.hasPrefix("layout") { return "pencere window layout yerleşim düzen set" }
+                                            if item.id.hasPrefix("win:") { return WindowAction(rawValue: String(item.id.dropFirst(4)))?.keywords ?? "" }
                                             if item.id.hasPrefix("audio:") { return "ses çıkış output sound speaker hoparlör kulaklık headphones" }
                                             if item.id.hasPrefix("bt:") { return "bluetooth bt bağlan connect disconnect kes kulaklık" }
                                             if item.id.hasPrefix("script:") { return "script betik" }

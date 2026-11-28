@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.13.0
+
+- **Window layouts grow up:** with window shortcuts on (Settings → Windows), the arrows build on each other —
+  ⌃⌥← then ⌃⌥↑ puts the window in the top left quarter, on a quarter the arrows step to the one beside it, and the
+  same arrow again makes it ½, ⅔ or ⅓ wide. ⌃⌥1–4 go straight to a quarter, ⌃⌥⌫ (or ⌃⌥↩ again on a full-screen
+  window) puts it back where it was, and ⌃⌥⌘← → move it to the other display, keeping its half or quarter.
+- **Arrange several windows at once:** ⌃⌥G lays out every window on the screen side by side, in quarters or in
+  rows, front window first; the launcher also has "Two windows side by side", "Arrange three windows" and "Four
+  windows in quarters". A gap between windows can be set, and the launcher adds two thirds, larger and smaller.
+
 ## 1.12.0
 
 - **Claude Code sessions:** a new panel section lists every running Claude Code session — waiting for your permission

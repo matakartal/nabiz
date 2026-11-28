@@ -128,6 +128,7 @@ enum HotKey {
     enum Shortcut: UInt32, CaseIterable {
         case launcher = 1, panel = 2, clipboard = 3, note = 4, ai = 5, dictation = 6, screenshot = 7, aiChat = 8, record = 9
         case leftHalf = 10, rightHalf, topHalf, bottomHalf, maximize, center
+        case topLeft, topRight, bottomLeft, bottomRight, restore, nextDisplay, previousDisplay, tileAll
 
         var key: Int {
             switch self {
@@ -146,6 +147,22 @@ enum HotKey {
             case .bottomHalf: kVK_DownArrow
             case .maximize: kVK_Return
             case .center: kVK_ANSI_C
+            case .topLeft: kVK_ANSI_1
+            case .topRight: kVK_ANSI_2
+            case .bottomLeft: kVK_ANSI_3
+            case .bottomRight: kVK_ANSI_4
+            case .restore: kVK_Delete
+            case .nextDisplay: kVK_RightArrow
+            case .previousDisplay: kVK_LeftArrow
+            case .tileAll: kVK_ANSI_G
+            }
+        }
+
+        /// ⌃⌥, and ⌃⌥⌘ for moving a window to another display (its arrows are the halves' too).
+        var modifiers: Int {
+            switch self {
+            case .nextDisplay, .previousDisplay: controlKey | optionKey | cmdKey
+            default: controlKey | optionKey
             }
         }
 
@@ -157,6 +174,14 @@ enum HotKey {
             case .bottomHalf: .bottomHalf
             case .maximize: .maximize
             case .center: .center
+            case .topLeft: .topLeft
+            case .topRight: .topRight
+            case .bottomLeft: .bottomLeft
+            case .bottomRight: .bottomRight
+            case .restore: .restore
+            case .nextDisplay: .nextDisplay
+            case .previousDisplay: .previousDisplay
+            case .tileAll: .tileAll
             default: nil
             }
         }
@@ -186,7 +211,8 @@ enum HotKey {
     static func combo(_ shortcut: Shortcut) -> Combo {
         if let data = UserDefaults.standard.data(forKey: "hotkey.\(shortcut.rawValue)"),
            let saved = try? JSONDecoder().decode(Combo.self, from: data) { return saved }
-        return Combo(keyCode: shortcut.key, modifiers: controlKey | optionKey, label: "⌃⌥" + keyName(shortcut.key, nil))
+        return Combo(keyCode: shortcut.key, modifiers: shortcut.modifiers,
+                     label: shortcut.window?.shortcut ?? "⌃⌥" + keyName(shortcut.key, nil))
     }
 
     static func label(_ shortcut: Shortcut) -> String { combo(shortcut).label }
@@ -322,7 +348,7 @@ enum HotKey {
                 case .dictation: Dictation.shared.toggle()
                 case .screenshot: Capture.run(.area)
                 case .record: RecControl.toggle()
-                default: shortcut.window?.run()
+                default: shortcut.window?.run(byKey: true)
                 }
             }
             return noErr

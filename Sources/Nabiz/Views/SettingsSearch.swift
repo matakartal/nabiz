@@ -299,7 +299,9 @@ enum SettingsIndex {
         .init(.snippets, "snippets.expand", "Her uygulamada genişlet", "Expand in any app", "yazarken typing kısaltma keyword ön ek prefix textexpander otomatik"),
         // Windows
         .init(.windows, "windows.shortcuts", "Pencere kısayolları", "Window shortcuts", "hotkey"),
-        .init(.windows, "windows.layouts", "Yarım, çeyrek ve tam ekran", "Halves, quarters and full screen", "yerleşim layout sol sağ left right maximize"),
+        .init(.windows, "windows.layouts", "Yarım, çeyrek ve tam ekran", "Halves, quarters and full screen", "yerleşim layout sol sağ left right maximize üçte third ekran display geri restore"),
+        .init(.windows, "windows.layouts", "Pencere arası boşluk", "Gap between windows", "boşluk gap margin aralık kenar"),
+        .init(.windows, "windows.tile", "Pencereleri diz", "Arrange windows", "4lü dörtlü dört böl yan yana grid ızgara tile hepsi all"),
         .init(.windows, "windows.custom", "Kendi yerleşimlerin", "Your own layouts", "özel custom çoklu pencere"),
         // Focus
         .init(.focus, "focus.pomodoro", "Pomodoro süreleri", "Pomodoro lengths", "odak blok mola break dakika"),

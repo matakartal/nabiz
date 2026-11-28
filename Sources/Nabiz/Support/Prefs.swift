@@ -150,8 +150,10 @@ enum Prefs {
     /// Typing a snippet's keyword after `snippetPrefix` in any app replaces it with the snippet (needs Accessibility).
     static let snippetExpand = "snippetExpand"
     static let snippetPrefix = "snippetPrefix"
-    /// ⌃⌥ arrows, Return and C move the front window.
+    /// ⌃⌥ arrows, Return, C, 1–4, ⌫, G and ⌃⌥⌘ arrows move the front window.
     static let windowHotkeys = "windowHotkeys"
+    /// Points between windows Nabız places, and between them and the screen's edges.
+    static let windowGap = "windowGap"
     /// The single note of 1.5, moved into the notes list on first launch.
     static let noteText = "floatingNote"
     static let noteOnTop = "noteOnTop"
@@ -280,7 +282,7 @@ enum Prefs {
             memoryAppCount: 5, cpuAppCount: 3,
             baseCurrency: defaultBaseCurrency, watchedCurrencies: "USD,EUR,GBP", aiBarAccount: AIFeatured.tightest,
             clipboardHotkey: true, clipboardEnabled: true, clipboardSave: true, clipboardLimit: 200, clipboardDays: 30,
-            clipboardExcluded: "", autoPaste: true, launcherApps: true, launcherClipboard: true, launcherShortcuts: true, launcherFiles: true, launcherWindows: true, launcherSearch: "g", snippetExpand: false, snippetPrefix: ";", windowHotkeys: false,
+            clipboardExcluded: "", autoPaste: true, launcherApps: true, launcherClipboard: true, launcherShortcuts: true, launcherFiles: true, launcherWindows: true, launcherSearch: "g", snippetExpand: false, snippetPrefix: ";", windowHotkeys: false, windowGap: 0,
             noteOnTop: true, noteHotkey: true, notesApp: "nabiz",
             pomodoroWork: 25, pomodoroShort: 5, pomodoroLong: 15, pomodoroLongEvery: 4, pomodoroAuto: true, pomodoroFocus: true,
             focusBlocked: "", focusHideOthers: false, focusHideDesktop: false, focusShortcutOn: "", focusShortcutOff: "", focusBlockSites: false, focusSites: "", mcpEnabled: false, mcpCommands: true, mcpNotes: true, mcpClipboard: false, mcpClipboardNow: false, mcpScreen: false, mcpScripts: false,
