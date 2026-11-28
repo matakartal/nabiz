@@ -22,7 +22,14 @@ enum SafeFile {
             target = folder.appendingPathComponent("\(base)-\(number)")
             number += 1
         }
-        return (try? manager.moveItem(at: file, to: target)) != nil ? target : nil
+        do {
+            try manager.moveItem(at: file, to: target)
+            Log.storage.error("\(file.lastPathComponent, privacy: .public) couldn't be read; kept as \(target.lastPathComponent, privacy: .public)")
+            return target
+        } catch {
+            Log.storage.fault("\(file.lastPathComponent, privacy: .public) couldn't be read nor moved aside (\(error.localizedDescription, privacy: .public)); not saving over it")
+            return nil
+        }
     }
 
     /// Tells the user once that a file was kept aside, so an empty list doesn't look like their data is gone.

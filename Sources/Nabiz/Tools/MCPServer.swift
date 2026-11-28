@@ -106,7 +106,11 @@ final class MCPServer {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
         umask(mask)
-        guard bound == 0, Darwin.listen(fd, 8) == 0 else { close(fd); return }
+        guard bound == 0, Darwin.listen(fd, 8) == 0 else {
+            Log.mcp.error("the MCP socket couldn't be opened (errno \(errno, privacy: .public))")
+            close(fd)
+            return
+        }
         chmod(path, 0o600)
         _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
         source = Self.makeListener(fd, path: path)
@@ -320,6 +324,8 @@ enum MCPProtocol {
                 result = toolResult(try await tool.content(arguments), isError: false)
             } catch {
                 let message = (error as? MCPToolError)?.message ?? error.localizedDescription
+                // The tool's name only: its arguments and answer can hold the user's data.
+                Log.mcp.notice("\(name, privacy: .public) failed")
                 result = toolResult([.text(message)], isError: true)
             }
         case "resources/list":

@@ -96,7 +96,10 @@ enum ClipVault {
         }
         // Only a key that really isn't there is made anew. Any other answer (locked, access refused) means the key
         // exists but can't be read right now: no key this time, and the saved files stay as they are.
-        guard status == errSecItemNotFound else { return nil }
+        guard status == errSecItemNotFound else {
+            Log.storage.error("Keychain key for saved history unavailable (status \(status, privacy: .public))")
+            return nil
+        }
         let fresh = SymmetricKey(size: .bits256)
         let data = fresh.withUnsafeBytes { Data($0) }
         let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
@@ -164,6 +167,7 @@ final class ClipboardHistory {
             if let sealed = try? Data(contentsOf: Self.file) {
                 if ClipVault.key == nil {
                     // The Keychain didn't hand over the key this time: keep the file and don't save over it.
+                    Log.storage.error("clipboard history: the Keychain key couldn't be read; history isn't saved this run")
                     fileBlocked = true
                 } else if let data = ClipVault.open(sealed), let saved = try? JSONDecoder().decode([ClipItem].self, from: data) {
                     items = saved
@@ -335,7 +339,11 @@ final class ClipboardHistory {
             return
         }
         guard !fileBlocked, let data = try? JSONEncoder().encode(items), let sealed = ClipVault.seal(data) else { return }
-        try? sealed.write(to: Self.file, options: .atomic)
+        do {
+            try sealed.write(to: Self.file, options: .atomic)
+        } catch {
+            Log.storage.error("clipboard history couldn't be saved: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     // MARK: Actions

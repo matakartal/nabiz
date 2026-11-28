@@ -62,14 +62,21 @@ enum Shell {
                 output.append(chunk)
             }
         }
-        guard (try? process.run()) != nil else {
+        // Only the tool's name is logged, never its arguments: they can hold paths, names or text.
+        let tool = URL(fileURLWithPath: resolved == "/usr/bin/env" ? executable : resolved).lastPathComponent
+        do {
+            try process.run()
+        } catch {
             reader.readabilityHandler = nil
+            Log.shell.error("\(tool, privacy: .public) couldn't start: \(error.localizedDescription, privacy: .public)")
             return Result(status: -1, output: "")
         }
         if !wait(exited, timeout) {
             // Ask politely first; a tool that ignores it (or is stuck in the kernel) is killed.
+            Log.shell.error("\(tool, privacy: .public) still running after \(Int(timeout))s, stopping it")
             process.terminate()
             if !wait(exited, 2) {
+                Log.shell.error("\(tool, privacy: .public) ignored the stop, killing it")
                 kill(process.processIdentifier, SIGKILL)
                 _ = wait(exited, 2)
             }

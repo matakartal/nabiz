@@ -78,6 +78,7 @@ final class Updater {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
+            Log.update.error("checking for updates failed: \(error.localizedDescription, privacy: .public)")
             return .failure(Reason(text: error.localizedDescription))
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -130,6 +131,7 @@ final class Updater {
                 try FileManager.default.moveItem(at: file, to: dmg)
                 try relaunch(installing: dmg)
             } catch {
+                Log.update.error("update \(release.version, privacy: .public) couldn't be downloaded or started: \(error.localizedDescription, privacy: .public)")
                 installing = false
                 lastError = L("İndirilemedi. Sürüm sayfasından elle indirebilirsin.", "Couldn't download. You can get it from the release page.")
             }
@@ -157,6 +159,7 @@ final class Updater {
     func reportFailedInstall() {
         guard let code = try? String(contentsOf: Self.failureFile, encoding: .utf8) else { return }
         try? FileManager.default.removeItem(at: Self.failureFile)
+        Log.update.error("the last update wasn't installed: \(code.trimmingCharacters(in: .whitespacesAndNewlines), privacy: .public)")
         lastError = Self.failureText(code)
         if let lastError { Monitor.panelActions.flash(lastError) }
     }

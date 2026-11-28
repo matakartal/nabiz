@@ -169,7 +169,11 @@ final class NoteStore {
     func saveNow() {
         saveTask?.cancel()
         guard !fileBlocked else { return }
-        if let data = try? JSONEncoder().encode(notes) { try? data.write(to: Self.file, options: [.atomic, .completeFileProtection]) }
+        do {
+            try JSONEncoder().encode(notes).write(to: Self.file, options: [.atomic, .completeFileProtection])
+        } catch {
+            Log.storage.error("notes couldn't be saved: \(error.localizedDescription, privacy: .public)")
+        }
     }
 }
 

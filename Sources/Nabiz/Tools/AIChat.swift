@@ -804,6 +804,7 @@ final class AIChatStore {
         // No key yet (the Keychain said no this time): leave the file alone and try again on the next use; saving
         // waits until then, so nothing is written over it.
         guard ClipVault.key != nil else {
+            Log.storage.error("chats: the Keychain key couldn't be read; they'll be opened on the next use")
             loaded = false
             return
         }
@@ -1003,7 +1004,11 @@ final class AIChatStore {
 
     nonisolated private static func write(_ sealed: Data, to file: URL) {
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? sealed.write(to: file, options: [.atomic, .completeFileProtection])
+        do {
+            try sealed.write(to: file, options: [.atomic, .completeFileProtection])
+        } catch {
+            Log.storage.error("chats couldn't be saved: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// "Today", "Yesterday", "Previous 7 days", "Previous 30 days", then the month ("October 2026"), for the sidebar.

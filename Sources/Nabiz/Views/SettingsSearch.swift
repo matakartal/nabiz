@@ -364,7 +364,7 @@ extension SettingsPage {
         case .weather: "hava weather sıcaklık temperature yağmur rain derece forecast tahmin"
         case .markets: "piyasa market hyperliquid btc kripto crypto hisse stock fiyat price alarm alert"
         case .currency: "döviz currency kur rate usd eur try para money"
-        case .about: "hakkında about sürüm version güncelleme update çökme crash"
+        case .about: "hakkında about sürüm version güncelleme update çökme crash günlük log hata error"
         }
     }
 }
