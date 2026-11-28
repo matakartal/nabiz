@@ -60,6 +60,27 @@ struct MenuBarTextTests {
         with([.currency], watched: "TRY") { #expect(parts(weather: nil).isEmpty) }
     }
 
+    @Test func showsWhatClaudeCodeCostTodayOnceItIsRead() throws {
+        let usage = ClaudeUsageStore.shared
+        let wasOn = UserDefaults.standard.object(forKey: Prefs.claudeUsage)
+        defer { UserDefaults.standard.set(wasOn, forKey: Prefs.claudeUsage) }
+        UserDefaults.standard.set(true, forKey: Prefs.claudeUsage)
+        let today = Calendar.current.startOfDay(for: Date())
+        func record(_ start: Date, cost: Double) -> ClaudeUsageRecord {
+            ClaudeUsageRecord(start: start, model: "claude-opus-5-5", total: ClaudeUsageTotal(tokens: ClaudeTokens(input: 1), cost: cost),
+                              sessionID: "s", project: "p", folder: "/x")
+        }
+        // Yesterday's use doesn't count toward today.
+        usage.showDemo([record(today.addingTimeInterval(60), cost: 12.3), record(today.addingTimeInterval(-60), cost: 5)])
+        try with([.claudeCost]) {
+            let part = try #require(parts(weather: nil).first)
+            #expect(part.item == .claudeCost && part.label == "Today" && part.value == "$12.30")
+            // With usage reading turned off there is nothing to show.
+            UserDefaults.standard.set(false, forKey: Prefs.claudeUsage)
+            #expect(parts(weather: nil).isEmpty)
+        }
+    }
+
     @Test func keepsTheSettingsOrder() {
         with([.weather, .currency]) {
             #expect(parts(weather: report).map(\.item) == [.currency, .weather])

@@ -26,6 +26,8 @@ enum Prefs {
     static let barAI = "barAI"
     static let barCurrency = "barCurrency"
     static let barWeather = "barWeather"
+    /// What Claude Code's use today would cost at API prices, in the menu bar.
+    static let barClaudeCost = "barClaudeCost"
     /// "stacked": a small label over a bold value, two lines like the system's own items; "line": one line.
     static let barStyle = "barStyle"
     /// AI limits show what is left ("6% left") instead of what is used ("94%").
@@ -284,7 +286,7 @@ enum Prefs {
             barSymbol: "gauge.with.dots.needle.33percent", customAccent: "#1DB954", sectionOrder: "",
             aiAsk: true, aiEngine: "onDevice", aiHistory: true, aiHotkey: true, aiChatHotkey: true, aiClaudeSessions: true, aiNotify: true, aiSuggest: true, aiWebSearch: true, aiInstructions: "", showInDock: false, seenVersion: "",
         ])
-        defaults.register(defaults: [showClaudeSessions: true, claudeSessionNotify: true, claudeUsage: true, "expanded.claudeCode": true])
+        defaults.register(defaults: [showClaudeSessions: true, claudeSessionNotify: true, claudeUsage: true, "expanded.claudeCode": true, barClaudeCost: false])
         defaults.register(defaults: [showPositions: true, "expanded.positions": true, hyperliquidAddress: "", liquidationAlerts: true])
         AdviceKind.registerDefaults()
     }
@@ -416,7 +418,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
 
 /// What the status item can show, in the order it shows them.
 enum MenuBarItem: String, CaseIterable, Identifiable {
-    case cpu, ram, gpu, swap, network, disk, battery, ai, market, currency, weather
+    case cpu, ram, gpu, swap, network, disk, battery, ai, claudeCost, market, currency, weather
     /// Not a setting: shown automatically while a timer runs.
     case timer
 
@@ -432,6 +434,7 @@ enum MenuBarItem: String, CaseIterable, Identifiable {
         case .disk: Prefs.barDisk
         case .battery: Prefs.barBattery
         case .ai: Prefs.barAI
+        case .claudeCost: Prefs.barClaudeCost
         case .market: Prefs.barMarket
         case .currency: Prefs.barCurrency
         case .weather: Prefs.barWeather
@@ -449,6 +452,7 @@ enum MenuBarItem: String, CaseIterable, Identifiable {
         case .disk: L("Boş disk", "Free disk")
         case .battery: L("Pil", "Battery")
         case .ai: L("AI limiti", "AI limit")
+        case .claudeCost: L("Claude Code bugün (API fiyatıyla)", "Claude Code today (at API prices)")
         case .market: L("Piyasa fiyatı", "Market price")
         case .currency: L("Döviz kuru", "Exchange rate")
         case .weather: L("Hava durumu", "Weather")

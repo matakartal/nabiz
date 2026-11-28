@@ -801,6 +801,7 @@ private struct MenuBarPage: View {
     @AppStorage("ai.grok") private var grok = false
     @AppStorage(Prefs.menuBarHider) private var hider = false
     @AppStorage(Prefs.menuBarHiderDelay) private var hiderDelay = 10
+    @AppStorage(Prefs.claudeUsage) private var claudeUsage = true
 
     var body: some View {
         Form {
@@ -820,6 +821,8 @@ private struct MenuBarPage: View {
             }
             SettingsSection("menuBar.other") {
                 BarToggle(item: .ai)
+                BarToggle(item: .claudeCost)
+                    .disabled(!claudeUsage)
                 BarToggle(item: .market)
                 if marketOn && !watchedMarkets.isEmpty {
                     Picker(L("Gösterilecek piyasa", "Market to show"), selection: $barMarketID) {
@@ -833,8 +836,8 @@ private struct MenuBarPage: View {
                 SectionTitle(L("Diğer", "Other"))
             } footer: {
                 Footnote(claude || codex || gemini || grok
-                    ? L("AI limiti, açık sağlayıcılar arasında en çok dolmuş olanı gösterir. Döviz kuru, izlenen ilk kuru gösterir.",
-                        "AI limit shows the fullest window among the providers you turned on. Exchange rate shows the first watched rate.")
+                    ? L("AI limiti, açık sağlayıcılar arasında en çok dolmuş olanı gösterir. Claude Code bugün, bugünkü kullanımın Claude API liste fiyatıyla ne tutacağını gösterir. Döviz kuru, izlenen ilk kuru gösterir.",
+                        "AI limit shows the fullest window among the providers you turned on. Claude Code today shows what today's use would cost at Claude API list prices. Exchange rate shows the first watched rate.")
                     : L("AI limitini göstermek için önce AI limitleri sayfasından bir sağlayıcı aç.",
                         "To show an AI limit, first turn on a provider on the AI Limits page."))
             }

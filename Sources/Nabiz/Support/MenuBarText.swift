@@ -126,6 +126,11 @@ enum MenuBarText {
                 : top.remaining < 0.25 || top.burningFast ? .warning
                 : top.remaining >= 0.5 ? .up : .normal
             return make(status.provider.shortName, top.shortText, tone)
+        case .claudeCost:
+            // Nothing until the first reading is in: "$0.00" before then would be a guess.
+            let usage = ClaudeUsageStore.shared
+            guard ClaudeUsageStore.isOn, usage.hasRead else { return nil }
+            return make(L("Bugün", "Today"), ClaudeUsage.dollars(usage.today.cost))
         case .market:
             let store = MarketStore.shared
             let chosen = Prefs.string(Prefs.barMarketID)

@@ -545,7 +545,12 @@ enum ClaudeUsage {
 final class ClaudeUsageStore {
     static let shared = ClaudeUsageStore()
 
-    private(set) var records: [ClaudeUsageRecord] = []
+    private(set) var records: [ClaudeUsageRecord] = [] {
+        didSet { revision += 1 }
+    }
+    /// Bumped with every new reading, so today's total is added up once per reading, not on every menu bar redraw.
+    @ObservationIgnored private var revision = 0
+    @ObservationIgnored private var todayMemo: (day: Date, revision: Int, total: ClaudeUsageTotal)?
     /// True once the first reading is in.
     private(set) var hasRead = false
     /// False while the first reading has only the last two days.
@@ -561,6 +566,9 @@ final class ClaudeUsageStore {
 
     /// On, and the panel shows it somewhere: the Claude Code section or Claude's limits.
     static var wanted: Bool { isOn && (Prefs.bool(Prefs.showClaudeSessions) || Prefs.bool(AIProvider.claude.prefKey)) }
+
+    /// On, and the menu bar shows today's value: read in the background too.
+    static var wantedInBackground: Bool { isOn && Prefs.bool(Prefs.barClaudeCost) }
 
     /// Reads again when the last reading is older than `maxAge` seconds.
     func refresh(maxAge: TimeInterval = 30) {
@@ -605,6 +613,14 @@ final class ClaudeUsageStore {
         }.value
     }
 
+    /// Made-up records for tests and snapshots; no reading replaces them for a minute.
+    func showDemo(_ demo: [ClaudeUsageRecord]) {
+        records = demo
+        hasRead = true
+        complete = true
+        readAt = Date()
+    }
+
     /// A fresh reading, for MCP: waits for it (the first one can take a while on a busy month).
     func current(maxAge: TimeInterval = 10) async -> [ClaudeUsageRecord] {
         refresh(maxAge: maxAge)
@@ -622,7 +638,13 @@ final class ClaudeUsageStore {
 
     // MARK: For the panel
 
-    var today: ClaudeUsageTotal { ClaudeUsage.total(records, from: Calendar.current.startOfDay(for: Date())) }
+    var today: ClaudeUsageTotal {
+        let day = Calendar.current.startOfDay(for: Date())
+        if let memo = todayMemo, memo.day == day, memo.revision == revision { return memo.total }
+        let total = ClaudeUsage.total(records, from: day)
+        todayMemo = (day, revision, total)
+        return total
+    }
 
     /// Today's use, when Claude Code was used at all this week (the section shows then, even with no session open).
     var shownToday: ClaudeUsageTotal? {
