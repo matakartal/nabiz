@@ -127,7 +127,7 @@ enum SoundOutput {
 /// the list is only read after the person first asks for it ("bluetooth", "bağlan").
 @MainActor
 enum BluetoothDevices {
-    struct Device: Identifiable {
+    struct Device: Identifiable, Equatable {
         let id: String
         let name: String
         let connected: Bool

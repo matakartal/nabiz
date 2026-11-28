@@ -17,9 +17,13 @@ final class WindowSwitcher {
         let title: String
         /// Which of the app's windows with this same title, so two "Untitled" windows stay apart.
         let index: Int
+        /// The window itself, whatever its title: the Accessibility element's hash (equal elements hash alike), or
+        /// the window server's number without Accessibility.
+        let number: Int
         let minimized: Bool
 
-        var id: String { "window:\(pid):\(index):\(title)" }
+        /// Not the title: a tab or a page changing it while the launcher is open must not lose the selection.
+        var id: String { "window:\(pid):\(number)" }
     }
 
     /// One running app, as the background reader needs it.
@@ -62,9 +66,9 @@ final class WindowSwitcher {
                                          "To pick the window: System Settings → Privacy → Accessibility → Nabız"))
             return
         }
-        let pid = window.pid, title = window.title, index = window.index
+        let pid = window.pid, title = window.title, index = window.index, number = window.number
         Task {
-            let raised = await Task.detached(priority: .userInitiated) { Self.raise(pid: pid, title: title, index: index) }.value
+            let raised = await Task.detached(priority: .userInitiated) { Self.raise(pid: pid, number: number, title: title, index: index) }.value
             Self.activate(app)
             if !raised { Monitor.panelActions.flash(L("Pencere bulunamadı", "Couldn't find that window")) }
         }
@@ -105,7 +109,7 @@ final class WindowSwitcher {
                 let index = seen[title, default: 0]
                 seen[title] = index + 1
                 return Window(pid: app.pid, appName: app.name, appPath: app.path, title: title, index: index,
-                              minimized: bool(window, kAXMinimizedAttribute))
+                              number: Int(bitPattern: CFHash(window)), minimized: bool(window, kAXMinimizedAttribute))
             }
         }
     }
@@ -128,7 +132,8 @@ final class WindowSwitcher {
             seen[key] = index + 1
             // Untitled windows of one app can't be told apart: the app once is enough.
             if title.isEmpty && index > 0 { return nil }
-            return Window(pid: pid, appName: app.name, appPath: app.path, title: title, index: index, minimized: false)
+            let number = info[kCGWindowNumber as String] as? Int ?? index
+            return Window(pid: pid, appName: app.name, appPath: app.path, title: title, index: index, number: number, minimized: false)
         }
     }
 
@@ -142,13 +147,15 @@ final class WindowSwitcher {
         }.map(\.element)
     }
 
-    /// Finds the window again (it may have moved in the app's list since it was read) and raises it.
-    nonisolated private static func raise(pid: pid_t, title: String, index: Int) -> Bool {
+    /// Finds the window again (it may have moved in the app's list since it was read, or been renamed) and raises it.
+    nonisolated private static func raise(pid: pid_t, number: Int, title: String, index: Int) -> Bool {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.5)
         let windows = axWindows(app)
         let titles = windows.map { string($0, kAXTitleAttribute) ?? "" }
-        guard let position = pick(titles: titles, title: title, index: index) else { return false }
+        // The same window by identity first; by title and place when it was read without Accessibility.
+        guard let position = windows.firstIndex(where: { Int(bitPattern: CFHash($0)) == number })
+                ?? pick(titles: titles, title: title, index: index) else { return false }
         let window = windows[position]
         if bool(window, kAXMinimizedAttribute) { AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse) }
         AXUIElementPerformAction(window, kAXRaiseAction as CFString)

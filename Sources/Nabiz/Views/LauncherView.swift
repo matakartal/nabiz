@@ -36,6 +36,7 @@ final class LauncherPanel {
             model.selectedText = wanted ? SelectedText.read() : nil
         }
         model.reset(mode: mode, text: text)
+        model.startWatching()
         model.cameFromLauncher = false
         model.close = { [weak self] in self?.close() }
         if isVisible { return }
@@ -43,6 +44,7 @@ final class LauncherPanel {
         self.panel = panel
         panel.onClose = { [weak self] in
             self?.removeKeys()
+            self?.model.stopWatching()
             FileSearch.shared.stop()
             // Let the view tree and its images go while the launcher is closed.
             DispatchQueue.main.async {
@@ -175,8 +177,10 @@ final class LauncherPanel {
             if (model.mode == .clipboard && model.cameFromLauncher || model.mode == .ai) && model.text.isEmpty {
                 model.reset(mode: .all)
             } else if model.text.isEmpty { close() } else { model.text = "" }
-        case 51 where command && model.selected?.clip != nil: model.deleteSelected()
-        case 35 where command && model.selected?.clip != nil: model.togglePinSelected()
+        // Only in the clipboard list: elsewhere ⌘⌫ and ⌘P belong to the field and the rows (a recent copy shown
+        // among the results isn't removed or pinned by a stray shortcut).
+        case 51 where command && model.mode == .clipboard && model.selected?.clip != nil: model.deleteSelected()
+        case 35 where command && model.mode == .clipboard && model.selected?.clip != nil: model.togglePinSelected()
         case 3 where command && shift: model.toggleFavoriteSelected()
         default:
             guard command else { return false }

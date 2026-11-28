@@ -201,8 +201,75 @@ final class LauncherModel {
         sectionsVersion += 1
     }
 
+    /// The clipboard, the sound outputs and Bluetooth can't be observed, so while the launcher is open they are
+    /// looked at now and then (the clipboard each second, the devices every three) and the rows rebuilt only when
+    /// one really changed. Stopped when it closes, so a closed launcher costs nothing.
+    @ObservationIgnored private var watchTimer: Timer?
+    @ObservationIgnored private var watchTicks = 0
+    @ObservationIgnored private var watchedPasteboard = -1
+    @ObservationIgnored private var watchedDevices: WatchedDevices?
+
+    struct WatchedDevices: Equatable {
+        var outputs: [SoundOutput.Device]
+        var currentOutput: SoundOutput.Device.ID?
+        var bluetooth: [BluetoothDevices.Device]
+    }
+
+    func startWatching() {
+        guard watchTimer == nil else { return }
+        watchTicks = 0
+        watchedPasteboard = NSPasteboard.general.changeCount
+        watchedDevices = Self.readDevices()
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.watchTick() }
+        }
+        // Some slack lets macOS group these wake-ups with others.
+        timer.tolerance = 0.3
+        RunLoop.main.add(timer, forMode: .common)
+        watchTimer = timer
+    }
+
+    func stopWatching() {
+        watchTimer?.invalidate()
+        watchTimer = nil
+        watchedDevices = nil
+    }
+
+    private func watchTick() {
+        watchTicks += 1
+        var changed = false
+        let count = NSPasteboard.general.changeCount
+        if count != watchedPasteboard {
+            watchedPasteboard = count
+            changed = true
+        }
+        if watchTicks % 3 == 0 {
+            let devices = Self.readDevices()
+            if Self.devicesChanged(from: watchedDevices, to: devices) {
+                watchedDevices = devices
+                // The kept copy is up to three seconds old; read them again with the rows.
+                commandInputs = nil
+                changed = true
+            }
+        }
+        if changed { sectionsChanged() }
+    }
+
+    private static func readDevices() -> WatchedDevices {
+        // Bluetooth only once it has been asked for (reading it the first time asks for permission).
+        WatchedDevices(outputs: SoundOutput.outputs, currentOutput: SoundOutput.currentOutput,
+                       bluetooth: BluetoothDevices.asked ? BluetoothDevices.devices(for: "bluetooth") : [])
+    }
+
+    /// Nothing seen yet counts as no change: the first look only sets where to compare from.
+    static func devicesChanged(from old: WatchedDevices?, to new: WatchedDevices) -> Bool {
+        old.map { $0 != new } ?? false
+    }
+
     private func buildSections() -> [LauncherSection] {
-        switch mode {
+        // Favourites live in UserDefaults: a star or a move changes this counter, whatever the query.
+        _ = favoritesChanged
+        return switch mode {
         case .clipboard: clipboardSections()
         case .all: (argument.map(argumentSections) ?? allSections()).map { section in
             var section = section
@@ -445,7 +512,6 @@ final class LauncherModel {
         if query.isEmpty {
             let all = commands + apps + LauncherStore.shared.quicklinks.map { searchItem($0, "") } + ProjectStore.shared.projects.map(projectItem)
                 + SystemPane.all.map(paneItem)
-            _ = favoritesChanged
             let favorites = Favorites.ids.compactMap { id in all.first { $0.id == id } }
             sections.append(LauncherSection(id: "favorites", title: L("Favoriler", "Favourites"), items: favorites))
             if Prefs.bool(Prefs.aiAsk), let selectedText {
@@ -1474,8 +1540,10 @@ enum Fuzzy {
     }
 }
 
-/// Installed apps, found once in the usual folders and refreshed at most every minute.
+/// Installed apps, found once in the usual folders and refreshed at most every minute. Observed, so the launcher's
+/// kept rows are rebuilt when a scan finishes (the first one often ends after the launcher has opened).
 @MainActor
+@Observable
 final class AppIndex {
     static let shared = AppIndex()
 
@@ -1488,8 +1556,8 @@ final class AppIndex {
     }
 
     private(set) var apps: [App] = []
-    private var scannedAt: Date?
-    private var icons: [String: NSImage] = [:]
+    @ObservationIgnored private var scannedAt: Date?
+    @ObservationIgnored private var icons: [String: NSImage] = [:]
 
     func refreshIfNeeded() {
         if let scannedAt, Date().timeIntervalSince(scannedAt) < 60 { return }
