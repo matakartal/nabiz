@@ -113,7 +113,7 @@ final class Downloader {
         processes[job.id] = process
         let id = job.id
         let handle = pipe.fileHandleForReading
-        nonisolated(unsafe) let running = process
+        let running = process
         Task.detached(priority: .utility) {
             var lastError = ""
             do {

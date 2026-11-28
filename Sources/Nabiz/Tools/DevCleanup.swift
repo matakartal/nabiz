@@ -96,9 +96,8 @@ enum DevCleanup {
     static func scan() -> [CleanupItem] {
         let home = NSHomeDirectory()
         let projects = Projects.find()
-        var items: [CleanupItem] = []
-        let lock = NSLock()
-        let jobs: [() -> [CleanupItem]] = [
+        let found = Found()
+        let jobs: [@Sendable () -> [CleanupItem]] = [
             { simulators() },
             { xcode(home: home) },
             { buildCopies(projects: projects) },
@@ -111,10 +110,17 @@ enum DevCleanup {
             { mergedBranches(projects: projects) },
         ]
         DispatchQueue.concurrentPerform(iterations: jobs.count) { index in
-            let found = jobs[index]()
-            lock.lock(); items += found; lock.unlock()
+            found.add(jobs[index]())
         }
-        return items.filter { $0.size > 0 || $0.kind == .mergedBranches && !$0.targets.isEmpty }.sorted { $0.size > $1.size }
+        return found.items.filter { $0.size > 0 || $0.kind == .mergedBranches && !$0.targets.isEmpty }.sorted { $0.size > $1.size }
+    }
+
+    /// The scans run side by side; their results meet here, one at a time.
+    private final class Found: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list: [CleanupItem] = []
+        var items: [CleanupItem] { lock.withLock { list } }
+        func add(_ more: [CleanupItem]) { lock.withLock { list += more } }
     }
 
     private static func simulators() -> [CleanupItem] {
