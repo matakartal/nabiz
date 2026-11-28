@@ -753,6 +753,14 @@ enum Snapshot {
                     try? await Task.sleep(for: .milliseconds(100))
                 }
             }
+            // `--select prefix`: the first row whose id starts with it is selected (a file, note or snippet shows its
+            // preview); files come from Spotlight a moment later.
+            if let prefix = value(after: "--select") {
+                let model = LauncherPanel.shared.model
+                for _ in 0..<30 where !model.items.contains(where: { $0.id.hasPrefix(prefix) }) { try? await Task.sleep(for: .milliseconds(100)) }
+                model.selectedID = model.items.first { $0.id.hasPrefix(prefix) }?.id
+                try? await Task.sleep(for: .seconds(2))
+            }
             if args.contains("--palette") { LauncherPanel.shared.model.paletteOpen = true }
             root = AnyView(LauncherView(model: LauncherPanel.shared.model))
         } else if args.contains("--phone-qr") {

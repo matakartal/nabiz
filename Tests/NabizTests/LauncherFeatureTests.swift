@@ -129,6 +129,16 @@ struct LauncherFeatureTests {
         #expect(fallback.expanded == "Dear friend")
     }
 
+    @Test("A text preview is the first lines, without a line cut off by the byte limit")
+    func previewLines() {
+        let many = (1...200).map { "line \($0)" }.joined(separator: "\n")
+        let shown = Thumbnails.firstLines(of: Data(many.utf8), cut: false)
+        #expect(shown.split(separator: "\n").count == 80)
+        // Bytes cut at the limit: the last, maybe broken, line goes.
+        let long = Data((String(repeating: "a", count: Thumbnails.textLimit - 2) + "\nb€").utf8.prefix(Thumbnails.textLimit))
+        #expect(Thumbnails.firstLines(of: long, cut: true) == String(repeating: "a", count: Thumbnails.textLimit - 2))
+    }
+
     @Test("Rows picked before move up; the rest keep their order")
     func learnedFirst() {
         let list = ["a", "b", "c", "d"]
