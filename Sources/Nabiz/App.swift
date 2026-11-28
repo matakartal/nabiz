@@ -11,6 +11,8 @@ enum Entry {
         let args = CommandLine.arguments
         // `Nabiz --mcp`: started by an AI app (Claude Code, Claude Desktop…), it connects them to the running Nabız.
         if args.contains("--mcp") { MCPBridge.run() }
+        // `Nabiz --statusline`: Claude Code's status line; reads a small file the running app keeps, and exits.
+        if args.contains("--statusline") { Statusline.run() }
         // `Nabiz --calc "100 usd"` prints what the quick calculator would show.
         if args.contains("--dev-scan") {
             // `--dev-scan`: what the developer clean-up would offer, without cleaning anything.
@@ -217,6 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Hyperliquid positions: every 10 s while the panel shows them, every minute in the background for
             // liquidation warnings.
             PositionStore.shared.tick(panelOpen: monitor.panelVisible)
+            Statusline.update()
         }
         MarketStore.shared.onPrices = { [weak self] in self?.updateButton() }
         WeatherStore.shared.onChange = { [weak self] in self?.updateButton() }
@@ -665,7 +668,7 @@ enum Snapshot {
         } else if args.contains("--note") {
             root = AnyView(NoteView().frame(width: 380, height: 440))
         } else if args.contains("--history") {
-            root = AnyView(HistoryView().frame(width: 680, height: 560))
+            root = AnyView(HistoryView().frame(width: 680, height: ClaudeUsageStore.isOn ? 700 : 560))
         } else if args.contains("--limits") {
             root = AnyView(LimitsPreview())
         } else if let text = value(after: "--ai-window") {

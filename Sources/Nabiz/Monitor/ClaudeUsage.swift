@@ -459,6 +459,35 @@ enum ClaudeUsage {
         }
     }
 
+    /// One day's use for the history chart, with each model's share, the most expensive first.
+    struct Day: Identifiable, Sendable {
+        let day: Date
+        var total = ClaudeUsageTotal()
+        var models: [(name: String, total: ClaudeUsageTotal)] = []
+        var id: Date { day }
+    }
+
+    /// The last `count` days, oldest first, each split by model; one pass over the records.
+    static func daily(_ records: [ClaudeUsageRecord], count: Int, now: Date = Date(), calendar: Calendar = .current) -> [Day] {
+        let today = calendar.startOfDay(for: now)
+        let starts = (0..<max(count, 0)).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
+        var index: [Date: Int] = [:]
+        for (position, start) in starts.enumerated() { index[start] = position }
+        var totals = starts.map { Day(day: $0) }
+        var byModel = Array(repeating: [String: ClaudeUsageTotal](), count: starts.count)
+        for record in records {
+            guard let position = index[calendar.startOfDay(for: record.start)] else { continue }
+            totals[position].total += record.total
+            byModel[position][modelName(record.model), default: ClaudeUsageTotal()] += record.total
+        }
+        for position in totals.indices {
+            totals[position].models = byModel[position].map { ($0.key, $0.value) }.sorted {
+                $0.total.cost != $1.total.cost ? $0.total.cost > $1.total.cost : $0.name < $1.name
+            }
+        }
+        return totals
+    }
+
     // MARK: Names
 
     /// The project a transcript belongs to: the repository for its worktrees, "~" for the home folder.
@@ -545,7 +574,12 @@ enum ClaudeUsage {
 final class ClaudeUsageStore {
     static let shared = ClaudeUsageStore()
 
-    private(set) var records: [ClaudeUsageRecord] = []
+    private(set) var records: [ClaudeUsageRecord] = [] {
+        didSet { revision += 1 }
+    }
+    /// Bumped with every new reading, so today's total is added up once per reading, not on every menu bar redraw.
+    @ObservationIgnored private var revision = 0
+    @ObservationIgnored private var todayMemo: (day: Date, revision: Int, total: ClaudeUsageTotal)?
     /// True once the first reading is in.
     private(set) var hasRead = false
     /// False while the first reading has only the last two days.
@@ -561,6 +595,10 @@ final class ClaudeUsageStore {
 
     /// On, and the panel shows it somewhere: the Claude Code section or Claude's limits.
     static var wanted: Bool { isOn && (Prefs.bool(Prefs.showClaudeSessions) || Prefs.bool(AIProvider.claude.prefKey)) }
+
+    /// On, and something outside the panel shows it (the menu bar's "today" value, Claude Code's status line):
+    /// read in the background too.
+    static var wantedInBackground: Bool { isOn && (Prefs.bool(Prefs.barClaudeCost) || Statusline.inUse) }
 
     /// Reads again when the last reading is older than `maxAge` seconds.
     func refresh(maxAge: TimeInterval = 30) {
@@ -605,6 +643,14 @@ final class ClaudeUsageStore {
         }.value
     }
 
+    /// Made-up records for tests and snapshots; no reading replaces them for a minute.
+    func showDemo(_ demo: [ClaudeUsageRecord]) {
+        records = demo
+        hasRead = true
+        complete = true
+        readAt = Date()
+    }
+
     /// A fresh reading, for MCP: waits for it (the first one can take a while on a busy month).
     func current(maxAge: TimeInterval = 10) async -> [ClaudeUsageRecord] {
         refresh(maxAge: maxAge)
@@ -622,7 +668,24 @@ final class ClaudeUsageStore {
 
     // MARK: For the panel
 
-    var today: ClaudeUsageTotal { ClaudeUsage.total(records, from: Calendar.current.startOfDay(for: Date())) }
+    var today: ClaudeUsageTotal {
+        let day = Calendar.current.startOfDay(for: Date())
+        if let memo = todayMemo, memo.day == day, memo.revision == revision { return memo.total }
+        let total = ClaudeUsage.total(records, from: day)
+        todayMemo = (day, revision, total)
+        return total
+    }
+
+    @ObservationIgnored private var daysMemo: (day: Date, revision: Int, days: [ClaudeUsage.Day])?
+
+    /// The last 30 days by model, for the history chart; added up once per reading.
+    var lastDays: [ClaudeUsage.Day] {
+        let day = Calendar.current.startOfDay(for: Date())
+        if let memo = daysMemo, memo.day == day, memo.revision == revision { return memo.days }
+        let days = ClaudeUsage.daily(records, count: ClaudeUsage.days)
+        daysMemo = (day, revision, days)
+        return days
+    }
 
     /// Today's use, when Claude Code was used at all this week (the section shows then, even with no session open).
     var shownToday: ClaudeUsageTotal? {

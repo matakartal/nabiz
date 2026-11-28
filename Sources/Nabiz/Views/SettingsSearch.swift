@@ -198,6 +198,7 @@ enum SettingsIndex {
         .init(.menuBar, "menuBar.system", "Disk", "Disk", "depolama storage boş alan free"),
         .init(.menuBar, "menuBar.system", "Pil", "Battery", "şarj charge"),
         .init(.menuBar, "menuBar.other", "Menü çubuğunda AI limiti", "AI limit in the menu bar", "claude codex gemini"),
+        .init(.menuBar, "menuBar.other", "Menü çubuğunda Claude Code bugün", "Claude Code today in the menu bar", "maliyet cost dolar dollar fiyat price token harcama spend"),
         .init(.menuBar, "menuBar.other", "Menü çubuğunda piyasa fiyatı", "Market price in the menu bar", "btc bitcoin kripto"),
         .init(.menuBar, "menuBar.other", "Menü çubuğunda döviz kuru", "Exchange rate in the menu bar", "usd eur kur"),
         .init(.menuBar, "menuBar.hider", "Kalabalık simgeleri gizle", "Hide crowded icons", "gizle hide bartender ice hidden bar sadeleştir tidy çentik notch simgeler icons"),
@@ -246,6 +247,8 @@ enum SettingsIndex {
               "en sıkı tightest hesap account menü çubuğu menu bar"),
         .init(.aiLimits, "aiLimits.claudeCode", "Claude Code kullanımı", "Claude Code usage",
               "token maliyet cost fiyat price dolar dollar api bugün today hafta week ccusage"),
+        .init(.aiLimits, "aiLimits.statusline", "Claude Code durum satırı", "Claude Code status line",
+              "statusline status line terminal limit maliyet cost settings.json"),
         .init(.aiLimits, "aiLimits.grok", "Grok", "Grok", "xai"),
         .init(.aiLimits, "aiLimits.refresh", "Limitleri şimdi yenile", "Refresh limits now", "güncelle update"),
         // MCP

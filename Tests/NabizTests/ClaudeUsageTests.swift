@@ -204,6 +204,24 @@ struct ClaudeUsageTests {
         #expect((report["by_day"] as? [[String: Any]])?.count == 2)
     }
 
+    @Test func splitsEachDayByModelForTheChart() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Istanbul") ?? .current
+        let now = Date(timeIntervalSince1970: 1_795_900_000)
+        let today = calendar.startOfDay(for: now)
+        let records = [record(today.addingTimeInterval(60), cost: 2), record(today.addingTimeInterval(120), cost: 5, model: "claude-sonnet-4-5"),
+                       record(today.addingTimeInterval(180), cost: 1), record(today.addingTimeInterval(-60), cost: 3),
+                       // Older than the chart: left out.
+                       record(today.addingTimeInterval(-10 * 86_400), cost: 9)]
+        let days = ClaudeUsage.daily(records, count: 3, now: now, calendar: calendar)
+        #expect(days.map(\.day) == [-2, -1, 0].compactMap { calendar.date(byAdding: .day, value: $0, to: today) })
+        #expect(days.map(\.total.cost) == [0, 3, 8])
+        #expect(days[2].models.map(\.name) == ["Sonnet 4.5", "Opus 5.5"])
+        #expect(days[2].models.map(\.total.cost) == [5, 3])
+        #expect(days[0].models.isEmpty)
+        #expect(ClaudeUsage.daily(records, count: 0, now: now, calendar: calendar).isEmpty)
+    }
+
     @Test func namesProjectsAndModels() {
         #expect(ClaudeUsage.project("/Users/x/Developer/nabiz/.claude/worktrees/fix-it") == "nabiz")
         #expect(ClaudeUsage.project("/Users/x/Developer/nabiz") == "nabiz")

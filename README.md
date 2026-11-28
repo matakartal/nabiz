@@ -202,6 +202,30 @@ Your agents can then see this Mac's status, the dev servers and ports already ru
 instead of starting a second one), your projects, Docker, AI limits and where they're heading, Claude Code's usage
 and running sessions, calendar and notes — and start timers, focus mode or a screen recording.
 
+### Claude Code's status line
+
+Nabız can fill Claude Code's status line with the current account's 5-hour and weekly limits, what today's Claude
+Code use would cost at API prices, and this session's cost:
+
+```text
+5h 78% left · week 59% left · today $162.38 · session $1.23
+```
+
+Settings → AI Limits → **Copy setup** copies the lines below with your app's path; add them to
+`~/.claude/settings.json`:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "'/Applications/Nabiz.app/Contents/MacOS/Nabiz' --statusline"
+  }
+}
+```
+
+The command reads a small file the running app keeps up to date, so it answers in milliseconds and never goes to the
+network. It follows the account in `CLAUDE_CONFIG_DIR`; limits need Claude turned on in Settings → AI Limits.
+
 ## Shortcuts
 
 | Keys | What | Keys | What |

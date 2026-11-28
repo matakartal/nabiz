@@ -191,8 +191,13 @@ final class Monitor {
         // Claude Code sessions: a few tiny files, so every tick while the panel shows them, and in the background only
         // to tell when one starts waiting for permission.
         if forceSimulators || ClaudeSessionStore.shouldRefresh(panelVisible: panelVisible) { ClaudeSessionStore.shared.refresh() }
-        // Claude Code's token use: only what the transcripts gained since the last look, at most every 30 seconds.
-        if panelVisible && ClaudeUsageStore.wanted { ClaudeUsageStore.shared.refresh() }
+        // Claude Code's token use: only what the transcripts gained since the last look, at most every 30 seconds
+        // while the panel shows it, once a minute for the menu bar value or the status line.
+        if panelVisible && ClaudeUsageStore.wanted {
+            ClaudeUsageStore.shared.refresh()
+        } else if ClaudeUsageStore.wantedInBackground {
+            ClaudeUsageStore.shared.refresh(maxAge: 60)
+        }
         // Projects (git status) every 5 minutes in the background, for the "not pushed" suggestion; at most once a
         // minute while the panel is open.
         if ticks % 60 == 0 || panelVisible { ProjectStore.shared.refresh() }
