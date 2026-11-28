@@ -85,7 +85,8 @@ struct AIAssistantTests {
         let claude = AIRunner.arguments(AIRequest(engine: .claude, system: "s", prompt: "p", images: [image]), compatible: false)
         #expect(claude.contains("--input-format"))
         let codex = AIRunner.arguments(AIRequest(engine: .codex, system: "s", prompt: "p", images: [image]), compatible: false)
-        #expect(Array(codex.prefix(3)) == ["exec", "-i", "/tmp/x.jpg"])
+        let exec = try #require(codex.firstIndex(of: "exec"))
+        #expect(Array(codex[exec...].prefix(3)) == ["exec", "-i", "/tmp/x.jpg"])
         #expect(codex.last == "-")
         let plain = AIRunner.arguments(AIRequest(engine: .claude, system: "s", prompt: "p"), compatible: false)
         #expect(!plain.contains("--input-format"))
@@ -311,7 +312,8 @@ struct AIAssistantTests {
         let plain = AIRunner.arguments(AIRequest(engine: .codex, system: "s", prompt: "p"), compatible: false)
         #expect(disabled(plain).isSuperset(of: ["shell_tool", "unified_exec", "view_image"]))
         let mac = AIRunner.arguments(AIRequest(engine: .codex, system: "s", prompt: "p", web: true, macTools: true), compatible: true)
-        #expect(!mac.contains("--search"))
+        #expect(!mac.contains("--search") && mac.contains("web_search=\"disabled\""))
+        #expect(plain.contains("web_search=\"disabled\""))
         #expect(disabled(mac).isSuperset(of: ["shell_tool", "unified_exec", "view_image"]))
     }
 

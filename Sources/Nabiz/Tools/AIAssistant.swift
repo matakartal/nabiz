@@ -575,9 +575,10 @@ enum AIRunner {
             if !request.images.isEmpty { list += ["--input-format", "stream-json"] }
         case .codex:
             // Codex's web search can open pages, not only search, so it stays off while it reads this Mac (like
-            // Claude's WebFetch): an address could carry what it read here.
+            // Claude's WebFetch): an address could carry what it read here. Codex searches by default even without
+            // --search, so off is said out loud.
             let search = request.web && !request.macTools
-            list = (search ? ["--search"] : []) + ["exec"] + request.images.flatMap { ["-i", $0.path] } + ["--json", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never"]
+            list = (search ? ["--search"] : ["-c", "web_search=\"disabled\""]) + ["exec"] + request.images.flatMap { ["-i", $0.path] } + ["--json", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never"]
             // No shell, browser, computer control, apps, plugins, sub-agents or memories: it answers, it doesn't act.
             // The read-only sandbox only stops writing; with its shell Codex could still read any file (~/.ssh, keys)
             // and send it on, so the shell tools and the local-image reader go too (pictures you attach still come
