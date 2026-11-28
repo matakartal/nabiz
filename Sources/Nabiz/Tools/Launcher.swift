@@ -137,11 +137,49 @@ final class LauncherModel {
         self.mode = mode
         self.text = text
         clearSelection()
+        // Apps, settings and sound devices may have changed while the launcher was closed.
+        commandInputs = nil
+        sectionsChanged()
         PortCache.shared.refresh()
         ProjectStore.shared.refresh()
     }
 
+    /// The rows last built. The view, the arrows and Return all read `sections`, often several times per key; building
+    /// them asks every store, the sound devices and the clipboard, so they are kept until something they were built
+    /// from changes.
+    @ObservationIgnored private var cachedSections: [LauncherSection]?
+    /// Bumped when the kept rows go stale. The view reads this instead of the stores behind the rows, so it still
+    /// redraws when one of them changes.
+    private var sectionsVersion = 0
+
     var sections: [LauncherSection] {
+        _ = sectionsVersion
+        if let cachedSections { return cachedSections }
+        // Any observed value read while building (the text, the mode, the clipboard, notes, timers…) drops the rows
+        // the moment it changes, so they are never older than what they show.
+        let built = withObservationTracking { buildSections() } onChange: { [weak self] in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { self?.sectionsChanged() }
+            } else {
+                Task { @MainActor in self?.sectionsChanged() }
+            }
+        }
+        cachedSections = built
+        builds += 1
+        return built
+    }
+
+    /// How many times the rows were built, for tests.
+    @ObservationIgnored private(set) var builds = 0
+
+    /// Drops the kept rows; the next read builds them again.
+    func sectionsChanged() {
+        guard cachedSections != nil else { return }
+        cachedSections = nil
+        sectionsVersion += 1
+    }
+
+    private func buildSections() -> [LauncherSection] {
         switch mode {
         case .clipboard: clipboardSections()
         case .all: (argument.map(argumentSections) ?? allSections()).map { section in
@@ -984,7 +1022,40 @@ final class LauncherModel {
                      remember: remember)
     }
 
+    /// What the commands show that is slow to read: the sound devices (CoreAudio) and what's on the clipboard.
+    struct CommandInputs {
+        var outputs: [SoundOutput.Device]
+        var currentOutput: SoundOutput.Device.ID?
+        var readAt: Date
+        /// The clipboard is read again only when it changes.
+        var pasteboardChange: Int
+        var copiedImage: Bool
+        var copiedText: String?
+    }
+
+    /// Read when the launcher opens; the devices again after a few seconds, the clipboard when something is copied.
+    @ObservationIgnored private var commandInputs: CommandInputs?
+
+    private func currentInputs() -> CommandInputs {
+        let pasteboard = NSPasteboard.general
+        var inputs = commandInputs ?? CommandInputs(outputs: [], currentOutput: nil, readAt: .distantPast, pasteboardChange: -1,
+                                                    copiedImage: false, copiedText: nil)
+        if Date().timeIntervalSince(inputs.readAt) > 3 {
+            inputs.outputs = SoundOutput.outputs
+            inputs.currentOutput = SoundOutput.currentOutput
+            inputs.readAt = Date()
+        }
+        if inputs.pasteboardChange != pasteboard.changeCount {
+            inputs.pasteboardChange = pasteboard.changeCount
+            inputs.copiedImage = pasteboard.canReadObject(forClasses: [NSImage.self], options: nil)
+            inputs.copiedText = pasteboard.string(forType: .string)
+        }
+        commandInputs = inputs
+        return inputs
+    }
+
     private func commandItems() -> [LauncherItem] {
+        let inputs = currentInputs()
         var items: [LauncherItem] = [
             command("clipboard", "doc.on.clipboard", L("Pano geçmişi", "Clipboard history"), accessory: HotKey.label(.clipboard), keepOpen: true) { [weak self] in
                 self?.cameFromLauncher = true
@@ -1055,7 +1126,7 @@ final class LauncherModel {
             items.append(command("capture-\(mode.rawValue)", mode.symbol, L("Ekran görüntüsü: ", "Screenshot: ") + mode.title,
                                  accessory: mode == .area && Prefs.bool(Prefs.shotHotkey) ? HotKey.label(.screenshot) : nil) { Capture.run(mode) })
         }
-        if NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil) {
+        if inputs.copiedImage {
             items.append(command("shot-clipboard", "pencil.tip.crop.circle", L("Panodaki resmi düzenle", "Mark up the copied image")) { ShotEditor.showClipboard() })
         }
         items.append(command("shot-open", "photo.badge.plus", L("Resim dosyasını düzenle…", "Mark up an image file…")) { ShotEditor.choose() })
@@ -1070,7 +1141,7 @@ final class LauncherModel {
                 Monitor.panelActions.flash(L("Önce bir video bağlantısı kopyala", "Copy a video link first"))
             }
         })
-        if let copied = NSPasteboard.general.string(forType: .string), !copied.isEmpty, copied.count < 2000 {
+        if let copied = inputs.copiedText, !copied.isEmpty, copied.count < 2000 {
             items.append(command("qr", "qrcode", L("Panodaki metinden QR kodu", "QR code from the clipboard")) { Capture.copyQR(copied) })
         }
         let muted = Toolbox.shared.micMuted
@@ -1103,8 +1174,8 @@ final class LauncherModel {
         })
         items.append(command("volume-up", "speaker.plus", L("Sesi artır", "Volume up"), accessory: SoundOutput.volume.map { L("%\($0)", "\($0)%") }) { SoundOutput.change(by: 10) })
         items.append(command("volume-down", "speaker.minus", L("Sesi azalt", "Volume down"), accessory: SoundOutput.volume.map { L("%\($0)", "\($0)%") }) { SoundOutput.change(by: -10) })
-        let current = SoundOutput.currentOutput
-        for device in SoundOutput.outputs {
+        let current = inputs.currentOutput
+        for device in inputs.outputs {
             items.append(LauncherItem(id: "audio:\(device.uid)", icon: .symbol(device.name.lowercased().contains("airpods") ? "airpods" : "hifispeaker"),
                                       title: L("Ses çıkışı: \(device.name)", "Sound output: \(device.name)"),
                                       accessory: device.id == current ? L("Şu an", "Current") : L("Ses", "Sound"), primaryTitle: L("Seç", "Select"),
@@ -1493,6 +1564,7 @@ extension LauncherModel {
     func toggleFavoriteSelected() {
         guard let item = selected, item.remember else { return }
         Favorites.toggle(item.id)
+        favoritesChanged += 1
     }
 
     /// ⌥⌘↑ / ⌥⌘↓ on a favourite: moves it in the list; the selection follows it.
@@ -1743,8 +1815,9 @@ extension LauncherModel {
         if item.remember {
             let starred = Favorites.ids.contains(item.id)
             list.append(LauncherAction(id: "favorite", title: starred ? L("Favorilerden çıkar", "Remove from favourites") : L("Favorilere ekle", "Add to favourites"),
-                                       symbol: starred ? "star.slash" : "star", shortcut: "⇧⌘F", group: L("Başlatıcı", "Launcher")) {
+                                       symbol: starred ? "star.slash" : "star", shortcut: "⇧⌘F", group: L("Başlatıcı", "Launcher")) { [weak self] in
                 Favorites.toggle(item.id)
+                self?.favoritesChanged += 1
             })
             if starred, let index = Favorites.ids.firstIndex(of: item.id) {
                 if index > 0 {

@@ -51,6 +51,27 @@ struct LauncherFeatureTests {
         #expect(!Recents.ids.contains(id))
     }
 
+    @Test("Rows are built once per change, not on every read")
+    func sectionsCached() {
+        let model = LauncherModel()
+        model.mode = .clipboard
+        _ = model.sections
+        let first = model.builds
+        _ = model.sections
+        _ = model.selected
+        model.move(1)
+        model.selectedID = "elsewhere"
+        #expect(model.builds == first)
+        // The text is what they were built from: a new one builds them again, once.
+        model.text = "x"
+        _ = model.sections
+        _ = model.items
+        #expect(model.builds == first + 1)
+        model.clipFilter = .links
+        _ = model.sections
+        #expect(model.builds == first + 2)
+    }
+
     @Test("Rows picked before move up; the rest keep their order")
     func learnedFirst() {
         let list = ["a", "b", "c", "d"]
