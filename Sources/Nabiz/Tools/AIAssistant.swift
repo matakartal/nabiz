@@ -443,6 +443,9 @@ struct AIUsage: Codable, Equatable, Sendable {
     var tokens: Int
     var window: Int?
     var cost: Double?
+    /// Tokens the answer read and wrote in all (its every step), for the chat's total; answers saved before this
+    /// count `tokens`.
+    var spent: Int?
 
     var fraction: Double? { window.map { $0 > 0 ? min(1, Double(tokens) / Double($0)) : 0 } }
 }
@@ -1032,7 +1035,10 @@ final class StreamParser: @unchecked Sendable {
                     .reduce(0) { $0 &+ max(last[$1] as? Int ?? 0, 0) }
                 let models = object["modelUsage"] as? [String: [String: Any]]
                 let window = models?.values.compactMap { $0["contextWindow"] as? Int }.max()
-                _progress.usage = AIUsage(tokens: tokens, window: window, cost: object["total_cost_usd"] as? Double)
+                // What this answer read and wrote in all, every step of it (a tool call is a step too).
+                let spent = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"]
+                    .reduce(0) { $0 &+ max(usage[$1] as? Int ?? 0, 0) }
+                _progress.usage = AIUsage(tokens: tokens, window: window, cost: object["total_cost_usd"] as? Double, spent: max(spent, tokens))
             }
             let result = object["result"] as? String ?? ""
             if object["is_error"] as? Bool == true {

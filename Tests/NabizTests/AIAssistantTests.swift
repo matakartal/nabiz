@@ -130,6 +130,40 @@ struct AIAssistantTests {
         #expect(progress.usage?.tokens == 1510)
         #expect(progress.usage?.window == 1_000_000)
         #expect(progress.usage?.cost == 0.02)
+        #expect(progress.usage?.spent == 1510)
+    }
+
+    @Test func claudeCountsEveryStepOfAnAnswer() {
+        // A tool call makes two requests: the chat holds the last one, the answer used both.
+        let parser = StreamParser(engine: .claude)
+        parser.feed(line(["type": "result", "result": "Hi", "is_error": false, "total_cost_usd": 0.05,
+                          "usage": ["input_tokens": 10, "cache_read_input_tokens": 3000, "output_tokens": 90,
+                                    "iterations": [["type": "message", "input_tokens": 4, "cache_read_input_tokens": 1500, "output_tokens": 30],
+                                                   ["type": "message", "input_tokens": 6, "cache_read_input_tokens": 1500, "output_tokens": 60]]]]))
+        #expect(parser.progress.usage?.tokens == 1566)
+        #expect(parser.progress.usage?.spent == 3100)
+    }
+
+    @Test func spendAddsUpEveryAnswerAndVersion() {
+        let today = Date()
+        let old = today.addingTimeInterval(-3 * 86_400)
+        var first = AIMessage(role: .assistant, text: "a", date: old, usage: AIUsage(tokens: 1000, cost: 0.5))
+        first.versions = [AIMessage(role: .assistant, text: "a0", date: old, usage: AIUsage(tokens: 800, cost: 0.25, spent: 900))]
+        let messages = [
+            AIMessage(role: .user, text: "q", usage: AIUsage(tokens: 99_999)),
+            first,
+            AIMessage(role: .assistant, text: "b", date: today, usage: AIUsage(tokens: 2000, spent: 2500)),
+            AIMessage(role: .assistant, text: "failed", date: today),
+        ]
+        let all = AISpend.of(messages)
+        #expect(all.answers == 3 && all.tokens == 1000 + 900 + 2500 && all.priced == 2)
+        #expect(abs(all.cost - 0.75) < 0.000_1)
+        let recent = AISpend.of(messages, since: Calendar.current.startOfDay(for: today))
+        #expect(recent.answers == 1 && recent.tokens == 2500 && recent.priced == 0)
+        UserDefaults.standard.set("en", forKey: Prefs.language)
+        #expect(recent.line == "2.5K tokens".replacingOccurrences(of: "2.5K", with: AISpend.short(2500)))
+        #expect(AISpend.short(1_200_000) == "1.2M" && AISpend.short(950) == "950")
+        #expect((all + recent).answers == 4)
     }
 
     @Test func codexReportsUsage() {

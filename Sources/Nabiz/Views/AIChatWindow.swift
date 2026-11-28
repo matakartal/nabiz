@@ -2035,7 +2035,8 @@ private struct ContextMeter: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(L("Sohbetin \(Int((fraction * 100).rounded()))%'i dolu", "Chat is \(Int((fraction * 100).rounded()))% full"))
+        .help(L("Sohbetin %\(Int((fraction * 100).rounded()))'i dolu · bu sohbet \(conversation.spend.line) · bugün \(AIChatStore.shared.spentToday.line)",
+                "Chat is \(Int((fraction * 100).rounded()))% full · this chat \(conversation.spend.line) · today \(AIChatStore.shared.spentToday.line)"))
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Text(L("Sohbetin boyutu", "Chat size")).font(Theme.bodyStrong)
@@ -2047,6 +2048,8 @@ private struct ContextMeter: View {
                            "This answer is about \(cost.formatted(.currency(code: "USD"))) at API prices; it comes out of your plan, not billed."))
                         .font(Theme.small).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
                 }
+                SpendRow(title: L("Bu sohbet", "This chat"), spend: conversation.spend)
+                SpendRow(title: L("Bugün, tüm sohbetler", "Today, all chats"), spend: AIChatStore.shared.spentToday)
                 Text(fraction >= 0.8
                      ? L("Doluyor: yeni bir sohbet açmak ya da \"Buradan yeni sohbet\" ile dallanmak daha iyi cevap verir.",
                          "Filling up: a new chat, or branching with \"New chat from here\", will answer better.")
@@ -2072,6 +2075,25 @@ private struct ContextMeter: View {
     static func short(_ tokens: Int) -> String {
         tokens >= 1_000_000 ? String(format: "%.1fM", Double(tokens) / 1_000_000).replacingOccurrences(of: ".0M", with: "M")
             : tokens >= 1_000 ? "\(Int((Double(tokens) / 1_000).rounded()))K" : "\(tokens)"
+    }
+}
+
+/// One line of totals in the meter's popover: what it covers, then tokens and the API-price worth.
+private struct SpendRow: View {
+    let title: String
+    let spend: AISpend
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Text(title).font(Theme.small).foregroundStyle(Theme.textMuted)
+            Spacer(minLength: Theme.Spacing.s)
+            Text(verbatim: spend.line).font(Theme.small).monospacedDigit().foregroundStyle(Theme.text)
+        }
+        .lineLimit(1)
+        .help(spend.priced > 0
+              ? L("\(spend.answers) cevap; tutar API fiyatıyla, aboneliğinden düşer, ayrıca ödenmez.",
+                  "\(spend.answers) answers; the amount is at API prices, it comes out of your plan, not billed.")
+              : L("\(spend.answers) cevap", "\(spend.answers) answers"))
     }
 }
 

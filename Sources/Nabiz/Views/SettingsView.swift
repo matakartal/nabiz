@@ -1570,6 +1570,11 @@ private struct AIChatPage: View {
                     history = on
                     if !on { chats.deleteAll() }
                 }))
+                LabeledContent(L("Bugün kullanılan", "Used today")) {
+                    Text(verbatim: chats.spentToday.line).monospacedDigit()
+                }
+                .help(L("Bugünkü tüm cevapların tokenları; tutar API fiyatıyla, aboneliğinden düşer, ayrıca ödenmez.",
+                        "Tokens of all of today's answers; the amount is at API prices, it comes out of your plan, not billed."))
                 HStack {
                     Text(L("\(chats.conversations.filter { !$0.messages.isEmpty }.count) sohbet", "\(chats.conversations.filter { !$0.messages.isEmpty }.count) chats"))
                         .foregroundStyle(Theme.textMuted)

@@ -232,7 +232,8 @@ enum SettingsIndex {
         .init(.aiChat, "aiChat.answers", "Claude sohbeti kendisi hatırlasın", "Let Claude remember the chat itself", "oturum session hızlı faster limit"),
         .init(.aiChat, "aiChat.mac", "AI bu Mac'i okuyabilsin", "Let the AI read this Mac", "araç tools mcp sistem system takvim calendar notlar notes proje project"),
         .init(.aiChat, "aiChat.instructions","Hakkında ve nasıl cevap versin", "About you and how to answer", "talimat instructions özel custom prompt sistem system"),
-        .init(.aiChat, "aiChat.history", "Sohbetleri sakla", "Keep chats", "geçmiş history şifreli encrypted"),
+        .init(.aiChat, "aiChat.history", "Bugün kullanılan", "Used today", "token maliyet cost fiyat price dolar dollar toplam total"),
+        .init(.aiChat, "aiChat.history", "Sohbetleri sakla","Keep chats", "geçmiş history şifreli encrypted"),
         .init(.aiChat, "aiChat.history", "Tüm sohbetleri sil", "Delete all chats", "temizle clear"),
         // Dictation
         .init(.dictation, "dictation.main", "Dikte dili", "Dictation language", "konuş ses voice speak türkçe english"),

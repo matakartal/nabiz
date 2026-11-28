@@ -110,7 +110,7 @@ final class AIConversation: Identifiable {
         updated = created
     }
 
-    struct Record: Codable {
+    struct Record: Codable, Sendable {
         var id: UUID
         var title: String
         var messages: [AIMessage]
@@ -343,6 +343,9 @@ final class AIConversation: Identifiable {
     /// How full the chat is now (the newest answer that says), for the meter by the model picker.
     var usage: AIUsage? { messages.last { $0.role == .assistant && $0.usage != nil }?.usage }
 
+    /// What all of this chat's answers used.
+    var spend: AISpend { AISpend.of(messages) }
+
     private func answer(versions earlier: [AIMessage] = []) {
         let answered = messages.filter { $0.role == .assistant && $0.error == nil && !$0.text.isEmpty }.count
         let folder = folder.flatMap { id in AIChatStore.shared.folders.first { $0.id == id } }
@@ -387,8 +390,9 @@ final class AIConversation: Identifiable {
             do {
                 for try await progress in AIRunner.stream(request) {
                     guard let self else { return }
-                    // A long answer is saved as it comes, so quitting halfway keeps what was written.
-                    if Date().timeIntervalSince(saved) > 5 {
+                    // A long answer is saved as it comes, so quitting halfway keeps what was written (and the end of
+                    // the answer is always saved). Not more often: each save writes every chat.
+                    if Date().timeIntervalSince(saved) > 15 {
                         saved = Date()
                         AIChatStore.shared.scheduleSave()
                     }
@@ -620,8 +624,67 @@ enum AIAssistant {
 
 // MARK: - History
 
+/// What answers used in all: tokens, and the price at API rates of those that said (Claude does; it comes out of the
+/// plan, it isn't billed).
+struct AISpend: Equatable, Sendable {
+    var answers = 0
+    var tokens = 0
+    var cost = 0.0
+    /// How many of the answers had a price.
+    var priced = 0
+
+    /// Every version of every answer counts (writing one again costs too); `since` keeps only answers from then on.
+    static func of(_ messages: [AIMessage], since: Date? = nil) -> AISpend {
+        var spend = AISpend()
+        for message in messages where message.role == .assistant {
+            for version in message.allVersions {
+                guard let usage = version.usage, since.map({ version.date >= $0 }) ?? true else { continue }
+                spend.answers += 1
+                spend.tokens &+= max(usage.spent ?? usage.tokens, 0)
+                if let cost = usage.cost, cost > 0 {
+                    spend.cost += cost
+                    spend.priced += 1
+                }
+            }
+        }
+        return spend
+    }
+
+    static func + (a: AISpend, b: AISpend) -> AISpend {
+        AISpend(answers: a.answers + b.answers, tokens: a.tokens &+ b.tokens, cost: a.cost + b.cost, priced: a.priced + b.priced)
+    }
+
+    /// "1.2M tokens · $0.84", or just the tokens when no answer had a price.
+    var line: String {
+        let tokens = L("\(AISpend.short(self.tokens)) token", "\(AISpend.short(self.tokens)) tokens")
+        return priced > 0 ? tokens + " · " + cost.formatted(.currency(code: "USD").locale(Format.locale)) : tokens
+    }
+
+    static func short(_ tokens: Int) -> String {
+        tokens >= 1_000_000 ? String(format: "%.1fM", Double(tokens) / 1_000_000).replacingOccurrences(of: ".0M", with: "M")
+            : tokens >= 1_000 ? "\(Int((Double(tokens) / 1_000).rounded()))K" : "\(tokens)"
+    }
+}
+
+/// Numbers the saves, so the save queue can tell a stale one from the newest.
+final class SaveCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+
+    func next() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        value += 1
+        return value
+    }
+
+    func isNewest(_ ticket: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return ticket == value
+    }
+}
+
 /// A folder of chats, like the apps' projects.
-struct AIFolder: Codable, Identifiable, Equatable {
+struct AIFolder: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
     var name: String
     var created = Date()
@@ -655,7 +718,7 @@ final class AIChatStore {
     private(set) var folders: [AIFolder] = []
 
     /// What's saved: folders and chats (older files hold only the chats).
-    private struct Saved: Codable {
+    private struct Saved: Codable, Sendable {
         var version = 2
         var folders: [AIFolder]
         var chats: [AIConversation.Record]
@@ -738,6 +801,12 @@ final class AIChatStore {
         return chats.lastIndex { $0.archived && removable($0) } ?? chats.lastIndex(where: removable)
     }
 
+    /// What today's answers used, across every chat (archived ones too).
+    var spentToday: AISpend {
+        let start = Calendar.current.startOfDay(for: Date())
+        return conversations.filter { $0.updated >= start }.reduce(AISpend()) { $0 + AISpend.of($1.messages, since: start) }
+    }
+
     /// Pinned first, then by last use; archived ones apart.
     var active: [AIConversation] { conversations.filter { !$0.archived && !$0.messages.isEmpty } }
     var archivedChats: [AIConversation] { conversations.filter { $0.archived && !$0.messages.isEmpty } }
@@ -806,10 +875,14 @@ final class AIChatStore {
     func chats(in folder: UUID) -> [AIConversation] { active.filter { $0.folder == folder } }
 
     func deleteAll() {
+        saveTask?.cancel()
         conversations.forEach { $0.stop() }
         conversations.removeAll()
         folders.removeAll()
-        try? FileManager.default.removeItem(at: Self.file)
+        // After any save still queued, so none of them brings the file back.
+        let file = Self.file
+        _ = Self.newest.next()
+        Self.run(true) { try? FileManager.default.removeItem(at: file) }
         AIImages.removeAll()
     }
 
@@ -829,22 +902,36 @@ final class AIChatStore {
         save(waiting: true)
     }
 
+    /// Saving happens here, one at a time and in order, so an older copy never lands after a newer one, and encoding
+    /// and encrypting a long history never holds up the window.
+    nonisolated private static let writes = DispatchQueue(label: "nabiz.ai.chats.save", qos: .utility)
+    /// The newest save asked for; a queued one that's no longer the newest is skipped, since a later one follows.
+    nonisolated private static let newest = SaveCounter()
+
     private func save(waiting: Bool = false) {
         guard Self.persists else { return }
+        let file = Self.file
         guard Prefs.bool(Prefs.aiHistory) else {
-            try? FileManager.default.removeItem(at: Self.file)
+            Self.run(waiting) { try? FileManager.default.removeItem(at: file) }
             return
         }
         // Never write before the saved chats were read, or they'd be replaced.
         guard loaded else { return }
+        // The key comes from the Keychain once, here, so the queue only ever reads it.
+        guard ClipVault.key != nil else { return }
+        // Only the copy is made here: the records are plain values, cheap to take while nothing else can change them.
         let saved = Saved(folders: folders, chats: conversations.filter { !$0.messages.isEmpty }.map(\.record))
-        guard let data = try? JSONEncoder().encode(saved), let sealed = ClipVault.seal(data) else { return }
-        let file = Self.file
-        if waiting {
+        let ticket = Self.newest.next()
+        Self.run(waiting) {
+            guard waiting || Self.newest.isNewest(ticket) else { return }
+            guard let data = try? JSONEncoder().encode(saved), let sealed = ClipVault.seal(data) else { return }
             Self.write(sealed, to: file)
-        } else {
-            Task.detached(priority: .utility) { Self.write(sealed, to: file) }
         }
+    }
+
+    /// On the save queue: in the background, or waited for on quit.
+    nonisolated private static func run(_ waiting: Bool, _ job: @escaping @Sendable () -> Void) {
+        if waiting { writes.sync(execute: job) } else { writes.async(execute: job) }
     }
 
     nonisolated private static func write(_ sealed: Data, to file: URL) {
