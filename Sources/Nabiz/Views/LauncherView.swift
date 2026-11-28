@@ -29,7 +29,9 @@ final class LauncherPanel {
             // An answer still being written keeps going; it's in the chat history.
             model.ai = nil
             // Read before the launcher takes the keyboard, while the app in front still has its selection.
-            model.selectedText = Prefs.bool(Prefs.aiAsk) ? SelectedText.read() : nil
+            // Needed for AI, and for a snippet with {selection}.
+            let wanted = Prefs.bool(Prefs.aiAsk) || LauncherStore.shared.snippets.contains { $0.text.contains("{selection}") }
+            model.selectedText = wanted ? SelectedText.read() : nil
         }
         model.reset(mode: mode, text: text)
         model.cameFromLauncher = false

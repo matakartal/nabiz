@@ -3106,8 +3106,8 @@ private struct SnippetsPage: View {
                     store.save(snippet: Snippet(keyword: "", name: L("Yeni parçacık", "New snippet"), text: ""))
                 } label: { Label(L("Parçacık ekle", "Add a snippet"), systemImage: "plus") }
             } footer: {
-                Footnote(L("Başlatıcıda kısaltmayı ya da adını yaz, ↩ ile yapıştır. Metinde {date} bugünün tarihi, {time} saat, {clipboard} panodaki metin olur; {cursor} imlecin duracağı yer. Örnek: imza, adres, IBAN açıklaması, sık yazdığın yanıtlar.",
-                           "Type the keyword or name in the launcher and press ↩ to paste. In the text, {date} becomes today's date, {time} the time and {clipboard} what's on the clipboard; {cursor} is where the cursor ends up. Good for a signature, an address, replies you write often."))
+                Footnote(L("Başlatıcıda kısaltmayı ya da adını yaz, ↩ ile yapıştır. Metinde {date} bugünün tarihi, {time} saat, {clipboard} panodaki metin, {selection} seçili metin olur; {cursor} imlecin duracağı yer. {argument Ad} yapıştırmadan önce sorulur. Örnek: imza, adres, IBAN açıklaması, sık yazdığın yanıtlar.",
+                           "Type the keyword or name in the launcher and press ↩ to paste. In the text, {date} becomes today's date, {time} the time, {clipboard} what's on the clipboard and {selection} the selected text; {cursor} is where the cursor ends up. {argument Name} is asked for before pasting. Good for a signature, an address, replies you write often."))
             }
             SettingsSection("snippets.expand") {
                 Toggle(L("Her uygulamada genişlet", "Expand in any app"), isOn: Binding(get: { expand }, set: { on in

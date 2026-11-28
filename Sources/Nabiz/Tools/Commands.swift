@@ -5,33 +5,97 @@ import Observation
 // MARK: - Snippets
 
 /// Saved text typed from the launcher (or anywhere, with expansion on) by keyword.
-/// Placeholders: {date} {time} {clipboard}, and {cursor} for where the cursor ends up.
+/// Placeholders: {date} {time} {clipboard} {selection}, {cursor} for where the cursor ends up, and {argument},
+/// {argument Name} or Raycast's {argument name="Name" default="x"} for values the launcher asks for before pasting.
 struct Snippet: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
     var keyword: String
     var name: String
     var text: String
 
-    /// The text with its placeholders filled in.
+    /// A value asked for before pasting. A named one is asked once, however often it appears; each unnamed one is
+    /// asked on its own.
+    struct Argument: Equatable, Sendable {
+        var name: String?
+        var defaultValue: String?
+    }
+
+    /// The values to ask for, in the order they first appear.
+    var arguments: [Argument] {
+        var list: [Argument] = []
+        for match in text.matches(of: Self.placeholder) {
+            guard let argument = Self.argument(String(match.output.1)) else { continue }
+            if argument.name == nil || !list.contains(where: { $0.name == argument.name }) { list.append(argument) }
+        }
+        return list
+    }
+
+    /// The text with its placeholders filled in (arguments empty or their defaults).
     @MainActor
     var expanded: String { expandedWithCursor.text }
 
     /// The filled-in text, and how many characters follow {cursor} so the cursor can be moved back there.
     @MainActor
-    var expandedWithCursor: (text: String, cursorBack: Int) {
-        let parts = text.components(separatedBy: "{cursor}")
-        let before = Self.fill(parts[0])
-        let after = Self.fill(parts.dropFirst().joined())
-        return (before + after, parts.count > 1 ? after.count : 0)
+    var expandedWithCursor: (text: String, cursorBack: Int) { expand() }
+
+    /// Fills every placeholder in one pass, so text that comes in (the clipboard, a value typed) is never read as a
+    /// placeholder itself. `values` answer `arguments` in order; an empty one takes its default.
+    @MainActor
+    func expand(values: [String] = [], selection: String? = nil, now: Date = Date()) -> (text: String, cursorBack: Int) {
+        let asked = arguments
+        let unnamed = asked.indices.filter { asked[$0].name == nil }
+        var unnamedSeen = 0
+        var result = ""
+        var cursor: Int?
+        var position = text.startIndex
+        for match in text.matches(of: Self.placeholder) {
+            result += text[position..<match.range.lowerBound]
+            position = match.range.upperBound
+            let body = String(match.output.1)
+            switch body {
+            case "date": result += now.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(Format.locale))
+            case "time": result += now.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(Format.locale))
+            case "clipboard": result += NSPasteboard.general.string(forType: .string) ?? ""
+            case "selection": result += selection ?? ""
+            // The first {cursor} wins; any others just go away.
+            case "cursor": if cursor == nil { cursor = result.count }
+            default:
+                guard let argument = Self.argument(body) else { continue }
+                let index: Int?
+                if let name = argument.name {
+                    index = asked.firstIndex { $0.name == name }
+                } else {
+                    index = unnamed.indices.contains(unnamedSeen) ? unnamed[unnamedSeen] : nil
+                    unnamedSeen += 1
+                }
+                let value = index.flatMap { values.indices.contains($0) ? values[$0] : nil } ?? ""
+                result += value.isEmpty ? argument.defaultValue ?? "" : value
+            }
+        }
+        result += text[position...]
+        return (result, cursor.map { result.count - $0 } ?? 0)
     }
 
-    @MainActor
-    static func fill(_ text: String, now: Date = Date()) -> String {
-        guard text.contains("{") else { return text }
-        return text
-            .replacingOccurrences(of: "{date}", with: now.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(Format.locale)))
-            .replacingOccurrences(of: "{time}", with: now.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(Format.locale)))
-            .replacingOccurrences(of: "{clipboard}", with: NSPasteboard.general.string(forType: .string) ?? "")
+    /// {date}, {argument Name} and the rest; anything else in braces is left as it is.
+    private static var placeholder: Regex<(Substring, Substring)> { #/\{(date|time|clipboard|selection|cursor|argument(?:\s+[^{}]*)?)\}/# }
+
+    /// "argument" → unnamed; "argument City" → "City"; `argument name="City" default="Ankara"` → both.
+    static func argument(_ body: String) -> Argument? {
+        guard body.hasPrefix("argument") else { return nil }
+        let rest = body.dropFirst("argument".count).trimmingCharacters(in: .whitespaces)
+        guard !rest.isEmpty else { return Argument() }
+        let pairs = rest.matches(of: #/(\w+)\s*=\s*"([^"]*)"/#)
+        guard !pairs.isEmpty else { return Argument(name: rest) }
+        var argument = Argument()
+        for pair in pairs {
+            let value = String(pair.output.2)
+            switch pair.output.1 {
+            case "name": argument.name = value.isEmpty ? nil : value
+            case "default": argument.defaultValue = value
+            default: break
+            }
+        }
+        return argument
     }
 }
 

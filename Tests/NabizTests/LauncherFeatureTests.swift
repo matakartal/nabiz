@@ -90,6 +90,45 @@ struct LauncherFeatureTests {
         #expect(!LauncherModel.asksForWindows("left half"))
     }
 
+    @Test("Snippet arguments: named ones asked once, unnamed each time, defaults for empty values")
+    func snippetArguments() {
+        let snippet = Snippet(keyword: "hi", name: "Hi",
+                              text: "Hi {argument Name}, {argument} and {argument}. Bye {argument Name} from {argument name=\"City\" default=\"Ankara\"}{cursor}!")
+        #expect(snippet.arguments == [Snippet.Argument(name: "Name"), Snippet.Argument(), Snippet.Argument(),
+                                      Snippet.Argument(name: "City", defaultValue: "Ankara")])
+        let filled = snippet.expand(values: ["Ata", "tea", "cake", ""])
+        #expect(filled.text == "Hi Ata, tea and cake. Bye Ata from Ankara!")
+        #expect(filled.cursorBack == 1)
+        // Missing values are empty; text typed in is never read as a placeholder.
+        #expect(snippet.expand(values: ["{date}"]).text == "Hi {date},  and . Bye {date} from Ankara!")
+        #expect(Snippet(keyword: "s", name: "s", text: "> {selection}").expand(selection: "quoted").text == "> quoted")
+        #expect(Snippet(keyword: "s", name: "s", text: "{selection}|{nope}").expand().text == "|{nope}")
+        #expect(Snippet(keyword: "p", name: "p", text: "plain").arguments.isEmpty)
+    }
+
+    @Test("A snippet asks for its values one at a time, its default making one optional")
+    func snippetArgumentSteps() {
+        let snippet = Snippet(keyword: "x", name: "x", text: "{argument To} {argument name=\"From\" default=\"me\"}")
+        var argument = LauncherArgument(target: .snippet(snippet))
+        #expect(argument.count == 2)
+        #expect(argument.placeholder == "To")
+        #expect(!argument.currentIsOptional)
+        #expect(!argument.isLast)
+        argument.values = ["you"]
+        #expect(argument.isLast)
+        #expect(argument.currentIsOptional)
+        #expect(argument.placeholder == "From (or me)")
+    }
+
+    @Test("Typed expansion skips snippets that would need a value asked for")
+    func expanderSkipsArguments() {
+        let asks = Snippet(keyword: "ask", name: "Ask", text: "Dear {argument Name}")
+        let fallback = Snippet(keyword: "def", name: "Def", text: "Dear {argument name=\"Name\" default=\"friend\"}")
+        #expect(SnippetExpander.match(";ask", prefix: ";", in: [asks]) == nil)
+        #expect(SnippetExpander.match(";def", prefix: ";", in: [fallback])?.0.name == "Def")
+        #expect(fallback.expanded == "Dear friend")
+    }
+
     @Test("Rows picked before move up; the rest keep their order")
     func learnedFirst() {
         let list = ["a", "b", "c", "d"]

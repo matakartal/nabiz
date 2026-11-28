@@ -1,22 +1,34 @@
 // Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
 import AppKit
 
-/// A quicklink or a script waiting for what to search or pass. The field shows its name as a token and the text
-/// typed is the query: "gh" + Tab (or Space) → "GitHub │ nabiz" → ↩ searches GitHub.
+/// A quicklink, script or snippet waiting for what to search or fill in. The field shows its name as a token and the
+/// text typed is the query: "gh" + Tab (or Space) → "GitHub │ nabiz" → ↩ searches GitHub.
 struct LauncherArgument {
     enum Target {
         case quicklink(Quicklink)
         case script(Extensions.Script)
+        /// A snippet with {argument} placeholders, asked one at a time before it is pasted.
+        case snippet(Snippet)
     }
 
     let target: Target
-    /// A script's values filled so far; it asks for them one at a time.
+    /// A script's or snippet's values filled so far; it asks for them one at a time.
     var values: [String] = []
 
     var title: String {
         switch target {
         case .quicklink(let link): link.name
         case .script(let script): script.title
+        case .snippet(let snippet): snippet.name
+        }
+    }
+
+    /// How many values are asked for in all.
+    var count: Int {
+        switch target {
+        case .quicklink: 1
+        case .script(let script): script.arguments.count
+        case .snippet(let snippet): snippet.arguments.count
         }
     }
 
@@ -27,13 +39,31 @@ struct LauncherArgument {
             let argument = script.arguments.indices.contains(values.count) ? script.arguments[values.count] : nil
             let name = argument?.placeholder ?? L("Değer \(values.count + 1)", "Value \(values.count + 1)")
             return argument?.optional == true ? L("\(name) (isteğe bağlı)", "\(name) (optional)") : name
+        case .snippet(let snippet):
+            let arguments = snippet.arguments
+            let argument = arguments.indices.contains(values.count) ? arguments[values.count] : nil
+            let name = argument?.name ?? L("Değer \(values.count + 1)", "Value \(values.count + 1)")
+            guard let fallback = argument?.defaultValue, !fallback.isEmpty else { return name }
+            return L("\(name) (boşsa \(fallback))", "\(name) (or \(fallback))")
+        }
+    }
+
+    /// The value being typed may be left empty: the script marks it optional, or the snippet gives a default.
+    var currentIsOptional: Bool {
+        switch target {
+        case .quicklink: return false
+        case .script(let script):
+            return script.arguments.indices.contains(values.count) && script.arguments[values.count].optional == true
+        case .snippet(let snippet):
+            let arguments = snippet.arguments
+            return arguments.indices.contains(values.count) && arguments[values.count].defaultValue != nil
         }
     }
 
     /// The value being typed is the last one asked for.
     var isLast: Bool {
-        guard case .script(let script) = target else { return true }
-        return values.count + 1 >= script.arguments.count
+        if case .quicklink = target { return true }
+        return values.count + 1 >= count
     }
 }
 
@@ -71,7 +101,7 @@ extension LauncherModel {
         }
         guard mode == .all else { return false }
         if let argument {
-            if case .script = argument.target, !argument.isLast { advanceArgument() }
+            if !argument.isLast { advanceArgument() }
             return true
         }
         let query = text.trimmingCharacters(in: .whitespaces).lowercased()
@@ -83,6 +113,8 @@ extension LauncherModel {
                 enterArgument(.quicklink(link))
             } else if let script = Extensions.shared.scripts.first(where: { "script:\($0.path)" == item.id && !$0.arguments.isEmpty }) {
                 enterArgument(.script(script))
+            } else if let snippet = LauncherStore.shared.snippets.first(where: { "snippet:\($0.id)" == item.id && !$0.arguments.isEmpty }) {
+                enterArgument(.snippet(snippet))
             }
         }
         return true
@@ -106,24 +138,60 @@ extension LauncherModel {
                                    primaryTitle: argument.isLast ? L("Çalıştır", "Run") : L("Sonraki", "Next"),
                                    primary: { [weak self] in self?.advanceArgument() }, remember: false)
             return [LauncherSection(id: "argument", title: L("Betik", "Script"), items: [row])]
+        case .snippet(let snippet):
+            let typed = argument.values + [value]
+            // What will be pasted, filled in as far as typed, on one line.
+            let preview = snippet.expand(values: typed, selection: selectedText).text
+                .split(whereSeparator: \.isNewline).joined(separator: " ")
+            var row = LauncherItem(id: "arg:snippet", icon: .symbol("text.quote"), title: snippet.name,
+                                   subtitle: preview.isEmpty ? nil : preview,
+                                   accessory: "\(argument.values.count + 1)/\(argument.count)",
+                                   primaryTitle: argument.isLast ? (Paster.canPaste ? L("Yapıştır", "Paste") : L("Kopyala", "Copy")) : L("Sonraki", "Next"),
+                                   primary: { [weak self] in self?.advanceArgument() }, remember: false)
+            if argument.isLast {
+                row.secondaryTitle = L("Kopyala", "Copy")
+                row.secondary = { [weak self] in self?.advanceArgument(copy: true) }
+            }
+            return [LauncherSection(id: "argument", title: L("Parçacık", "Snippet"), items: [row])]
         }
     }
 
-    /// ↩ in a script's value: keep it and ask for the next, or run with all of them.
-    func advanceArgument() {
-        guard var argument, case .script(let script) = argument.target else { return }
-        let value = text.trimmingCharacters(in: .whitespaces)
-        let index = argument.values.count
-        if value.isEmpty, script.arguments.indices.contains(index), script.arguments[index].optional != true {
+    /// ↩ in a script's or snippet's value: keep it and ask for the next, or run or paste with all of them.
+    /// `copy` (⌘↩ on a snippet's last value) copies instead of pasting.
+    func advanceArgument(copy: Bool = false) {
+        guard var argument else { return }
+        if case .quicklink = argument.target { return }
+        // A value typed for a snippet keeps its spaces; a script's is trimmed, as before.
+        let value: String
+        if case .snippet = argument.target { value = text } else { value = text.trimmingCharacters(in: .whitespaces) }
+        if value.trimmingCharacters(in: .whitespaces).isEmpty, !argument.currentIsOptional {
             NSSound.beep()
             return
         }
         argument.values.append(value)
-        if argument.values.count >= script.arguments.count {
-            runScript(script, arguments: argument.values)
-        } else {
+        guard argument.values.count >= argument.count else {
             self.argument = argument
             text = ""
+            return
+        }
+        switch argument.target {
+        case .script(let script): runScript(script, arguments: argument.values)
+        case .snippet(let snippet): pasteSnippet(snippet, values: argument.values, copy: copy)
+        case .quicklink: break
+        }
+    }
+
+    /// Fills a snippet in (with the text selected when the launcher opened) and pastes or copies it.
+    func pasteSnippet(_ snippet: Snippet, values: [String] = [], copy: Bool = false) {
+        let (filled, back) = snippet.expand(values: values, selection: selectedText)
+        argument = nil
+        if copy {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(filled, forType: .string)
+            close()
+            Monitor.panelActions.flash(L("Kopyalandı", "Copied"))
+        } else {
+            paste(text: filled, cursorBack: back)
         }
     }
 

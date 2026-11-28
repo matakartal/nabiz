@@ -23,11 +23,20 @@ struct LauncherItem: Identifiable {
     var secondaryTitle: String?
     var secondary: (@MainActor () -> Void)?
     var clip: ClipItem?
+    /// What the pane on the right shows while this row is selected.
+    var preview: LauncherPreview?
     /// Recents only remember apps and commands, not one-off results.
     var remember = true
     /// Files, notes and snippets aren't recents or favourites, but what they were found with is still learned:
     /// their ids stay the same between searches. Clipboard rows stay out; a copy comes back as a new item.
     var learns = false
+}
+
+/// A row the launcher can show in full on the right: a file's picture or first lines, a note, a snippet.
+enum LauncherPreview {
+    case file(URL)
+    case note(UUID)
+    case snippet(Snippet)
 }
 
 struct LauncherSection: Identifiable {
@@ -740,7 +749,7 @@ final class LauncherModel {
                                 self?.close()
                                 NSWorkspace.shared.activateFileViewerSelecting([url])
                             },
-                            remember: false, learns: true)
+                            preview: .file(url), remember: false, learns: true)
     }
 
     private func downloadItems(_ url: URL) -> [LauncherItem] {
@@ -852,7 +861,7 @@ final class LauncherModel {
                          self?.close()
                          Monitor.panelActions.flash(L("Kopyalandı", "Copied"))
                      },
-                     remember: false, learns: true)
+                     preview: .note(note.id), remember: false, learns: true)
     }
 
     private func paneItem(_ pane: SystemPane) -> LauncherItem {
@@ -903,21 +912,24 @@ final class LauncherModel {
     }
 
     private func snippetItem(_ snippet: Snippet) -> LauncherItem {
-        LauncherItem(id: "snippet:\(snippet.id)", icon: .symbol("text.quote"), title: snippet.name,
-                     subtitle: snippet.text.replacingOccurrences(of: "\n", with: " "), accessory: snippet.keyword,
-                     primaryTitle: Paster.canPaste ? L("Yapıştır", "Paste") : L("Kopyala", "Copy"),
-                     primary: { [weak self] in
-                         let (text, back) = snippet.expandedWithCursor
-                         self?.paste(text: text, cursorBack: back)
-                     },
-                     secondaryTitle: L("Kopyala", "Copy"),
-                     secondary: { [weak self] in
-                         NSPasteboard.general.clearContents()
-                         NSPasteboard.general.setString(snippet.expanded, forType: .string)
-                         self?.close()
-                         Monitor.panelActions.flash(L("Kopyalandı", "Copied"))
-                     },
-                     remember: false, learns: true)
+        let paste = Paster.canPaste ? L("Yapıştır", "Paste") : L("Kopyala", "Copy")
+        // One with {argument}s asks for its values in the field first; Copy then comes at the last value (⌘↩).
+        if !snippet.arguments.isEmpty {
+            return LauncherItem(id: "snippet:\(snippet.id)", icon: .symbol("text.quote"), title: snippet.name,
+                                subtitle: snippet.text.replacingOccurrences(of: "\n", with: " "), accessory: snippet.keyword,
+                                primaryTitle: paste + "…",
+                                primary: { [weak self] in self?.enterArgument(.snippet(snippet)) },
+                                preview: .snippet(snippet),
+                                remember: false, learns: true)
+        }
+        return LauncherItem(id: "snippet:\(snippet.id)", icon: .symbol("text.quote"), title: snippet.name,
+                            subtitle: snippet.text.replacingOccurrences(of: "\n", with: " "), accessory: snippet.keyword,
+                            primaryTitle: paste,
+                            primary: { [weak self] in self?.pasteSnippet(snippet) },
+                            secondaryTitle: L("Kopyala", "Copy"),
+                            secondary: { [weak self] in self?.pasteSnippet(snippet, copy: true) },
+                            preview: .snippet(snippet),
+                            remember: false, learns: true)
     }
 
     private func appItem(_ app: AppIndex.App, running: NSRunningApplication?) -> LauncherItem {

@@ -70,10 +70,12 @@ final class SnippetExpander {
 
     /// The snippet whose prefix + keyword ends what was typed (the longest, if several do), and how many characters
     /// that trigger is. Without a prefix the keyword must start a word, so "tarih" doesn't fire inside "tarihi".
+    /// A snippet with an {argument} that has no default is skipped: typing in another app leaves nowhere to ask for
+    /// it, and pasting it with a hole in the middle is worse than leaving the keyword alone. From the launcher it asks.
     static func match(_ typed: String, prefix: String, in snippets: [Snippet]) -> (Snippet, Int)? {
         let hits = snippets.compactMap { snippet -> (Snippet, Int)? in
             let keyword = snippet.keyword.trimmingCharacters(in: .whitespaces)
-            guard !keyword.isEmpty else { return nil }
+            guard !keyword.isEmpty, snippet.arguments.allSatisfy({ $0.defaultValue != nil }) else { return nil }
             let trigger = prefix + keyword
             guard typed.hasSuffix(trigger) else { return nil }
             if prefix.isEmpty, let before = typed.dropLast(trigger.count).last, before.isLetter || before.isNumber { return nil }
@@ -84,6 +86,7 @@ final class SnippetExpander {
 
     private func expand(_ snippet: Snippet, replacing count: Int) {
         guard !IsSecureEventInputEnabled(), !Self.focusIsSecure(), !Self.frontIsExcluded() else { return }
+        // Arguments take their defaults; {selection} is empty, since typing the keyword replaced any selection.
         let (text, back) = snippet.expandedWithCursor
         expanding = true
         Task {
