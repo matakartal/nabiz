@@ -84,7 +84,7 @@ struct LifecycleTests {
 
     /// The script, with `hdiutil` and `open` swapped for stand-ins: a mount that fails, and an app that isn't
     /// signed, both reopen the old app and leave the reason behind.
-    @Test(arguments: ["mount", "signature"])
+    @Test(arguments: ["mount", "signature", "team"])
     func installScriptReopensTheOldAppOnFailure(_ failure: String) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("nabiz-update-test-\(UUID().uuidString)")
         let bin = root.appendingPathComponent("bin"), app = root.appendingPathComponent("Old.app")
@@ -92,7 +92,12 @@ struct LifecycleTests {
         try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let opened = root.appendingPathComponent("opened.txt"), log = root.appendingPathComponent("log.txt")
-        let attach = failure == "mount" ? "exit 1" : "[ \"$1\" = attach ] && mkdir -p \"$6/Nabiz.app\"; exit 0"
+        // "team": a properly signed app that isn't Nabız (Calculator) passes the signature check but not the identity one.
+        let attach = switch failure {
+        case "mount": "exit 1"
+        case "team": "[ \"$1\" = attach ] && mkdir -p \"$6\" && ln -s /System/Applications/Calculator.app \"$6/Nabiz.app\"; exit 0"
+        default: "[ \"$1\" = attach ] && mkdir -p \"$6/Nabiz.app\"; exit 0"
+        }
         try "#!/bin/sh\n\(attach)\n".write(to: bin.appendingPathComponent("hdiutil"), atomically: true, encoding: .utf8)
         try "#!/bin/sh\necho \"$1\" > \"\(opened.path)\"\n".write(to: bin.appendingPathComponent("open"), atomically: true, encoding: .utf8)
         for tool in ["hdiutil", "open"] {
@@ -103,7 +108,7 @@ struct LifecycleTests {
         process.environment = ["PATH": bin.path + ":/usr/bin:/bin:/usr/sbin"]
         // A process id that isn't running, so the script doesn't wait.
         process.arguments = ["-c", Updater.installScript, "test", "999999", app.path, root.appendingPathComponent("x.dmg").path,
-                             root.appendingPathComponent("mount").path, log.path, Updater.teamID]
+                             root.appendingPathComponent("mount").path, log.path, Updater.teamID, Updater.bundleID]
         try process.run()
         process.waitUntilExit()
         #expect(process.terminationStatus == 1)

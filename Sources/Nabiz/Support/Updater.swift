@@ -31,6 +31,8 @@ final class Updater {
 
     /// The developer team every real Nabız is signed by; anything else is never installed.
     nonisolated static let teamID = "3Q2LK426HF"
+    /// The new app must carry this identifier too, so another app signed by the same team is refused.
+    nonisolated static let bundleID = "app.nabiz.menubar"
     private static let api = URL(string: "https://api.github.com/repos/matakartal/nabiz/releases/latest")!
     private static let checkedKey = "updater.checkedAt"
     private static let skippedKey = "updater.skippedVersion"
@@ -162,7 +164,7 @@ final class Updater {
     /// The install script. Paths come in as arguments, never pasted into the script. Whatever fails, the old
     /// app is opened again, so nobody is left without Nabız.
     nonisolated static let installScript = """
-    pid="$1"; app="$2"; dmg="$3"; mount="$4"; log="$5"; team="$6"
+    pid="$1"; app="$2"; dmg="$3"; mount="$4"; log="$5"; team="$6"; bundle="$7"
     while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
     fail() {
       mkdir -p "$(dirname "$log")"; echo "$1" > "$log"
@@ -178,6 +180,8 @@ final class Updater {
     /usr/bin/codesign --verify --deep --strict "$new" 2>/dev/null || fail signature
     signed=$(/usr/bin/codesign -dv "$new" 2>&1 | sed -n 's/^TeamIdentifier=//p')
     [ "$signed" = "$team" ] || fail team
+    # Same team is not enough: it must be Nabız itself, signed through Apple's chain, not another app of that team.
+    /usr/bin/codesign --verify -R="anchor apple generic and identifier \"$bundle\" and certificate leaf[subject.OU] = \"$team\"" "$new" 2>/dev/null || fail team
     rm -rf "$app.old"
     mv "$app" "$app.old" || fail copy
     if ditto "$new" "$app"; then
@@ -196,7 +200,7 @@ final class Updater {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", Self.installScript, "nabiz-update", String(ProcessInfo.processInfo.processIdentifier),
-                             Bundle.main.bundleURL.path, dmg.path, mount, Self.failureFile.path, Self.teamID]
+                             Bundle.main.bundleURL.path, dmg.path, mount, Self.failureFile.path, Self.teamID, Self.bundleID]
         try process.run()
         NSApp.terminate(nil)
     }
