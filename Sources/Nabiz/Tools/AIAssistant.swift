@@ -574,17 +574,23 @@ enum AIRunner {
             if !request.effort.isEmpty, !compatible { list += ["--effort", request.effort] }
             if !request.images.isEmpty { list += ["--input-format", "stream-json"] }
         case .codex:
-            list = (request.web ? ["--search"] : []) + ["exec"] + request.images.flatMap { ["-i", $0.path] } + ["--json", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never"]
-            // No browser, computer control, apps, plugins, sub-agents or memories: it answers, it doesn't act. These stay
-            // in compatible mode too; an older Codex that rejects them gets an "update" error instead.
+            // Codex's web search can open pages, not only search, so it stays off while it reads this Mac (like
+            // Claude's WebFetch): an address could carry what it read here.
+            let search = request.web && !request.macTools
+            list = (search ? ["--search"] : []) + ["exec"] + request.images.flatMap { ["-i", $0.path] } + ["--json", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never"]
+            // No shell, browser, computer control, apps, plugins, sub-agents or memories: it answers, it doesn't act.
+            // The read-only sandbox only stops writing; with its shell Codex could still read any file (~/.ssh, keys)
+            // and send it on, so the shell tools and the local-image reader go too (pictures you attach still come
+            // along with -i). These stay in compatible mode too; an older Codex that rejects them gets an "update"
+            // error instead.
             list += ["--ephemeral", "--ignore-user-config", "--ignore-rules"]
-            for feature in ["apps", "plugins", "browser_use", "browser_use_external", "in_app_browser", "computer_use",
-                            "multi_agent", "multi_agent_v2", "memories", "image_generation"] {
+            for feature in ["shell_tool", "unified_exec", "view_image", "apps", "plugins", "browser_use", "browser_use_external",
+                            "in_app_browser", "computer_use", "multi_agent", "multi_agent_v2", "memories", "image_generation"] {
                 list += ["--disable", feature]
             }
             if request.macTools {
                 // Your own config is skipped (above), so this is its only MCP server: Nabız, started read-only, with
-                // only the read-only tools switched on. Its shell stays in the read-only sandbox as always.
+                // only the read-only tools switched on.
                 list += ["-c", "mcp_servers.nabiz.command=\(tomlString(mcpCommand))",
                          "-c", "mcp_servers.nabiz.args=[\"--mcp\",\"--read-only\"]",
                          "-c", "mcp_servers.nabiz.enabled_tools=[\(MCPTools.chatNames.map(tomlString).joined(separator: ","))]"]

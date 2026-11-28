@@ -1552,8 +1552,8 @@ private struct AIChatPage: View {
             } header: {
                 SectionTitle(L("Bu Mac", "This Mac"))
             } footer: {
-                Footnote(L("Claude ve Codex, sorunca Nabız'ın gördüklerine bakabilir: sistem durumu, AI limitleri, Claude Code kullanımı, takvim, notlar, dev sunucuları, portlar, projeler, açık pencereler, piyasalar ve kurlar. Yalnızca okur; hiçbir şeyi açamaz, değiştiremez, çalıştıramaz. Baktıkları şey sohbetle birlikte AI'a gider.",
-                           "When you ask, Claude and Codex can look at what Nabız sees: system status, AI limits, Claude Code usage, calendar, notes, dev servers, ports, projects, open windows, markets and rates. They only read; they can't open, change or run anything. What they look at goes to the AI with the chat."))
+                Footnote(L("Claude ve Codex, sorunca Nabız'ın gördüklerine bakabilir: sistem durumu, AI limitleri, Claude Code kullanımı, takvim, notlar, dev sunucuları, portlar, projeler, açık pencereler, piyasalar ve kurlar. Yalnızca okur; hiçbir şeyi açamaz, değiştiremez, çalıştıramaz. Bu açıkken Codex web'de arama yapmaz. Baktıkları şey sohbetle birlikte AI'a gider.",
+                           "When you ask, Claude and Codex can look at what Nabız sees: system status, AI limits, Claude Code usage, calendar, notes, dev servers, ports, projects, open windows, markets and rates. They only read; they can't open, change or run anything. While it's on, Codex doesn't search the web. What they look at goes to the AI with the chat."))
             }
             SettingsSection("aiChat.instructions") {
                 TextEditor(text: $instructions)

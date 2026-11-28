@@ -304,6 +304,17 @@ struct AIAssistantTests {
         #expect(off.contains("--disable-web-search"))
     }
 
+    @Test func codexGetsNoShellAndNoSearchWhileReadingTheMac() {
+        func disabled(_ list: [String]) -> Set<String> {
+            Set(list.indices.dropLast().filter { list[$0] == "--disable" }.map { list[$0 + 1] })
+        }
+        let plain = AIRunner.arguments(AIRequest(engine: .codex, system: "s", prompt: "p"), compatible: false)
+        #expect(disabled(plain).isSuperset(of: ["shell_tool", "unified_exec", "view_image"]))
+        let mac = AIRunner.arguments(AIRequest(engine: .codex, system: "s", prompt: "p", web: true, macTools: true), compatible: true)
+        #expect(!mac.contains("--search"))
+        #expect(disabled(mac).isSuperset(of: ["shell_tool", "unified_exec", "view_image"]))
+    }
+
     @Test func readingTheMacNeverFetchesPagesOrRunsCommands() {
         let list = AIRunner.arguments(AIRequest(engine: .claude, system: "s", prompt: "/help", web: true, macTools: true), compatible: false)
         #expect(!list.contains { $0.contains("WebFetch") })
