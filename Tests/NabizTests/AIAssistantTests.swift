@@ -327,6 +327,60 @@ struct AIAssistantTests {
         #expect(AIRunner.input(codex).hasPrefix("SYS"))
     }
 
+    @Test func claudeReadsTheMacOnlyThroughNabizReadOnly() throws {
+        var request = AIRequest(engine: .claude, system: "SYS", prompt: "Hi")
+        request.macTools = true
+        for compatible in [false, true] {
+            let arguments = AIRunner.arguments(request, compatible: compatible)
+            // No built-in tool at all, and only Nabız's read-only names allowed.
+            let tools = try #require(arguments.firstIndex(of: "--tools"))
+            #expect(arguments[tools + 1] == "")
+            let allowed = try #require(arguments.firstIndex(of: "--allowedTools"))
+            let names = arguments[allowed + 1].split(separator: ",").map(String.init)
+            #expect(names == MCPTools.chatNames.map { "mcp__nabiz__" + $0 })
+            #expect(!names.contains { $0.contains("run_command") || $0.contains("set_volume") || $0.contains("Bash") })
+            // Nothing of the user's own setup, only our server, started read-only, and no asking.
+            let sources = try #require(arguments.firstIndex(of: "--setting-sources"))
+            #expect(arguments[sources + 1] == "")
+            #expect(arguments.contains("--strict-mcp-config"))
+            let mode = try #require(arguments.firstIndex(of: "--permission-mode"))
+            #expect(arguments[mode + 1] == "dontAsk")
+            let config = try #require(arguments.firstIndex(of: "--mcp-config"))
+            let json = try #require(try JSONSerialization.jsonObject(with: Data(arguments[config + 1].utf8)) as? [String: Any])
+            let servers = try #require(json["mcpServers"] as? [String: Any])
+            #expect(servers.keys.sorted() == ["nabiz"])
+            #expect((servers["nabiz"] as? [String: Any])?["args"] as? [String] == ["--mcp", "--read-only"])
+        }
+        // Web search on as well: the web tools plus ours, nothing more.
+        request.web = true
+        let arguments = AIRunner.arguments(request, compatible: false)
+        let tools = try #require(arguments.firstIndex(of: "--tools"))
+        #expect(arguments[tools + 1] == "WebSearch,WebFetch")
+        // Off: the usual safe mode and no MCP at all.
+        request.macTools = false
+        let plain = AIRunner.arguments(request, compatible: false)
+        #expect(plain.contains("--safe-mode") && !plain.contains("--mcp-config"))
+        // Codex: only Nabız's server, read-only, with only those tools on, and still its read-only sandbox.
+        var codex = AIRequest(engine: .codex, system: "s", prompt: "p")
+        codex.macTools = true
+        let list = AIRunner.arguments(codex, compatible: true)
+        #expect(list.contains("--ignore-user-config") && list.contains("read-only"))
+        #expect(list.contains("mcp_servers.nabiz.args=[\"--mcp\",\"--read-only\"]"))
+        let enabled = try #require(list.first { $0.hasPrefix("mcp_servers.nabiz.enabled_tools=") })
+        #expect(enabled == "mcp_servers.nabiz.enabled_tools=[" + MCPTools.chatNames.map { "\"\($0)\"" }.joined(separator: ",") + "]")
+        #expect(AIRunner.tomlString("a\"b\\c\n") == #""a\"b\\c""#)
+        // Grok and Gemini never get them.
+        #expect(!AIEngine.gemini.readsMac && !AIEngine.grok.readsMac && AIEngine.claude.readsMac && AIEngine.codex.readsMac)
+    }
+
+    @Test func codexShowsWhenItLooksAtTheMac() {
+        let parser = StreamParser(engine: .codex)
+        parser.feed(Data(#"{"type":"item.started","item":{"id":"i1","type":"mcp_tool_call","server":"nabiz","tool":"system_status"}}"#.utf8 + [0x0A]))
+        #expect(parser.progress.searching && parser.progress.readingMac)
+        parser.feed(Data(#"{"type":"item.completed","item":{"id":"i1","type":"mcp_tool_call","server":"nabiz","tool":"system_status"}}"#.utf8 + [0x0A]))
+        #expect(!parser.progress.searching)
+    }
+
     @Test func defaultModelNamesDoNotLoop() {
         let engines = AIEngines.shared
         for engine in AIEngine.allCases {

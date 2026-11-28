@@ -2789,7 +2789,8 @@ private struct AIAnswer: View {
                 ThinkingDisclosure(message: message, engine: engine, size: size)
             }
             if message.streaming && message.searching {
-                AIThinkingLabel(engine: engine, text: L("Web'de arıyor…", "Searching the web…"), size: size)
+                AIThinkingLabel(engine: engine, text: message.readingMac == true ? L("Mac'ine bakıyor…", "Looking at your Mac…")
+                                    : L("Web'de arıyor…", "Searching the web…"), size: size)
             }
             if message.text.isEmpty && message.streaming {
                 if message.thinking.isEmpty && !message.searching { AIThinkingLabel(engine: engine, size: size) }

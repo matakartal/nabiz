@@ -1511,6 +1511,7 @@ private struct AIChatPage: View {
     @AppStorage(Prefs.aiNotify) private var notify = true
     @AppStorage(Prefs.aiSuggest) private var suggest = true
     @AppStorage(Prefs.aiInstructions) private var instructions = ""
+    @AppStorage(Prefs.aiReadsMac) private var readsMac = false
     @State private var confirmClear = false
     private let chats = AIChatStore.shared
 
@@ -1542,6 +1543,14 @@ private struct AIChatPage: View {
             } footer: {
                 Footnote(L("Bildirim yalnızca başka bir uygulamadayken ya da başka bir sohbete bakarken gelir; tıklayınca sohbet açılır. Claude sohbeti hatırlarsa her mesajda yalnızca yeni mesaj gider: daha hızlı ve limitten daha az yer. Bunun için Claude, sohbetin bir kopyasını kendi klasöründe (~/.claude) tutar; kapatırsan her mesajda tüm sohbet yeniden gönderilir.",
                            "The notification comes only while you're in another app or another chat; clicking it opens the chat. When Claude remembers the chat, only your new message goes out each time: faster, and lighter on your limit. For that Claude keeps a copy of the chat in its own folder (~/.claude); turn it off to send the whole chat every time."))
+            }
+            SettingsSection("aiChat.mac") {
+                Toggle(L("AI bu Mac'i okuyabilsin", "Let the AI read this Mac"), isOn: $readsMac)
+            } header: {
+                SectionTitle(L("Bu Mac", "This Mac"))
+            } footer: {
+                Footnote(L("Claude ve Codex, sorunca Nabız'ın gördüklerine bakabilir: sistem durumu, AI limitleri, Claude Code kullanımı, takvim, notlar, dev sunucuları, portlar, projeler, açık pencereler, piyasalar ve kurlar. Yalnızca okur; hiçbir şeyi açamaz, değiştiremez, çalıştıramaz. Baktığı şey sohbetle birlikte AI'a gider.",
+                           "When you ask, Claude and Codex can look at what Nabız sees: system status, AI limits, Claude Code usage, calendar, notes, dev servers, ports, projects, open windows, markets and rates. They only read; they can't open, change or run anything. What they look at goes to the AI with the chat."))
             }
             SettingsSection("aiChat.instructions") {
                 TextEditor(text: $instructions)

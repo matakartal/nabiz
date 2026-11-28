@@ -5,16 +5,17 @@ import Testing
 
 /// The MCP protocol layer, without a socket.
 @MainActor
-@Suite("MCP")
+@Suite("MCP", .serialized)
 struct MCPTests {
     init() {
         Prefs.registerDefaults()
         UserDefaults.standard.set("en", forKey: Prefs.language)
+        UserDefaults.standard.set(true, forKey: Prefs.mcpEnabled)
     }
 
-    private func call(_ object: [String: Any]) async -> [String: Any]? {
+    private func call(_ object: [String: Any], scope: MCPProtocol.Scope = .apps) async -> [String: Any]? {
         let data = try! JSONSerialization.data(withJSONObject: object)
-        guard let reply = await MCPProtocol.handle(data) else { return nil }
+        guard let reply = await MCPProtocol.handle(data, scope: scope) else { return nil }
         return try? JSONSerialization.jsonObject(with: reply) as? [String: Any]
     }
 
@@ -134,6 +135,47 @@ struct MCPTests {
         UserDefaults.standard.set(true, forKey: Prefs.mcpScripts)
         #expect(MCPTools.mayRun("shortcut:Morning"))
         UserDefaults.standard.set(false, forKey: Prefs.mcpScripts)
+    }
+
+    @Test func chatGetsOnlyReadOnlyTools() async {
+        // Every switch for AI apps on: the chat still sees only its own list.
+        for key in [Prefs.mcpCommands, Prefs.mcpNotes, Prefs.mcpClipboard, Prefs.mcpClipboardNow, Prefs.mcpScreen] {
+            UserDefaults.standard.set(true, forKey: key)
+        }
+        defer {
+            UserDefaults.standard.set(false, forKey: Prefs.aiReadsMac)
+            for key in [Prefs.mcpClipboard, Prefs.mcpClipboardNow, Prefs.mcpScreen] { UserDefaults.standard.set(false, forKey: key) }
+        }
+        UserDefaults.standard.set(true, forKey: Prefs.aiReadsMac)
+        let list = await call(["jsonrpc": "2.0", "id": 20, "method": "tools/list"], scope: .chat)
+        let tools = ((list?["result"] as? [String: Any])?["tools"] as? [[String: Any]]) ?? []
+        let names = Set(tools.compactMap { $0["name"] as? String })
+        #expect(names == Set(MCPTools.chatNames), "missing: \(Set(MCPTools.chatNames).subtracting(names))")
+        #expect(tools.allSatisfy { ($0["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool == true })
+        // A tool that acts doesn't exist for the chat, even by name.
+        for name in ["run_command", "set_volume", "notify", "open_app", "stop_dev_server", "note_create", "copy_to_clipboard", "screenshot", "clipboard_read"] {
+            let reply = await call(["jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": ["name": name, "arguments": [:]]], scope: .chat)
+            #expect((reply?["error"] as? [String: Any])?["code"] as? Int == -32602, "\(name) reached the chat")
+        }
+        // With the setting off, nothing at all.
+        UserDefaults.standard.set(false, forKey: Prefs.aiReadsMac)
+        let off = await call(["jsonrpc": "2.0", "id": 22, "method": "tools/list"], scope: .chat)
+        #expect((((off?["result"] as? [String: Any])?["tools"] as? [[String: Any]]) ?? []).isEmpty)
+        let refused = await call(["jsonrpc": "2.0", "id": 23, "method": "tools/call", "params": ["name": "system_status"]], scope: .chat)
+        #expect((refused?["result"] as? [String: Any])?["isError"] as? Bool == true)
+    }
+
+    @Test func appsNeedMCPOn() async {
+        defer { UserDefaults.standard.set(true, forKey: Prefs.mcpEnabled) }
+        UserDefaults.standard.set(false, forKey: Prefs.mcpEnabled)
+        let list = await call(["jsonrpc": "2.0", "id": 24, "method": "tools/list"])
+        #expect((((list?["result"] as? [String: Any])?["tools"] as? [[String: Any]]) ?? []).isEmpty)
+    }
+
+    @Test func readOnlyHelloIsRecognised() {
+        #expect(MCPProtocol.isReadOnlyHello(Data(MCPProtocol.readOnlyHello.utf8)))
+        #expect(!MCPProtocol.isReadOnlyHello(Data(#"{"jsonrpc":"2.0","id":1,"method":"nabiz/readOnly"}"#.utf8)))
+        #expect(!MCPProtocol.isReadOnlyHello(Data(#"{"jsonrpc":"2.0","method":"tools/list"}"#.utf8)))
     }
 
     @Test func findsMeetingLinks() {
