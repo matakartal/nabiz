@@ -545,8 +545,10 @@ enum AIRunner {
         case .claude:
             // No tools, so it only writes. Its own chat prompt replaces Claude Code's coding one, so it answers like
             // the Claude app; safe mode skips your CLAUDE.md, hooks and plugins.
-            // Only the web tools when web search is on (no files, no commands); none otherwise.
-            let builtIn = request.web ? ["WebSearch", "WebFetch"] : []
+            // Only the web tools when web search is on (no files, no commands); none otherwise. With Nabız's tools on,
+            // a page could be fetched with what it read from this Mac in its address (text in a note, an event or a
+            // window title can ask for that), so only search stays: it sends a query, it can't open a chosen address.
+            let builtIn = request.web ? (request.macTools ? ["WebSearch"] : ["WebSearch", "WebFetch"]) : []
             let nabiz = request.macTools ? MCPTools.chatNames.map { "mcp__nabiz__" + $0 } : []
             list = ["-p", "--tools", builtIn.joined(separator: ",")]
             if !(builtIn + nabiz).isEmpty { list += ["--allowedTools", (builtIn + nabiz).joined(separator: ",")] }
@@ -556,6 +558,8 @@ enum AIRunner {
                 list.append("--no-session-persistence")
             }
             list += ["--output-format", "stream-json", "--include-partial-messages", "--verbose", "--system-prompt", request.system]
+            // A message that starts with "/" is just text: it never runs one of Claude's commands or skills.
+            list.append("--disable-slash-commands")
             if request.macTools {
                 // Safe mode would also drop the one MCP server we give it, so the same walls are built by hand: none of
                 // your settings files (their hooks, plugins, permission rules), no CLAUDE.md or memory (environment, in
@@ -1318,12 +1322,19 @@ enum SecretText {
 enum SelectedText {
     @MainActor static func read() -> String? {
         guard AXIsProcessTrusted() else { return nil }
-        let system = AXUIElementCreateSystemWide()
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
+        // Read on the main thread as the launcher opens, before it takes the keyboard: a hung app in front gets a
+        // fifth of a second, not the six-second default, so the launcher still opens at once. Asked of the app, not
+        // the system-wide element, whose timeout would change every other Accessibility call too.
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.2)
         var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-              let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID() else { return nil }
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+        let element = unsafeDowncast(focused, to: AXUIElement.self)
+        AXUIElementSetMessagingTimeout(element, 0.2)
         var selected: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element as! AXUIElement, kAXSelectedTextAttribute as CFString, &selected) == .success,
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selected) == .success,
               let text = selected as? String else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : String(text.prefix(20_000))

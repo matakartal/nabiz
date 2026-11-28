@@ -304,6 +304,15 @@ struct AIAssistantTests {
         #expect(off.contains("--disable-web-search"))
     }
 
+    @Test func readingTheMacNeverFetchesPagesOrRunsCommands() {
+        let list = AIRunner.arguments(AIRequest(engine: .claude, system: "s", prompt: "/help", web: true, macTools: true), compatible: false)
+        #expect(!list.contains { $0.contains("WebFetch") })
+        #expect(list.contains { $0.hasPrefix("WebSearch") })
+        #expect(list.contains("--disable-slash-commands") && list.contains("--setting-sources"))
+        let plain = AIRunner.arguments(AIRequest(engine: .claude, system: "s", prompt: "p", session: "abc", resume: true), compatible: false)
+        #expect(plain.contains("--disable-slash-commands") && plain.contains("--safe-mode"))
+    }
+
     @Test func codexWebSearchShowsWhileItLooks() {
         let parser = StreamParser(engine: .codex)
         parser.feed(line(["type": "item.started", "item": ["id": "w", "type": "web_search"]]))
@@ -414,11 +423,12 @@ struct AIAssistantTests {
             #expect(servers.keys.sorted() == ["nabiz"])
             #expect((servers["nabiz"] as? [String: Any])?["args"] as? [String] == ["--mcp", "--read-only"])
         }
-        // Web search on as well: the web tools plus ours, nothing more.
+        // Web search on as well: search plus ours, nothing more; never fetching a page (what it read could leave in
+        // the address).
         request.web = true
         let arguments = AIRunner.arguments(request, compatible: false)
         let tools = try #require(arguments.firstIndex(of: "--tools"))
-        #expect(arguments[tools + 1] == "WebSearch,WebFetch")
+        #expect(arguments[tools + 1] == "WebSearch")
         // Off: the usual safe mode and no MCP at all.
         request.macTools = false
         let plain = AIRunner.arguments(request, compatible: false)

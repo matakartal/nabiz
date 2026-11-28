@@ -73,18 +73,23 @@ final class MCPServer {
     private(set) var lastCall: (tool: String, at: Date)?
     @ObservationIgnored private var source: DispatchSourceRead?
 
-    /// The tools offered when AI apps last heard, to tell them when that changes.
+    /// The tools offered when AI apps, and Nabız's own chat, last heard, to tell each when theirs change.
     @ObservationIgnored private var offered: [String]?
+    @ObservationIgnored private var offeredChat: [String]?
 
     /// Starts or stops with the settings; tells connected AI apps when the tools they may use change. Nabız's own AI
     /// chat needs the socket too when it may read this Mac, but only for the read-only tools (see `MCPTools.chat`).
     func update() {
         if Prefs.bool(Prefs.mcpEnabled) || Prefs.bool(Prefs.aiReadsMac) { start() } else { stop() }
         let names = MCPTools.available.map(\.name)
-        if let offered, offered != names, let note = MCPProtocol.encode(["jsonrpc": "2.0", "method": "notifications/tools/list_changed"]) {
-            MCPConnections.broadcast(note)
+        let chatNames = MCPProtocol.tools(.chat).map(\.name)
+        if let note = MCPProtocol.encode(["jsonrpc": "2.0", "method": "notifications/tools/list_changed"]) {
+            if let offered, offered != names { MCPConnections.broadcast(note, to: .apps) }
+            // "Let the AI read this Mac" switched while a chat is answering: its read-only list empties or fills.
+            if let offeredChat, offeredChat != chatNames { MCPConnections.broadcast(note, to: .chat) }
         }
         offered = names
+        offeredChat = chatNames
     }
 
     func start() {
@@ -151,11 +156,12 @@ enum MCPConnections {
         open[ObjectIdentifier(connection)] = nil
     }
 
-    static func broadcast(_ data: Data) {
+    /// To the sessions of one kind: AI apps, or Nabız's own chat (each sees its own list of tools).
+    static func broadcast(_ data: Data, to scope: MCPProtocol.Scope) {
         lock.lock()
         let all = Array(open.values)
         lock.unlock()
-        all.forEach { $0.send(data) }
+        for connection in all where (connection.isReadOnly ? MCPProtocol.Scope.chat : .apps) == scope { connection.send(data) }
     }
 }
 
@@ -165,8 +171,9 @@ final class MCPConnection: @unchecked Sendable {
     private let lock = NSLock()
     private var closed = false
     /// Started by `Nabiz --mcp --read-only` (Nabız's own AI chat): only the read-only tools, for the whole session.
-    /// Only the reading thread touches it; it can be set, never cleared.
+    /// Set by the reading thread, never cleared; read elsewhere (under the lock) to pick who hears of list changes.
     private var readOnly = false
+    var isReadOnly: Bool { lock.withLock { readOnly } }
 
     init(fd: Int32) { self.fd = fd }
 
@@ -199,7 +206,7 @@ final class MCPConnection: @unchecked Sendable {
                 buffer.removeSubrange(buffer.startIndex...newline)
                 guard !line.allSatisfy({ $0 == 0x20 || $0 == 0x0D }) else { continue }
                 if MCPProtocol.isReadOnlyHello(line) {
-                    readOnly = true
+                    lock.withLock { readOnly = true }
                     continue
                 }
                 if let pong = MCPProtocol.quickReply(line) {
@@ -207,7 +214,7 @@ final class MCPConnection: @unchecked Sendable {
                     continue
                 }
                 pending.enter()
-                let scope: MCPProtocol.Scope = readOnly ? .chat : .apps
+                let scope: MCPProtocol.Scope = isReadOnly ? .chat : .apps
                 Task { @MainActor in
                     if let reply = await MCPProtocol.handle(line, scope: scope) { self.send(reply) }
                     pending.leave()
