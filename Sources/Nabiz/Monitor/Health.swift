@@ -105,16 +105,8 @@ enum SecurityChecker {
     /// spctl prints its answer on stderr and exits non-zero when assessments are disabled, so read both streams.
     private static func output(_ path: String, _ arguments: [String]) async -> String? {
         await Task.detached(priority: .utility) {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: path)
-            process.arguments = arguments
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            guard (try? process.run()) != nil else { return nil }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            return String(decoding: data, as: UTF8.self)
+            let result = Shell.run(path, arguments, usePath: false, timeout: 15, stderr: true)
+            return result.status == -1 ? nil : result.output
         }.value
     }
 }

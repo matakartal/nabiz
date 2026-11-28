@@ -52,6 +52,8 @@ final class NoteStore {
         didSet { UserDefaults.standard.set(currentID?.uuidString, forKey: "currentNote") }
     }
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// Set when the notes file couldn't be read nor moved aside: saving then would replace it, so nothing is saved.
+    @ObservationIgnored private var fileBlocked = false
 
     private static var file: URL {
         // Snapshots point this at a sample file so they never touch real notes.
@@ -62,8 +64,16 @@ final class NoteStore {
     }
 
     init() {
-        if let data = try? Data(contentsOf: Self.file), let saved = try? JSONDecoder().decode([Note].self, from: data) {
+        let file = Self.file
+        if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([Note].self, from: data) {
             notes = saved
+        } else if FileManager.default.fileExists(atPath: file.path) {
+            // There, but unreadable (damaged, or from a newer version): keep it, and start from an empty list.
+            if let copy = SafeFile.setAside(file) {
+                SafeFile.tellKeptAside(L("Notlar", "Notes"), at: copy)
+            } else {
+                fileBlocked = true
+            }
         } else if let old = UserDefaults.standard.string(forKey: Prefs.noteText), !old.isEmpty {
             // The single note of 1.5 becomes the first note.
             notes = [Note(text: old)]
@@ -158,6 +168,7 @@ final class NoteStore {
 
     func saveNow() {
         saveTask?.cancel()
+        guard !fileBlocked else { return }
         if let data = try? JSONEncoder().encode(notes) { try? data.write(to: Self.file, options: [.atomic, .completeFileProtection]) }
     }
 }

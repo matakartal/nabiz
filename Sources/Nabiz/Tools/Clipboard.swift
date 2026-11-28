@@ -76,17 +76,27 @@ enum ClipFilter: CaseIterable, Sendable {
 /// alone reveals nothing. Only this Mac's user can read it back.
 enum ClipVault {
     private static let service = "app.nabiz.clipboard"
+    /// Read from the chat save queue as well as the main thread, so it's only touched under the lock.
     nonisolated(unsafe) private static var cached: SymmetricKey?
+    private static let lock = NSLock()
 
     static var key: SymmetricKey? {
+        lock.withLock { loadKey() }
+    }
+
+    private static func loadKey() -> SymmetricKey? {
         if let cached { return cached }
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                     kSecAttrAccount as String: "history-key", kSecReturnData as String: true]
         var result: CFTypeRef?
-        if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data, data.count == 32 {
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecSuccess, let data = result as? Data, data.count == 32 {
             cached = SymmetricKey(data: data)
             return cached
         }
+        // Only a key that really isn't there is made anew. Any other answer (locked, access refused) means the key
+        // exists but can't be read right now: no key this time, and the saved files stay as they are.
+        guard status == errSecItemNotFound else { return nil }
         let fresh = SymmetricKey(size: .bits256)
         let data = fresh.withUnsafeBytes { Data($0) }
         let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
@@ -125,6 +135,9 @@ final class ClipboardHistory {
     /// Set when Nabız itself writes the pasteboard, so its own copy isn't recorded again.
     @ObservationIgnored private var ownChange: Int?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// Set while the saved history couldn't be read (no key this time, or it couldn't be moved aside): saving then
+    /// would replace it with only what was copied since.
+    @ObservationIgnored private var fileBlocked = false
 
     /// Apps whose copies are never kept.
     static let defaultExcluded = [
@@ -148,8 +161,18 @@ final class ClipboardHistory {
 
     init() {
         if Prefs.bool(Prefs.clipboardSave) {
-            if let sealed = try? Data(contentsOf: Self.file), let data = ClipVault.open(sealed) {
-                items = (try? JSONDecoder().decode([ClipItem].self, from: data)) ?? []
+            if let sealed = try? Data(contentsOf: Self.file) {
+                if ClipVault.key == nil {
+                    // The Keychain didn't hand over the key this time: keep the file and don't save over it.
+                    fileBlocked = true
+                } else if let data = ClipVault.open(sealed), let saved = try? JSONDecoder().decode([ClipItem].self, from: data) {
+                    items = saved
+                } else if let copy = SafeFile.setAside(Self.file) {
+                    // Another key, damaged, or from a newer version: kept aside, the history starts again.
+                    SafeFile.tellKeptAside(L("Pano geçmişi", "Clipboard history"), at: copy)
+                } else {
+                    fileBlocked = true
+                }
             } else if let data = try? Data(contentsOf: Self.legacyFile) {
                 // Before 1.8: plain JSON with pictures inside. Move the pictures out, encrypt, delete the old file.
                 items = ((try? JSONDecoder().decode([ClipItem].self, from: data)) ?? []).map { item in
@@ -311,7 +334,7 @@ final class ClipboardHistory {
             try? FileManager.default.removeItem(at: Self.file)
             return
         }
-        guard let data = try? JSONEncoder().encode(items), let sealed = ClipVault.seal(data) else { return }
+        guard !fileBlocked, let data = try? JSONEncoder().encode(items), let sealed = ClipVault.seal(data) else { return }
         try? sealed.write(to: Self.file, options: .atomic)
     }
 

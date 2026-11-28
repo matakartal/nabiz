@@ -28,7 +28,8 @@ enum Shell {
         return nil
     }
 
-    /// Blocking. `executable` is a path or a command name on the login PATH. Stops it after `timeout` seconds.
+    /// Blocking. `executable` is a path or a command name on the login PATH. Stops it after `timeout` seconds
+    /// (`.infinity` waits as long as it runs).
     @discardableResult
     static func run(_ executable: String, _ arguments: [String], in folder: String? = nil, usePath: Bool = true,
                     timeout: TimeInterval = 30, stderr: Bool = false) -> Result {
@@ -46,13 +47,55 @@ enum Shell {
         process.standardOutput = pipe
         process.standardError = stderr ? pipe : FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return Result(status: -1, output: "") }
-        let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: deadline)
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        deadline.cancel()
-        return Result(status: process.terminationStatus, output: String(decoding: data, as: UTF8.self))
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        // Read as it comes instead of waiting for the end: a helper the tool started can keep the pipe open long
+        // after the tool itself has gone, and that must not hold us.
+        let output = OutputBuffer()
+        let reader = pipe.fileHandleForReading
+        reader.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                output.finish()
+            } else {
+                output.append(chunk)
+            }
+        }
+        guard (try? process.run()) != nil else {
+            reader.readabilityHandler = nil
+            return Result(status: -1, output: "")
+        }
+        if !wait(exited, timeout) {
+            // Ask politely first; a tool that ignores it (or is stuck in the kernel) is killed.
+            process.terminate()
+            if !wait(exited, 2) {
+                kill(process.processIdentifier, SIGKILL)
+                _ = wait(exited, 2)
+            }
+        }
+        _ = output.waitForEnd(seconds: 1)
+        reader.readabilityHandler = nil
+        let status = process.isRunning ? -1 : process.terminationStatus
+        return Result(status: status, output: String(decoding: output.data, as: UTF8.self))
+    }
+
+    /// True when the semaphore was signalled before the time ran out.
+    private static func wait(_ semaphore: DispatchSemaphore, _ seconds: TimeInterval) -> Bool {
+        guard seconds.isFinite else { semaphore.wait(); return true }
+        return semaphore.wait(timeout: .now() + max(0, seconds)) == .success
+    }
+
+    /// A command's output, filled from the pipe's own queue and read once it ends (or we stop waiting).
+    private final class OutputBuffer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var buffer = Data()
+        private let ended = DispatchSemaphore(value: 0)
+
+        func append(_ chunk: Data) { lock.withLock { buffer.append(chunk) } }
+        func finish() { ended.signal() }
+        func waitForEnd(seconds: TimeInterval) -> Bool { ended.wait(timeout: .now() + seconds) == .success }
+        var data: Data { lock.withLock { buffer } }
     }
 
     /// Async form for the main actor.

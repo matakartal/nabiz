@@ -100,16 +100,9 @@ actor ProcessSampler {
 
     /// Simulator.app is often missing from LaunchServices; it lives inside the selected Xcode.
     private static func developerSimulatorApp() -> String? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
-        process.arguments = ["-p"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        let developer = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let found = Shell.run("/usr/bin/xcode-select", ["-p"], usePath: false, timeout: 5)
+        guard found.ok else { return nil }
+        let developer = found.output.trimmingCharacters(in: .whitespacesAndNewlines)
         let path = developer + "/Applications/Simulator.app"
         return FileManager.default.fileExists(atPath: path) ? path : nil
     }

@@ -36,12 +36,12 @@ enum Simulators {
         if id.hasPrefix(androidPrefix) {
             _ = adb(["-s", String(id.dropFirst(androidPrefix.count)), "emu", "kill"])
         } else {
-            _ = run(["simctl", "shutdown", id])
+            _ = run(["simctl", "shutdown", id], timeout: 60)
         }
     }
 
     static func shutdownAll() {
-        _ = run(["simctl", "shutdown", "all"])
+        _ = run(["simctl", "shutdown", "all"], timeout: 120)
         for emulator in android() { shutdown(emulator.id) }
     }
 
@@ -85,16 +85,9 @@ enum Simulators {
         return parts.count > 1 ? "\(platform) \(parts.dropFirst().joined(separator: "."))" : String(platform)
     }
 
-    private static func run(_ arguments: [String], tool: String = "/usr/bin/xcrun") -> Data? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: tool)
-        process.arguments = arguments
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return process.terminationStatus == 0 ? data : nil
+    /// simctl can hang when CoreSimulator is stuck; the time limit keeps that from freezing the monitor.
+    private static func run(_ arguments: [String], tool: String = "/usr/bin/xcrun", timeout: TimeInterval = 20) -> Data? {
+        let result = Shell.run(tool, arguments, usePath: false, timeout: timeout)
+        return result.ok ? Data(result.output.utf8) : nil
     }
 }

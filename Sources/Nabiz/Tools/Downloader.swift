@@ -206,7 +206,7 @@ final class Downloader {
         Monitor.panelActions.flash(L("yt-dlp kuruluyor…", "Installing yt-dlp…"))
         let packages = ["install", "yt-dlp"] + (ffmpeg == nil ? ["ffmpeg"] : [])
         Task {
-            let output = await Toolbox.run(brew, packages)
+            let output = await Toolbox.run(brew, packages, timeout: 900)
             installing = false
             if output != nil && ytdlp != nil {
                 Monitor.panelActions.flash(L("yt-dlp hazır", "yt-dlp is ready"))

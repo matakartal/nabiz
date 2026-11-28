@@ -561,19 +561,12 @@ final class Toolbox {
         return String(bytes.map { alphabet[Int($0) % alphabet.count] })
     }
 
-    /// Runs a tool off the main thread; returns its output, or nil when it failed.
-    nonisolated static func run(_ path: String, _ arguments: [String]) async -> String? {
+    /// Runs a tool off the main thread; returns its output, or nil when it failed. A tool that hangs is stopped
+    /// after `timeout` seconds, so a stuck one never holds a worker thread for good.
+    nonisolated static func run(_ path: String, _ arguments: [String], timeout: TimeInterval = 30) async -> String? {
         await Task.detached(priority: .userInitiated) {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: path)
-            process.arguments = arguments
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = FileHandle.nullDevice
-            guard (try? process.run()) != nil else { return nil }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            return process.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
+            let result = Shell.run(path, arguments, usePath: false, timeout: timeout)
+            return result.ok ? result.output : nil
         }.value
     }
 }

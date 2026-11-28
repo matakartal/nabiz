@@ -801,6 +801,12 @@ final class AIChatStore {
         guard !loaded else { return }
         loaded = true
         guard Self.persists, Prefs.bool(Prefs.aiHistory), let sealed = try? Data(contentsOf: Self.file) else { return }
+        // No key yet (the Keychain said no this time): leave the file alone and try again on the next use; saving
+        // waits until then, so nothing is written over it.
+        guard ClipVault.key != nil else {
+            loaded = false
+            return
+        }
         if let data = ClipVault.open(sealed) {
             if let saved = try? JSONDecoder().decode(Saved.self, from: data) {
                 folders = saved.folders + folders
@@ -811,10 +817,13 @@ final class AIChatStore {
                 return
             }
         }
-        // Couldn't open it (key unavailable, damaged): keep a copy aside so the next save never wipes your chats.
-        let backup = Self.file.appendingPathExtension("bak")
-        try? FileManager.default.removeItem(at: backup)
-        try? FileManager.default.moveItem(at: Self.file, to: backup)
+        // Couldn't open it (another key, damaged, a newer version): keep it aside, never over an earlier copy, so the
+        // next save never wipes your chats. If it can't be moved, saving stays off rather than replace it.
+        if let copy = SafeFile.setAside(Self.file) {
+            SafeFile.tellKeptAside(L("Sohbetler", "Chats"), at: copy)
+        } else {
+            loaded = false
+        }
     }
 
     func conversation(_ id: UUID?) -> AIConversation? {
