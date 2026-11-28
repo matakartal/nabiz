@@ -39,6 +39,13 @@ enum LauncherPreview {
     case snippet(Snippet)
 }
 
+/// What a full-output script printed, and how it ended.
+struct ScriptOutput: Equatable {
+    let title: String
+    let text: String
+    let status: Int32
+}
+
 struct LauncherSection: Identifiable {
     let id: String
     let title: String
@@ -56,6 +63,8 @@ final class LauncherModel {
         didSet {
             guard text != oldValue else { return }
             clearSelection()
+            // Typing goes back to the list from a script's output.
+            scriptOutput = nil
             // "?" at the start switches to asking AI.
             if mode == .all, text.hasPrefix("?"), Prefs.bool(Prefs.aiAsk) {
                 mode = .ai
@@ -123,6 +132,8 @@ final class LauncherModel {
     var favoritesChanged = 0
     /// Text selected in the app in front when the launcher opened.
     var selectedText: String?
+    /// A full-output script's output, shown in place of the list until Esc, ↩ or typing.
+    var scriptOutput: ScriptOutput?
     /// The clipboard list was opened from the launcher, so Escape goes back to it instead of closing.
     var cameFromLauncher = false
     @ObservationIgnored private var lastPointer: CGPoint?
@@ -142,6 +153,7 @@ final class LauncherModel {
         lastPointer = NSEvent.mouseLocation
         paletteOpen = false
         argument = nil
+        scriptOutput = nil
         clipFilter = .all
         self.mode = mode
         self.text = text

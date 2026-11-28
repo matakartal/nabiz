@@ -109,6 +109,17 @@ final class LauncherPanel {
     private func handle(keyCode: UInt16, flags: NSEvent.ModifierFlags, key: String?) -> Bool {
         let command = flags.contains(.command)
         let shift = flags.contains(.shift)
+        // A script's output on screen: ↩ copies it, Esc goes back to the list; typing goes back too (in the model).
+        if model.scriptOutput != nil {
+            switch Int(keyCode) {
+            case 36, 76: model.copyScriptOutput()
+            case 53: model.scriptOutput = nil
+            default:
+                if command && key == "w" { close(); return true }
+                return command ? edit(key) : false
+            }
+            return true
+        }
         if command && key == "k" {
             model.togglePalette()
             return true
@@ -213,6 +224,8 @@ struct LauncherView: View {
             }
             if model.mode == .ai, let chat = model.ai {
                 AITranscriptView(conversation: chat, compact: true)
+            } else if let output = model.scriptOutput {
+                ScriptOutputView(output: output)
             } else {
                 // One list whose width changes, so moving onto a file or note keeps its scroll position.
                 let selected = items.first { $0.id == selectedID }
@@ -230,7 +243,13 @@ struct LauncherView: View {
                 }
             }
             Rectangle().fill(Theme.hairline).frame(height: 1)
-            if model.mode == .ai, let chat = model.ai { aiFooter(chat) } else { footer(items.first { $0.id == selectedID }) }
+            if model.mode == .ai, let chat = model.ai {
+                aiFooter(chat)
+            } else if let output = model.scriptOutput {
+                outputFooter(output)
+            } else {
+                footer(items.first { $0.id == selectedID })
+            }
         }
         .frame(width: Theme.launcherWidth, height: Theme.launcherHeight)
         .appearanceRoot()
@@ -389,6 +408,26 @@ struct LauncherView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Theme.Spacing.xxl)
+    }
+
+    /// Under a script's output: whose it is and how it ended, and copying it.
+    private func outputFooter(_ output: ScriptOutput) -> some View {
+        HStack(spacing: Theme.Spacing.l) {
+            Text(verbatim: output.title).foregroundStyle(Theme.text).lineLimit(1)
+            Text(output.status == 0 ? L("bitti", "finished") : L("hata verdi (çıkış \(output.status))", "failed (exit \(output.status))"))
+                .foregroundStyle(output.status == 0 ? Theme.textMuted : Theme.danger)
+                .monospacedDigit().lineLimit(1)
+            Spacer()
+            Button(L("Kopyala", "Copy")) { model.copyScriptOutput() }
+                .buttonStyle(TextButtonStyle(font: Theme.small, color: Theme.accent))
+                .disabled(output.text.isEmpty)
+            KeyHint(keys: "↩", title: L("Kopyala", "Copy"), strong: true)
+            Rectangle().fill(Theme.hairline).frame(width: 1, height: Theme.Spacing.l)
+            KeyHint(keys: "esc", title: L("Geri", "Back"), strong: false)
+        }
+        .font(Theme.small)
+        .padding(.horizontal, Theme.Spacing.l)
+        .frame(height: Theme.launcherFooter)
     }
 
     private func footer(_ item: LauncherItem?) -> some View {
@@ -678,6 +717,27 @@ private struct ClipPreview: View {
             Text(verbatim: clip.text ?? "").font(Theme.code).foregroundStyle(Theme.text)
                 .textSelection(.enabled)
         }
+    }
+}
+
+/// Everything a full-output script printed, scrollable and selectable.
+private struct ScriptOutputView: View {
+    let output: ScriptOutput
+
+    var body: some View {
+        ScrollView {
+            Group {
+                if output.text.isEmpty {
+                    Text(L("Çıktı yok", "No output")).font(Theme.body).foregroundStyle(Theme.textMuted)
+                } else {
+                    Text(verbatim: output.text).font(Theme.code).foregroundStyle(Theme.text).textSelection(.enabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(Theme.Spacing.l)
+        }
+        .scrollIndicators(.never)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

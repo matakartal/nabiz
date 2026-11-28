@@ -139,6 +139,28 @@ struct LauncherFeatureTests {
         #expect(Thumbnails.firstLines(of: long, cut: true) == String(repeating: "a", count: Thumbnails.textLimit - 2))
     }
 
+    @Test("A script's mode header is read, and compact shows its last line")
+    func scriptMode() {
+        let full = Extensions.parse("#!/bin/zsh\n# @raycast.mode fullOutput\n# @raycast.title Logs", path: "/tmp/a.sh", fallback: "a")
+        #expect(full.mode == .fullOutput)
+        #expect(Extensions.parse("# @nabiz.mode silent", path: "/tmp/b.sh", fallback: "b").mode == .silent)
+        #expect(Extensions.parse("# @raycast.mode compact", path: "/tmp/c.sh", fallback: "c").mode == .compact)
+        // Unknown or missing: the usual copy-and-show.
+        #expect(Extensions.parse("# @raycast.mode loud", path: "/tmp/d.sh", fallback: "d").mode == nil)
+        #expect(Extensions.parse("echo hi", path: "/tmp/e.sh", fallback: "e").mode == nil)
+        #expect(Extensions.lastLine("building…\nok: 3 files\n\n  \n") == "ok: 3 files")
+        #expect(Extensions.lastLine(" \n") == nil)
+        #expect(Extensions.lastLine(String(repeating: "x", count: 200))?.count == 60)
+    }
+
+    @Test("Typing or reopening leaves a script's output")
+    func scriptOutputClears() {
+        let model = LauncherModel()
+        model.scriptOutput = ScriptOutput(title: "t", text: "out", status: 0)
+        model.text = "=1"
+        #expect(model.scriptOutput == nil)
+    }
+
     @Test("Rows picked before move up; the rest keep their order")
     func learnedFirst() {
         let list = ["a", "b", "c", "d"]

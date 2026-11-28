@@ -2747,8 +2747,8 @@ private struct ExtensionsSection: View {
         } header: {
             SectionTitle(L("Dosyalar, kestirmeler ve betikler", "Files, Shortcuts and scripts"))
         } footer: {
-            Footnote(L("\"/\" ile başlarsan yalnızca dosyalar aranır (Spotlight dizini). Betik klasörüne koyduğun her .sh, .py ya da çalıştırılabilir dosya başlatıcıda bir komut olur; yazdığı çıktı panoya kopyalanır. Başlık için ilk satırlara \"# @nabiz.title Adı\" yaz.",
-                       "Start with \"/\" to search only files (Spotlight's index). Every .sh, .py or executable in the scripts folder becomes a launcher command; whatever it prints is copied. Add \"# @nabiz.title Name\" near the top for its title."))
+            Footnote(L("\"/\" ile başlarsan yalnızca dosyalar aranır (Spotlight dizini). Betik klasörüne koyduğun her .sh, .py ya da çalıştırılabilir dosya başlatıcıda bir komut olur; yazdığı çıktı panoya kopyalanır. Başlık için ilk satırlara \"# @nabiz.title Adı\" yaz; \"# @nabiz.mode fullOutput\" çıktının tamamını başlatıcıda gösterir, \"compact\" yalnızca son satırını.",
+                       "Start with \"/\" to search only files (Spotlight's index). Every .sh, .py or executable in the scripts folder becomes a launcher command; whatever it prints is copied. Add \"# @nabiz.title Name\" near the top for its title; \"# @nabiz.mode fullOutput\" shows all of the output in the launcher, \"compact\" only its last line."))
         }
         .onAppear { extensions.refreshIfNeeded(force: true) }
     }

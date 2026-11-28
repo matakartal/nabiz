@@ -195,11 +195,39 @@ extension LauncherModel {
         }
     }
 
-    /// The launcher stays open with a busy line while the script runs (Esc stops it), and closes when it's done.
+    /// The launcher stays open with a busy line while the script runs (Esc stops it). Then, by the script's mode:
+    /// its output in full inside the launcher, its last line, or (no mode) copied with its first line shown.
     func runScript(_ script: Extensions.Script, arguments: [String] = []) {
-        Extensions.shared.run(script, arguments: arguments) { [weak self] in
-            self?.argument = nil
-            self?.close()
+        // Silent: out of the way at once; the last line still shows when it ends.
+        if script.mode == .silent {
+            argument = nil
+            close()
         }
+        Extensions.shared.run(script, arguments: arguments) { [weak self] status, output in
+            guard let self else { return }
+            argument = nil
+            switch script.mode {
+            case .fullOutput:
+                // Run from its own shortcut, the launcher may be closed: open it to show the output.
+                if !LauncherPanel.shared.isVisible { LauncherPanel.shared.show(.all) }
+                text = ""
+                scriptOutput = ScriptOutput(title: script.title, text: output, status: status)
+            case .compact, .silent:
+                close()
+                Extensions.reportLastLine(script, status: status, output: output)
+            case .inline, nil:
+                close()
+                Extensions.report(script, status: status, output: output)
+            }
+        }
+    }
+
+    /// ↩ or the Copy button on a script's output: copied, and the launcher closes.
+    func copyScriptOutput() {
+        guard let scriptOutput else { return }
+        ClipboardHistory.shared.writeOwn(scriptOutput.text)
+        self.scriptOutput = nil
+        close()
+        Monitor.panelActions.flash(L("Kopyalandı", "Copied"))
     }
 }
