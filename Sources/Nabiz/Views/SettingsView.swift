@@ -2571,6 +2571,7 @@ private struct LauncherPage: View {
     @AppStorage(Prefs.hotkey) private var hotkey = true
     @AppStorage(Prefs.launcherApps) private var apps = true
     @AppStorage(Prefs.launcherClipboard) private var clips = true
+    @AppStorage(Prefs.launcherWindows) private var windows = true
     @AppStorage(Prefs.launcherSearch) private var searchEngine = "g"
     private let store = LauncherStore.shared
 
@@ -2581,10 +2582,11 @@ private struct LauncherPage: View {
                 Toggle(L("⌃⌥Boşluk ile aç", "Open with ⌃⌥Space"), isOn: $hotkey)
                 Toggle(L("Uygulamaları ara", "Search apps"), isOn: $apps)
                 Toggle(L("Pano öğelerini göster", "Show clipboard items"), isOn: $clips)
+                Toggle(L("Açık pencereleri göster", "Show open windows"), isOn: $windows)
                 Button(L("Başlatıcıyı aç", "Open the launcher")) { LauncherPanel.shared.show() }
             } footer: {
-                Footnote(L("Yaz: uygulama adı, komut (kilitle, uyut, sol yarı…), hesap (12*4, 100 usd, 5 km mi), \"25 dk\" zamanlayıcı ya da \"g kelime\" ile web araması. ↑↓ seç, ↩ çalıştır, ⌘↩ ikinci işlem, esc kapat.",
-                           "Type an app name, a command (lock, sleep, left half…), maths (12*4, 100 usd, 5 km mi), \"25 min\" for a timer or \"g words\" to search the web. ↑↓ to pick, ↩ to run, ⌘↩ for the second action, esc to close."))
+                Footnote(L("Yaz: uygulama adı, komut (kilitle, uyut, sol yarı…), hesap (12*4, 100 usd, 5 km mi), \"25 dk\" zamanlayıcı ya da \"g kelime\" ile web araması. \"pencere\" tüm açık pencereleri listeler. ↑↓ seç, ↩ çalıştır, ⌘↩ ikinci işlem, esc kapat.",
+                           "Type an app name, a command (lock, sleep, left half…), maths (12*4, 100 usd, 5 km mi), \"25 min\" for a timer or \"g words\" to search the web. \"windows\" lists every open window. ↑↓ to pick, ↩ to run, ⌘↩ for the second action, esc to close."))
             }
             SettingsSection("launcher.search") {
                 Picker(L("Varsayılan arama motoru", "Default search engine"), selection: $searchEngine) {

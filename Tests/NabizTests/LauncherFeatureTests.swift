@@ -72,6 +72,24 @@ struct LauncherFeatureTests {
         #expect(model.builds == first + 2)
     }
 
+    @Test("Windows: front apps first, minimised last, and found again by title and place")
+    func windows() {
+        func window(_ pid: pid_t, _ title: String, index: Int = 0, minimized: Bool = false) -> WindowSwitcher.Window {
+            WindowSwitcher.Window(pid: pid, appName: "App \(pid)", appPath: nil, title: title, index: index, minimized: minimized)
+        }
+        let list = [window(1, "a"), window(2, "b", minimized: true), window(2, "c"), window(3, "d")]
+        #expect(WindowSwitcher.ordered(list, appOrder: [3, 2]).map(\.title) == ["d", "c", "a", "b"])
+        // Two "Untitled": the second one stays the second one; fewer now: the first.
+        #expect(WindowSwitcher.pick(titles: ["Untitled", "Notes", "Untitled"], title: "Untitled", index: 1) == 2)
+        #expect(WindowSwitcher.pick(titles: ["Untitled", "Notes"], title: "Untitled", index: 1) == 0)
+        #expect(WindowSwitcher.pick(titles: ["Notes"], title: "Untitled", index: 0) == nil)
+        #expect(window(1, "x").id != window(1, "x", index: 1).id)
+        #expect(LauncherModel.asksForWindows("pencere"))
+        #expect(LauncherModel.asksForWindows("Windows"))
+        #expect(!LauncherModel.asksForWindows("win"))
+        #expect(!LauncherModel.asksForWindows("left half"))
+    }
+
     @Test("Rows picked before move up; the rest keep their order")
     func learnedFirst() {
         let list = ["a", "b", "c", "d"]

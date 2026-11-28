@@ -140,6 +140,7 @@ final class LauncherModel {
         // Apps, settings and sound devices may have changed while the launcher was closed.
         commandInputs = nil
         sectionsChanged()
+        if mode == .all { WindowSwitcher.shared.refresh() }
         PortCache.shared.refresh()
         ProjectStore.shared.refresh()
     }
@@ -481,6 +482,11 @@ final class LauncherModel {
             }
         }
 
+        let windows = Prefs.bool(Prefs.launcherWindows) ? WindowSwitcher.shared.windows : []
+        if Self.asksForWindows(query), !windows.isEmpty {
+            sections.append(LauncherSection(id: "windows", title: L("Açık pencereler", "Open windows"), items: windows.prefix(30).map(windowItem)))
+        }
+
         if query.count >= 3, Prefs.bool(Prefs.showWeather) || Prefs.bool(Prefs.barWeather), let report = WeatherStore.shared.report {
             let word = Fuzzy.fold(query)
             let words = ["hava", "hava durumu", "weather", "sicaklik", "temperature", "yagmur", "rain", "forecast", "tahmin"]
@@ -559,6 +565,19 @@ final class LauncherModel {
                                             if item.id.hasPrefix("cmd:port-") { return "port dev server sunucu durdur stop kill \(item.subtitle ?? "")" }
                                             return Self.keywords[item.id] ?? item.id.split(separator: ":").last.map(String.init) ?? ""
                                         }, limit: 8)))
+        // Another app's window, by its title: a document, a browser tab, a chat. Only close matches, from two letters.
+        if query.count >= 2, !Self.asksForWindows(query) {
+            let matched = windows.compactMap { window -> (match: Int, window: WindowSwitcher.Window)? in
+                // Long titles (browser tabs) score low on a plain substring, so any substring counts; scattered letters don't.
+                guard !window.title.isEmpty, let match = Fuzzy.score(query, window.title),
+                      match >= 700 || Fuzzy.contains(query, window.title) else { return nil }
+                return (match, window)
+            }
+            .sorted { $0.match > $1.match }
+            .prefix(4)
+            candidates += matched.map { TopHitCandidate(id: $0.window.id, score: $0.match, match: $0.match) }
+            sections.append(LauncherSection(id: "windows", title: L("Pencereler", "Windows"), items: matched.map { windowItem($0.window) }))
+        }
         sections.append(LauncherSection(id: "panes", title: L("Sistem Ayarları", "System Settings"),
                                         items: ranked(SystemPane.all.map(paneItem), keywords: { item in
                                             SystemPane.all.first { "pane:\($0.id)" == item.id }?.keywords ?? ""

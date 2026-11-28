@@ -103,7 +103,7 @@ final class SnippetExpander {
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
               let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
-        let element = unsafeBitCast(focused, to: AXUIElement.self)
+        let element = unsafeDowncast(focused, to: AXUIElement.self)
         var subrole: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole) == .success else { return false }
         return (subrole as? String) == (kAXSecureTextFieldSubrole as String)
