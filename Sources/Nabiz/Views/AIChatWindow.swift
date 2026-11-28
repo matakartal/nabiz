@@ -1084,6 +1084,9 @@ private struct FolderInstructionsSheet: View {
     let folder: AIFolder
     let close: () -> Void
     @State private var text = ""
+    /// The linked project's folder; "" for none.
+    @State private var project = ""
+    private let projects = ProjectStore.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
@@ -1097,11 +1100,27 @@ private struct FolderInstructionsSheet: View {
                 .padding(Theme.Spacing.xs)
                 .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
                 .frame(minHeight: 140)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Picker(L("Proje", "Project"), selection: $project) {
+                    Text(L("Yok", "None")).tag("")
+                    // The linked one stays listed even if it's no longer among the projects found.
+                    if !project.isEmpty, !projects.recent.contains(where: { $0.path == project }) {
+                        Text(verbatim: (project as NSString).lastPathComponent).tag(project)
+                    }
+                    ForEach(projects.recent) { item in
+                        Text(verbatim: item.displayName).tag(item.path)
+                    }
+                }
+                Text(L("Projenin adı ve README'sinin başı bu klasördeki sohbetlerde AI'a arka plan olarak gider.",
+                       "The project's name and the start of its README go to the AI as background in this folder's chats."))
+                    .font(Theme.small).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Spacer()
                 Button(L("Vazgeç", "Cancel"), action: close).keyboardShortcut(.cancelAction)
                 Button(L("Kaydet", "Save")) {
                     AIChatStore.shared.setInstructions(folder.id, text)
+                    AIChatStore.shared.setProject(folder.id, project)
                     close()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -1109,7 +1128,12 @@ private struct FolderInstructionsSheet: View {
         }
         .padding(Theme.Spacing.l)
         .frame(width: 440)
-        .onAppear { text = AIChatStore.shared.folders.first { $0.id == folder.id }?.instructions ?? "" }
+        .onAppear {
+            let saved = AIChatStore.shared.folders.first { $0.id == folder.id }
+            text = saved?.instructions ?? ""
+            project = saved?.project ?? ""
+            projects.refresh()
+        }
     }
 }
 

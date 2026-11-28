@@ -166,6 +166,29 @@ struct AIAssistantTests {
         #expect((all + recent).answers == 4)
     }
 
+    @Test func linkedProjectGoesAlongAsBackground() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("nabiz-project-\(UUID().uuidString)")
+            .appendingPathComponent("my-app")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+        // No README yet: the name still goes.
+        #expect(AIProjectContext.block(for: folder.path, small: false).contains("It has no README"))
+        // README.md wins over readme.txt; a long one is cut whole characters only, and says so.
+        let long = String(repeating: "ğ", count: 9_000)
+        try Data(("# My app\n" + long).utf8).write(to: folder.appendingPathComponent("README.md"))
+        try Data("other".utf8).write(to: folder.appendingPathComponent("readme.txt"))
+        #expect(AIProjectContext.readme(in: folder.path)?.lastPathComponent == "README.md")
+        let block = AIProjectContext.block(for: folder.path, small: false)
+        #expect(block.contains("name=\"my-app\"") && block.contains("# My app") && block.contains("[…]"))
+        #expect(!block.contains("\u{FFFD}") && block.utf8.count < AIProjectContext.readmeLimit + 600)
+        #expect(AIProjectContext.block(for: folder.path, small: true).utf8.count < AIProjectContext.smallReadmeLimit + 600)
+        // It reaches the system prompt for a chat in that folder, and nothing for a missing folder or none.
+        let linked = AIFolder(name: "Work", project: folder.path)
+        #expect(AIAssistant.system(for: .claude, folder: linked, about: "").contains("<project name=\"my-app\">"))
+        #expect(AIProjectContext.block(for: folder.path + "-gone", small: false).isEmpty)
+        #expect(AIProjectContext.block(for: nil, small: false).isEmpty)
+    }
+
     @Test func codexReportsUsage() {
         let parser = StreamParser(engine: .codex)
         parser.feed(line(["type": "turn.completed", "usage": ["input_tokens": 18794, "output_tokens": 6]]))
