@@ -70,12 +70,30 @@ struct LauncherFeatureTests {
         model.clipFilter = .links
         _ = model.sections
         #expect(model.builds == first + 2)
+        // A star or a move in favourites rebuilds them whatever the query.
+        model.favoritesChanged += 1
+        _ = model.sections
+        #expect(model.builds == first + 3)
+    }
+
+    @Test("Sound and Bluetooth devices count as changed only when they really differ")
+    func devicesWatched() {
+        let speakers = SoundOutput.Device(id: 1, uid: "a", name: "Speakers")
+        let base = LauncherModel.WatchedDevices(outputs: [speakers], currentOutput: 1, bluetooth: [])
+        #expect(!LauncherModel.devicesChanged(from: nil, to: base))
+        #expect(!LauncherModel.devicesChanged(from: base, to: base))
+        var switched = base
+        switched.currentOutput = 2
+        #expect(LauncherModel.devicesChanged(from: base, to: switched))
+        var paired = base
+        paired.bluetooth = [BluetoothDevices.Device(id: "x", name: "AirPods", connected: true)]
+        #expect(LauncherModel.devicesChanged(from: base, to: paired))
     }
 
     @Test("Windows: front apps first, minimised last, and found again by title and place")
     func windows() {
-        func window(_ pid: pid_t, _ title: String, index: Int = 0, minimized: Bool = false) -> WindowSwitcher.Window {
-            WindowSwitcher.Window(pid: pid, appName: "App \(pid)", appPath: nil, title: title, index: index, minimized: minimized)
+        func window(_ pid: pid_t, _ title: String, index: Int = 0, number: Int = 0, minimized: Bool = false) -> WindowSwitcher.Window {
+            WindowSwitcher.Window(pid: pid, appName: "App \(pid)", appPath: nil, title: title, index: index, number: number, minimized: minimized)
         }
         let list = [window(1, "a"), window(2, "b", minimized: true), window(2, "c"), window(3, "d")]
         #expect(WindowSwitcher.ordered(list, appOrder: [3, 2]).map(\.title) == ["d", "c", "a", "b"])
@@ -83,7 +101,9 @@ struct LauncherFeatureTests {
         #expect(WindowSwitcher.pick(titles: ["Untitled", "Notes", "Untitled"], title: "Untitled", index: 1) == 2)
         #expect(WindowSwitcher.pick(titles: ["Untitled", "Notes"], title: "Untitled", index: 1) == 0)
         #expect(WindowSwitcher.pick(titles: ["Notes"], title: "Untitled", index: 0) == nil)
-        #expect(window(1, "x").id != window(1, "x", index: 1).id)
+        #expect(window(1, "x", number: 7).id != window(1, "x", index: 1, number: 8).id)
+        // A tab renaming its window keeps the row (and the selection on it).
+        #expect(window(1, "Inbox (3)", number: 7).id == window(1, "Inbox (4)", number: 7).id)
         #expect(LauncherModel.asksForWindows("pencere"))
         #expect(LauncherModel.asksForWindows("Windows"))
         #expect(!LauncherModel.asksForWindows("win"))
@@ -127,6 +147,39 @@ struct LauncherFeatureTests {
         #expect(SnippetExpander.match(";ask", prefix: ";", in: [asks]) == nil)
         #expect(SnippetExpander.match(";def", prefix: ";", in: [fallback])?.0.name == "Def")
         #expect(fallback.expanded == "Dear friend")
+    }
+
+    @Test("A named argument repeated keeps its default everywhere it appears")
+    func repeatedArgumentSharesItsDefault() {
+        let snippet = Snippet(keyword: "c", name: "c", text: "{argument name=\"City\" default=\"Ankara\"} and {argument name=\"City\"}")
+        #expect(snippet.arguments == [Snippet.Argument(name: "City", defaultValue: "Ankara")])
+        #expect(snippet.expanded == "Ankara and Ankara")
+        #expect(snippet.expand(values: ["İzmir"]).text == "İzmir and İzmir")
+        let later = Snippet(keyword: "l", name: "l", text: "{argument City} {argument name=\"City\" default=\"Rize\"}")
+        #expect(later.expanded == "Rize Rize")
+    }
+
+    @Test("Only a plain Delete takes one letter back; word, line and forward deletes start over")
+    func expanderDeleteKeys() {
+        #expect(SnippetExpander.effect(of: 51, flags: []) == .backspace)
+        #expect(SnippetExpander.effect(of: 51, flags: .shift) == .backspace)
+        #expect(SnippetExpander.effect(of: 51, flags: .option) == .reset)
+        #expect(SnippetExpander.effect(of: 51, flags: .function) == .reset)
+        #expect(SnippetExpander.effect(of: 51, flags: .command) == .reset)
+        #expect(SnippetExpander.effect(of: 117, flags: .function) == .reset)
+        #expect(SnippetExpander.effect(of: 123, flags: [.function, .numericPad]) == .reset)
+        #expect(SnippetExpander.effect(of: 0, flags: .shift) == .type)
+    }
+
+    @Test("Expansion only fires when the keyword really sits before the cursor")
+    func expanderChecksTheField() {
+        #expect(SnippetExpander.textBeforeCursor("Hello ;sig", location: 10, length: 0, endsWith: ";sig"))
+        #expect(SnippetExpander.textBeforeCursor("x ;sig more", location: 6, length: 0, endsWith: ";sig"))
+        #expect(!SnippetExpander.textBeforeCursor("Hello ;si", location: 9, length: 0, endsWith: ";sig"))
+        #expect(!SnippetExpander.textBeforeCursor("Hello ;sig", location: 10, length: 2, endsWith: ";sig"))
+        #expect(!SnippetExpander.textBeforeCursor("Hi", location: 9, length: 0, endsWith: "Hi"))
+        // Emoji count two UTF-16 units, as Accessibility measures them.
+        #expect(SnippetExpander.textBeforeCursor("👋 ;tr", location: 6, length: 0, endsWith: ";tr"))
     }
 
     @Test("A text preview is the first lines, without a line cut off by the byte limit")

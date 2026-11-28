@@ -20,12 +20,17 @@ struct Snippet: Codable, Identifiable, Equatable, Sendable {
         var defaultValue: String?
     }
 
-    /// The values to ask for, in the order they first appear.
+    /// The values to ask for, in the order they first appear. A named one repeated takes the first default given to
+    /// any of its copies, so `{argument name="City" default="Ankara"}… {argument name="City"}` fills both.
     var arguments: [Argument] {
         var list: [Argument] = []
         for match in text.matches(of: Self.placeholder) {
             guard let argument = Self.argument(String(match.output.1)) else { continue }
-            if argument.name == nil || !list.contains(where: { $0.name == argument.name }) { list.append(argument) }
+            if let name = argument.name, let index = list.firstIndex(where: { $0.name == name }) {
+                if list[index].defaultValue == nil { list[index].defaultValue = argument.defaultValue }
+            } else {
+                list.append(argument)
+            }
         }
         return list
     }
@@ -69,7 +74,9 @@ struct Snippet: Codable, Identifiable, Equatable, Sendable {
                     unnamedSeen += 1
                 }
                 let value = index.flatMap { values.indices.contains($0) ? values[$0] : nil } ?? ""
-                result += value.isEmpty ? argument.defaultValue ?? "" : value
+                // A named one uses its shared default (see `arguments`), whichever copy this is.
+                let fallback = index.map { asked[$0].defaultValue } ?? argument.defaultValue
+                result += value.isEmpty ? fallback ?? "" : value
             }
         }
         result += text[position...]

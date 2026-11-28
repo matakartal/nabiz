@@ -12,6 +12,10 @@ final class SnippetExpander {
     private var keyMonitor: Any?
     private var mouseMonitor: Any?
     private var appObserver: NSObjectProtocol?
+    private var inputSourceObserver: NSObjectProtocol?
+    /// An input method (Japanese, Chinese, Korean…) is on: what it composes isn't the letters typed, so keywords are
+    /// not watched for until a plain keyboard layout is back.
+    private var composing = false
     /// The letters typed since the last click, app switch or non-typing key.
     private var typed = ""
     /// Our own backspaces and paste are passing through: not typing.
@@ -29,12 +33,21 @@ final class SnippetExpander {
             let keyCode = event.keyCode, flags = event.modifierFlags, characters = event.characters
             MainActor.assumeIsolated { SnippetExpander.shared.typedKey(keyCode, flags: flags, characters: characters) }
         }
-        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
+        // A click or a drag can move the cursor anywhere, so what was typed before no longer sits in front of it.
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseDragged]) { _ in
             MainActor.assumeIsolated { SnippetExpander.shared.typed = "" }
         }
         appObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
                                                                         object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { SnippetExpander.shared.typed = "" }
+        }
+        composing = Self.inputMethodIsOn()
+        inputSourceObserver = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                SnippetExpander.shared.composing = SnippetExpander.inputMethodIsOn()
+                SnippetExpander.shared.typed = ""
+            }
         }
     }
 
@@ -44,28 +57,51 @@ final class SnippetExpander {
         mouseMonitor = nil
         if let appObserver { NSWorkspace.shared.notificationCenter.removeObserver(appObserver) }
         appObserver = nil
+        if let inputSourceObserver { DistributedNotificationCenter.default().removeObserver(inputSourceObserver) }
+        inputSourceObserver = nil
         typed = ""
     }
 
     private func typedKey(_ keyCode: UInt16, flags: NSEvent.ModifierFlags, characters: String?) {
         guard !expanding else { return }
-        // Shortcuts, arrows, Return, Tab and Escape end the word being typed.
-        if !flags.intersection([.command, .control]).isEmpty { typed = ""; return }
-        switch Int(keyCode) {
-        case kVK_Delete:
-            if !typed.isEmpty { typed.removeLast() }
-            return
-        case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Tab, kVK_Escape, kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow,
-             kVK_Home, kVK_End, kVK_PageUp, kVK_PageDown, kVK_ForwardDelete:
-            typed = ""
-            return
-        default: break
+        if composing { typed = ""; return }
+        switch Self.effect(of: keyCode, flags: flags) {
+        case .reset: typed = ""; return
+        case .backspace: if !typed.isEmpty { typed.removeLast() }; return
+        case .type: break
         }
         guard let characters, !characters.isEmpty else { return }
         typed = String((typed + characters).suffix(Self.keep))
         guard let (snippet, length) = Self.match(typed, prefix: Prefs.string(Prefs.snippetPrefix), in: LauncherStore.shared.snippets) else { return }
+        let trigger = String(typed.suffix(length))
         typed = ""
-        expand(snippet, replacing: length)
+        expand(snippet, trigger: trigger)
+    }
+
+    enum KeyEffect: Equatable { case type, backspace, reset }
+
+    /// What a key does to the word being typed. Only a plain (or Shift) Delete takes one letter back: ⌥⌫ takes a
+    /// word, ⌘⌫ a line and Fn-⌫ the letter after the cursor, so after those the letters kept no longer match the
+    /// field, and a later keyword would take out too much. Shortcuts, arrows, Return, Tab and Escape end the word.
+    static func effect(of keyCode: UInt16, flags: NSEvent.ModifierFlags) -> KeyEffect {
+        if !flags.intersection([.command, .control]).isEmpty { return .reset }
+        switch Int(keyCode) {
+        case kVK_Delete:
+            return flags.intersection([.option, .function]).isEmpty ? .backspace : .reset
+        case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Tab, kVK_Escape, kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow,
+             kVK_Home, kVK_End, kVK_PageUp, kVK_PageDown, kVK_ForwardDelete:
+            return .reset
+        default:
+            return .type
+        }
+    }
+
+    /// The selected input source composes text (an input method) rather than being a plain keyboard layout.
+    private static func inputMethodIsOn() -> Bool {
+        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let type = TISGetInputSourceProperty(source, kTISPropertyInputSourceType) else { return false }
+        let value = Unmanaged<CFString>.fromOpaque(type).takeUnretainedValue() as String
+        return value == (kTISTypeKeyboardInputMode as String) || value == (kTISTypeKeyboardInputMethodWithoutModes as String)
     }
 
     /// The snippet whose prefix + keyword ends what was typed (the longest, if several do), and how many characters
@@ -84,32 +120,74 @@ final class SnippetExpander {
         return hits.max { $0.1 < $1.1 }
     }
 
-    private func expand(_ snippet: Snippet, replacing count: Int) {
-        guard !IsSecureEventInputEnabled(), !Self.focusIsSecure(), !Self.frontIsExcluded() else { return }
+    private func expand(_ snippet: Snippet, trigger: String) {
+        guard !IsSecureEventInputEnabled(), !Self.frontIsExcluded() else { return }
         // Arguments take their defaults; {selection} is empty, since typing the keyword replaced any selection.
         let (text, back) = snippet.expandedWithCursor
         expanding = true
         Task {
+            defer { expanding = false }
             // Let the last letter land before taking the keyword back out.
             try? await Task.sleep(for: .milliseconds(30))
-            for _ in 0..<count { Paster.key(CGKeyCode(kVK_Delete)) }
+            // Asked off the main thread: a busy app answering slowly mustn't stall typing everywhere.
+            guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                  await Task.detached(operation: { Self.focusAccepts(trigger, pid: pid) }).value else { return }
+            for _ in 0..<trigger.count { Paster.key(CGKeyCode(kVK_Delete)) }
             try? await Task.sleep(for: .milliseconds(40))
             Paster.paste(text, cursorBack: back, delay: .zero)
             try? await Task.sleep(for: .milliseconds(300))
-            expanding = false
         }
     }
 
-    /// The field with the cursor is a password field.
-    private static func focusIsSecure() -> Bool {
-        let system = AXUIElementCreateSystemWide()
+    /// The cursor is in a text field that isn't a password field and, when the app tells, the keyword really sits
+    /// right before the cursor. Anything unclear (no answer, a list, a canvas, a game) means no: backspaces sent
+    /// there would delete the wrong things.
+    nonisolated private static func focusAccepts(_ trigger: String, pid: pid_t) -> Bool {
+        // A hung app gets a fifth of a second, not the six-second default. Asked of the app in front rather than the
+        // system-wide element, whose timeout would change every other Accessibility call too.
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.2)
         var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
               let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
         let element = unsafeDowncast(focused, to: AXUIElement.self)
-        var subrole: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole) == .success else { return false }
-        return (subrole as? String) == (kAXSecureTextFieldSubrole as String)
+        AXUIElementSetMessagingTimeout(element, 0.2)
+        if string(element, kAXSubroleAttribute) == (kAXSecureTextFieldSubrole as String) { return false }
+        let textRoles = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"] as [String]
+        let textRole = string(element, kAXRoleAttribute).map(textRoles.contains) == true
+        let hasCursor = settable(element, kAXSelectedTextRangeAttribute)
+        let value = string(element, kAXValueAttribute)
+        // A settable value alone could be a slider's number; it has to be text.
+        guard textRole || hasCursor || (value != nil && settable(element, kAXValueAttribute)) else { return false }
+        var rangeValue: CFTypeRef?
+        var range = CFRange()
+        guard let value,
+              AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
+              let rangeValue, CFGetTypeID(rangeValue) == AXValueGetTypeID(),
+              AXValueGetValue(unsafeDowncast(rangeValue, to: AXValue.self), .cfRange, &range) else {
+            // Some editors don't share their text or cursor; a field that says it is one is still one to type in.
+            return textRole || hasCursor
+        }
+        return textBeforeCursor(value, location: range.location, length: range.length, endsWith: trigger)
+    }
+
+    /// The text up to the cursor (`location` in UTF-16 units, as Accessibility gives it) ends with `trigger`, and
+    /// nothing is selected.
+    nonisolated static func textBeforeCursor(_ value: String, location: Int, length: Int, endsWith trigger: String) -> Bool {
+        let text = value as NSString
+        guard length == 0, location >= 0, location <= text.length else { return false }
+        return text.substring(to: location).hasSuffix(trigger)
+    }
+
+    nonisolated private static func string(_ element: AXUIElement, _ attribute: String) -> String? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
+        return value as? String
+    }
+
+    nonisolated private static func settable(_ element: AXUIElement, _ attribute: String) -> Bool {
+        var settable: DarwinBoolean = false
+        return AXUIElementIsAttributeSettable(element, attribute as CFString, &settable) == .success && settable.boolValue
     }
 
     /// Password managers and the apps the clipboard history skips.
