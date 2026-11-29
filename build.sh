@@ -9,8 +9,18 @@
 #   SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
 #   NOTARY_PROFILE="nabiz"   # created once with: xcrun notarytool store-credentials nabiz
 # and run ./build.sh dmg — the app and the DMG are signed with the hardened runtime and notarized.
+#
+# On your own Mac, put that line in build.local (not in git) and every build is signed the same way:
+#   SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+# macOS ties Screen Recording and Accessibility permissions to the signature, so a build signed differently
+# (or ad-hoc) looks like another app and the permission has to be turned off and on again.
 set -euo pipefail
 cd "$(dirname "$0")"
+
+if [[ -z "${SIGN_IDENTITY:-}" && -f build.local ]]; then
+    # shellcheck source=/dev/null
+    source build.local
+fi
 
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist)
 APP="build/Nabiz.app"
@@ -31,7 +41,8 @@ cp Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 if [[ "$IDENTITY" == "-" ]]; then
-    codesign --force --sign - "$APP" >/dev/null
+    # Ad-hoc: required to be just this bundle ID, so the permissions given to one build carry over to the next.
+    codesign --force --sign - -r='designated => identifier "app.nabiz.menubar"' "$APP" >/dev/null
 else
     codesign --force --options runtime --timestamp --entitlements Nabiz.entitlements --sign "$IDENTITY" "$APP"
 fi
