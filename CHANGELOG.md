@@ -27,6 +27,29 @@
 - **File shelf:** shake the pointer while dragging files and a shelf opens under it; drop them, find where they go,
   then drag them all or one by one out of it. The files stay where they are. Settings → Extensions, or "shelf" in the
   launcher.
+- **Screenshots, more control:** after dragging an area it stays up to fine-tune — handles, arrows (⇧ for 10 px),
+  the size in pixels — and ↩ takes it (or turn on "Capture as soon as I let go"). Lock it to 1:1, 4:3, 16:9, 9:16 or
+  a fixed size, take the previous area again (P, or its own shortcut), and give window, whole screen, previous area
+  and scrolling capture shortcuts of their own (off by default). Window shots are the real window, with or without
+  its shadow, nothing covering it.
+- **Scrolling capture:** pick an area and Nabız scrolls the page under it and joins the pieces into one long picture.
+- **Recent screenshots:** the last 30 are kept on this Mac (never of password apps) — in Settings → Screenshots and
+  by typing "screenshots" in the launcher. Save folder, PNG / JPEG / HEIC with a quality, the app's name in the file
+  name, the shutter sound and how long the thumbnail stays are now settings.
+- **Hide sensitive info:** one click in the editor covers emails, phone numbers, card numbers, IBANs, IP addresses
+  and keys with black boxes; pixelate is now coarse enough that it can't be read back. The editor zooms (⌘+ ⌘− ⌘0,
+  pinch) and pans.
+- **Screen recording, safer:** pause and resume from the menu bar dot (right-click), or discard and record again. A
+  full disk, sleep, an unplugged display, quitting or even a crash keep what was recorded; the next launch puts a
+  cut-off recording back in the list. Locking the screen pauses. Password apps and notification banners stay out of
+  recordings, nothing typed in a password field is noted, and captions are only made on this Mac. The countdown can
+  be 0–10 s and ⎋ cancels it; a longest length, the camera and the microphone can be picked in Settings.
+- **Recording export:** H.264, HEVC or ProRes, 30 or 60 fps, 720p, and sizes for YouTube, Shorts / Reels / TikTok
+  and Instagram; captions as SRT or VTT; "Clean up the microphone" takes out hum and hiss between words. Record every
+  window of one app.
+- **AI apps and the screen:** screenshots and recordings over MCP need the Screen switch, never show password apps or
+  Nabız's own panel, and a recording counts down on screen first, so you can refuse it with ⎋.
+- **VoiceOver and Reduce Motion** across the screenshot and recording editors, the timeline and the recording bar.
 
 ## 1.12.0
 

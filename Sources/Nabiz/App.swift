@@ -323,6 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HotKey.update(.dictation, enabled: Prefs.bool(Prefs.dictationHotkey))
         HotKey.update(.screenshot, enabled: Prefs.bool(Prefs.shotHotkey))
         HotKey.update(.record, enabled: Prefs.bool(Prefs.recHotkey))
+        HotKey.updateScreenshotShortcuts()
         HotKey.update(.ai, enabled: Prefs.bool(Prefs.aiHotkey) && Prefs.bool(Prefs.aiAsk))
         HotKey.update(.aiChat, enabled: Prefs.bool(Prefs.aiChatHotkey))
         for shortcut in HotKey.Shortcut.windows { HotKey.update(shortcut, enabled: Prefs.bool(Prefs.windowHotkeys)) }

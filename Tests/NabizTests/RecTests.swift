@@ -152,4 +152,31 @@ struct RecTests {
         }
         #expect(tools.allSatisfy { JSONSerialization.isValidJSONObject($0.descriptor) })
     }
+
+    @Test func pausesAreLeftOutOfTheTimeline() {
+        let pauses = [(start: 110.0, end: 120.0), (start: 130.0, end: 135.0)]
+        // Before any pause: seconds from the first frame.
+        #expect(RecPauses.shift(105, first: 100, pauses: pauses) == 5)
+        // Inside a pause: dropped.
+        #expect(RecPauses.shift(115, first: 100, pauses: pauses) == nil)
+        // After both: the 15 paused seconds don't count.
+        #expect(RecPauses.shift(140, first: 100, pauses: pauses) == 25)
+        #expect(RecPauses.total(pauses) == 15)
+    }
+
+    @Test func stopReasonsReadInsideASentence() {
+        #expect(RecControl.describe(RecError.sleep).first?.isLowercase == true)
+        // A full disk from the writer is said plainly, whatever its code.
+        let full = NSError(domain: NSPOSIXErrorDomain, code: 28)
+        #expect(RecControl.describe(full) == RecError.lowDisk.errorDescription)
+        #expect(RecError.maxLength(10).errorDescription?.contains("10") == true)
+    }
+
+    @Test func privateAppsIncludePasswordManagersAndBanners() {
+        let bundles = ScreenPrivacy.privateBundles(includeNotifications: true)
+        #expect(bundles.contains("com.1password.1password"))
+        #expect(bundles.contains("com.apple.notificationcenterui"))
+        #expect(!ScreenPrivacy.privateBundles(includeNotifications: false).contains("com.apple.notificationcenterui"))
+        #expect(!bundles.contains(""))
+    }
 }

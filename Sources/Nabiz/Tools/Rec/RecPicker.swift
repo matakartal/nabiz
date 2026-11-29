@@ -33,6 +33,14 @@ enum RecPicker {
             }
         }
         refresh()
+        // The picker is drawn, not made of controls: say what it wants.
+        let hint = switch target {
+        case .screen: L("Kaydedilecek ekrana tıkla ya da ↩ bas", "Click the screen to record, or press Return")
+        case .window: L("Kaydedilecek pencereye tıkla", "Click the window to record")
+        case .area: L("Kaydedilecek alanı çiz, sonra ↩ bas", "Draw the area to record, then press Return")
+        }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: hint, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     static func close() {

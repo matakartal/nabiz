@@ -119,6 +119,14 @@ final class ShotEditorController: NSObject, NSWindowDelegate {
                     toast(L("Metin bulunamadı", "No text found"))
                 }
             }
+        case .redact:
+            toast(L("Aranıyor…", "Looking…"))
+            Task { [weak self] in
+                guard let self else { return }
+                let count = await ShotRedact.hideSensitive(in: doc)
+                toast(count == 0 ? L("Hassas bilgi bulunamadı", "Nothing sensitive found")
+                                 : L("\(count) yer gizlendi; her biri taşınıp silinebilir", "\(count) hidden; each can be moved or removed"))
+            }
         case .pin:
             if let image = ShotRenderer.exportImage(doc) { ShotPin.show(image, doc: doc) }
         case .share:
@@ -171,6 +179,7 @@ struct ShotEditorView: View {
     @Bindable var doc: ShotDocument
     let perform: (ShotAction) -> Void
     @AppStorage("panelStyle") private var style = "material"
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
@@ -191,10 +200,10 @@ struct ShotEditorView: View {
                             .overlay(Capsule().strokeBorder(Theme.hairline))
                             .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
                             .padding(.top, Theme.Spacing.m)
-                            .transition(.move(edge: .top).combined(with: .opacity))
+                            .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                     }
                 }
-                .animation(.spring(duration: 0.3), value: doc.toast)
+                .animation(reduceMotion ? nil : .spring(duration: 0.3), value: doc.toast)
                 Rectangle().fill(Theme.hairline).frame(height: 1)
                 bottomBar.frame(height: 44)
             }
@@ -226,6 +235,8 @@ struct ShotEditorView: View {
                 if doc.framePanel && !doc.background.enabled { doc.setBackground { $0.enabled = true } }
             }
             BarButton(symbol: "text.viewfinder", help: L("Metni kopyala  ⇧⌘C", "Copy text  ⇧⌘C")) { perform(.copyText) }
+            BarButton(symbol: "eye.slash", help: L("Hassas bilgileri gizle (e-posta, telefon, kart, IBAN, IP, anahtar)",
+                                                   "Hide sensitive info (email, phone, card, IBAN, IP, keys)")) { perform(.redact) }
             BarButton(symbol: "pin", help: L("Ekrana sabitle  ⌘P", "Pin to screen  ⌘P")) { perform(.pin) }
             BarButton(symbol: "square.and.arrow.up", help: L("Paylaş", "Share")) { perform(.share) }
             ShotDragHandle(doc: doc)
@@ -336,7 +347,7 @@ struct ShotEditorView: View {
             ForEach(Array(ShotBackground.presets.enumerated()), id: \.offset) { index, pair in
                 ShotSwatch(fill: AnyShapeStyle(LinearGradient(colors: [Color(nsColor: pair.0.nsColor), Color(nsColor: pair.1.nsColor)],
                                                               startPoint: .topLeading, endPoint: .bottomTrailing)),
-                           selected: doc.background.preset == index, help: "") {
+                           selected: doc.background.preset == index, help: L("Arka plan \(index + 1)", "Background \(index + 1)")) {
                     doc.setBackground { $0.preset = index; $0.enabled = true }
                 }
             }
@@ -375,6 +386,8 @@ struct ShotToolButton: View {
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(help)
+        .accessibilityAddTraits(active ? .isSelected : [])
         .onHover { hovering = $0 }
     }
 }
@@ -397,6 +410,8 @@ struct ShotSwatch: View {
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(help)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -448,6 +463,9 @@ final class ShotDragView: NSView, NSDraggingSource {
     override init(frame: NSRect) {
         super.init(frame: frame)
         toolTip = L("Sürükleyip bırak", "Drag and drop")
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(L("Dosya olarak sürükle", "Drag as a file"))
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
@@ -500,6 +518,25 @@ final class ShotDragView: NSView, NSDraggingSource {
     /// For the thumbnail: a click that isn't a drag, and a drag that landed somewhere.
     var onClick: (() -> Void)?
     var onDragEnd: (() -> Void)?
+    /// A right-click menu, when given.
+    var menuItems: [(title: String, action: () -> Void)] = []
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard !menuItems.isEmpty else { return nil }
+        let menu = NSMenu()
+        for (index, entry) in menuItems.enumerated() {
+            let item = NSMenuItem(title: entry.title, action: #selector(pickMenuItem(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func pickMenuItem(_ sender: NSMenuItem) {
+        guard menuItems.indices.contains(sender.tag) else { return }
+        menuItems[sender.tag].action()
+    }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         if operation != [] { onDragEnd?() }

@@ -85,6 +85,56 @@ enum RecCaptions {
     }
 }
 
+/// Captions as a file next to the video (SRT for most players and sites, WebVTT for the web). Lines are moved
+/// onto the exported video's own clock: the trimmed start is 0, speed-ups are squeezed, and a line said entirely
+/// inside a cut or outside the trim is left out.
+enum RecSubtitles {
+    /// The lines on the exported timeline, in order.
+    static func played(_ captions: [RecCaption], edit: RecEdit, duration: Double) -> [RecCaption] {
+        let map = RecTimeMap(edit.timeSegments, duration: duration)
+        let first = max(0, edit.trimStart)
+        let last = edit.trimEnd > edit.trimStart ? min(edit.trimEnd, duration) : duration
+        let zero = map.played(first)
+        return captions.sorted { $0.start < $1.start }.compactMap { line in
+            let start = max(line.start, first), end = min(line.end, last)
+            guard end > start else { return nil }
+            let from = map.played(start) - zero, to = map.played(end) - zero
+            // Under a hundredth of a second left: the line was cut out.
+            guard to - from >= 0.01 else { return nil }
+            return RecCaption(id: line.id, start: from, end: to, text: line.text)
+        }
+    }
+
+    /// "00:01:02,345" (SRT) or "00:01:02.345" (WebVTT).
+    static func stamp(_ seconds: Double, separator: String) -> String {
+        let total = Int((max(0, seconds) * 1000).rounded())
+        let ms = total % 1000, s = total / 1000
+        return String(format: "%02d:%02d:%02d%@%03d", s / 3600, s / 60 % 60, s % 60, separator, ms)
+    }
+
+    static func srt(_ lines: [RecCaption]) -> String {
+        lines.enumerated().map { index, line in
+            "\(index + 1)\n\(stamp(line.start, separator: ",")) --> \(stamp(line.end, separator: ","))\n\(clean(line.text))\n"
+        }.joined(separator: "\n")
+    }
+
+    static func vtt(_ lines: [RecCaption]) -> String {
+        "WEBVTT\n\n" + lines.map { line in
+            "\(stamp(line.start, separator: ".")) --> \(stamp(line.end, separator: "."))\n\(clean(line.text, web: true))\n"
+        }.joined(separator: "\n")
+    }
+
+    /// One line of text: a blank line would end the cue early, and WebVTT reads "-->", "<" and "&" as markup.
+    private static func clean(_ text: String, web: Bool = false) -> String {
+        var text = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+        if web {
+            text = text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: "-->", with: "→")
+        }
+        return text.isEmpty ? " " : text
+    }
+}
+
 final class UncheckedBox<T>: @unchecked Sendable {
     let value: T
     init(_ value: T) { self.value = value }

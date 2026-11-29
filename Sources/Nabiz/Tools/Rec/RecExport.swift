@@ -3,29 +3,119 @@ import AppKit
 import AVFoundation
 import UniformTypeIdentifiers
 
-/// Turning a styled recording into a file: MP4 at the recording's own size, 4K or 1080p, or a GIF at the frame
-/// rate and width picked in the export menu. Cancelling the task stops it and removes the half-written file.
+/// Turning a styled recording into a file: H.264, HEVC or ProRes at the recording's own size, 4K, 1080p, 720p or a
+/// social site's exact size, or a GIF at the frame rate and width picked in the export menu. Cancelling the task
+/// stops it and removes the half-written file.
 @MainActor
 enum RecExport {
     enum Kind: String, CaseIterable, Identifiable {
-        case original, uhd, hd, gif
+        case original, uhd, hd, sd, gif
         var id: String { rawValue }
 
-        var title: String {
+        /// The size alone ("4K"); the menu puts the container in front of it.
+        var size: String {
             switch self {
-            case .original: L("MP4 · tam boyut", "MP4 · full size")
-            case .uhd: "MP4 · 4K"
-            case .hd: "MP4 · 1080p"
+            case .original: L("tam boyut", "full size")
+            case .uhd: "4K"
+            case .hd: "1080p"
+            case .sd: "720p"
             case .gif: "GIF"
             }
         }
+
+        var title: String { self == .gif ? "GIF" : "MP4 · \(size)" }
 
         var maxWidth: CGFloat? {
             switch self {
             case .original: nil
             case .uhd: 3840
             case .hd: 1920
+            case .sd: 1280
             case .gif: CGFloat(GIFOptions.saved.width)
+            }
+        }
+    }
+
+    /// How the video is encoded. H.264 plays everywhere; HEVC is about half the size on newer devices; ProRes is
+    /// large but keeps every detail for a video editor, and only goes in a QuickTime file.
+    enum Codec: String, CaseIterable, Identifiable {
+        case h264, hevc, prores
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .h264: L("H.264 · her yerde oynar", "H.264 · plays everywhere")
+            case .hevc: L("HEVC · daha küçük", "HEVC · smaller")
+            case .prores: L("ProRes 422 · düzenleme için (.mov)", "ProRes 422 · for editing (.mov)")
+            }
+        }
+
+        var preset: String {
+            switch self {
+            case .h264: AVAssetExportPresetHighestQuality
+            case .hevc: AVAssetExportPresetHEVCHighestQuality
+            case .prores: AVAssetExportPresetAppleProRes422LPCM
+            }
+        }
+
+        var fileType: AVFileType { self == .prores ? .mov : .mp4 }
+        var fileExtension: String { self == .prores ? "mov" : "mp4" }
+        /// "MP4" or "MOV", in front of the size in the menu.
+        var container: String { fileExtension.uppercased() }
+    }
+
+    /// The codec and frame rate of a video export; remembered for the next one.
+    struct VideoOptions: Equatable {
+        var codec: Codec
+        var fps: Int
+
+        static let rates = [30, 60]
+        /// What Copy and the AI tools always use: plays anywhere it's pasted.
+        static let standard = VideoOptions(codec: .h264, fps: 60)
+        private static let codecKey = "rec.videoCodec", fpsKey = "rec.videoFPS"
+
+        /// Saved values, with anything unknown (an older version, a hand-edited default) back to the standard.
+        static func read(codec: String?, fps: Int) -> VideoOptions {
+            VideoOptions(codec: codec.flatMap(Codec.init(rawValue:)) ?? standard.codec, fps: rates.contains(fps) ? fps : standard.fps)
+        }
+
+        static var saved: VideoOptions {
+            read(codec: UserDefaults.standard.string(forKey: codecKey), fps: UserDefaults.standard.integer(forKey: fpsKey))
+        }
+
+        func save() {
+            UserDefaults.standard.set(codec.rawValue, forKey: Self.codecKey)
+            UserDefaults.standard.set(fps, forKey: Self.fpsKey)
+        }
+    }
+
+    /// Ready-made shapes for sharing: the frame's shape and the exact size the sites ask for, in one go.
+    enum Social: String, CaseIterable, Identifiable {
+        case youtube, vertical, square
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .youtube: "YouTube · 1920×1080"
+            case .vertical: "Shorts, Reels, TikTok · 1080×1920"
+            case .square: L("Instagram gönderisi · 1080×1080", "Instagram post · 1080×1080")
+            }
+        }
+
+        /// One of `RecStyle.aspect`'s shapes.
+        var aspect: String {
+            switch self {
+            case .youtube: "16:9"
+            case .vertical: "9:16"
+            case .square: "1:1"
+            }
+        }
+
+        var size: CGSize {
+            switch self {
+            case .youtube: CGSize(width: 1920, height: 1080)
+            case .vertical: CGSize(width: 1080, height: 1920)
+            case .square: CGSize(width: 1080, height: 1080)
             }
         }
     }
@@ -98,24 +188,30 @@ enum RecExport {
     }
 
     /// Exports, or throws why not. A cancelled task stops the export and leaves no partial file behind.
+    /// `social` sets the frame's shape and the exact output size, whatever `kind` says.
     static func export(_ meta: RecMeta, edit: RecEdit, kind: Kind, to url: URL? = nil, gif: GIFOptions = .saved,
+                       video: VideoOptions = .standard, social: Social? = nil,
                        progress: @escaping @MainActor (Double) -> Void) async throws -> URL {
+        var edit = edit
+        if let social { edit.style.aspect = social.aspect }
         guard let built = await RecPlan.build(meta: meta, speeds: RecTimeMap(edit.timeSegments, duration: meta.duration).speeds,
                                               clickSound: edit.style.clickSound, keySound: edit.style.keySound) else {
             throw Failure.failed(L("Kaydın dosyası okunamadı", "Couldn't read the recording's file"))
         }
         try Task.checkCancellation()
-        let plan = RecPlan(meta: meta, edit: edit, maxWidth: kind == .gif ? CGFloat(gif.width) : kind.maxWidth)
+        let plan = social.map { RecPlan(meta: meta, edit: edit, maxWidth: nil, size: $0.size) }
+            ?? RecPlan(meta: meta, edit: edit, maxWidth: kind == .gif ? CGFloat(gif.width) : kind.maxWidth)
         // The kept part, moved onto the sped-up timeline.
         let start = plan.map.played(max(0, edit.trimStart))
         let end = plan.map.played(edit.trimEnd > edit.trimStart ? edit.trimEnd : meta.duration)
         let range = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600), end: CMTime(seconds: end, preferredTimescale: 600))
-        let output = url ?? newFile(kind == .gif ? "gif" : "mp4")
+        let looping = kind == .gif && social == nil ? gif : nil
+        let output = url ?? newFile(looping != nil ? "gif" : video.codec.fileExtension)
         do {
-            if kind == .gif {
-                try await Self.gif(built: built, plan: plan, range: range, fps: Double(gif.fps), to: output, progress: progress)
+            if let looping {
+                try await Self.gif(built: built, plan: plan, range: range, fps: Double(looping.fps), to: output, progress: progress)
             } else {
-                try await mp4(built: built, plan: plan, style: edit.style, range: range, to: output, progress: progress)
+                try await movie(built: built, plan: plan, style: edit.style, video: video, range: range, to: output, progress: progress)
             }
             return output
         } catch {
@@ -125,18 +221,19 @@ enum RecExport {
         }
     }
 
-    private static func mp4(built: RecPlan.Built, plan: RecPlan, style: RecStyle, range: CMTimeRange, to output: URL,
-                            progress: @escaping @MainActor (Double) -> Void) async throws {
-        guard let session = AVAssetExportSession(asset: built.asset, presetName: AVAssetExportPresetHighestQuality) else {
-            throw Failure.failed(L("Video dışa aktarılamıyor", "This video can't be exported"))
+    private static func movie(built: RecPlan.Built, plan: RecPlan, style: RecStyle, video: VideoOptions, range: CMTimeRange, to output: URL,
+                              progress: @escaping @MainActor (Double) -> Void) async throws {
+        guard let session = AVAssetExportSession(asset: built.asset, presetName: video.codec.preset),
+              session.supportedFileTypes.contains(video.codec.fileType) else {
+            throw Failure.failed(L("Video bu biçimde dışa aktarılamıyor", "This video can't be exported in this format"))
         }
-        session.videoComposition = plan.composition(for: built)
+        session.videoComposition = plan.composition(for: built, fps: video.fps)
         session.audioTimePitchAlgorithm = .spectral
         session.audioMix = built.audioMix(style)
         session.outputURL = output
-        session.outputFileType = .mp4
+        session.outputFileType = video.codec.fileType
         session.timeRange = range
-        session.shouldOptimizeForNetworkUse = true
+        session.shouldOptimizeForNetworkUse = video.codec.fileType == .mp4
         let box = SessionBox(session)
         let poll = Timer(timeInterval: 0.2, repeats: true) { _ in
             MainActor.assumeIsolated { progress(Double(box.session.progress)) }

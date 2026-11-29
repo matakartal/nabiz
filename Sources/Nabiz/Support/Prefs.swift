@@ -222,6 +222,28 @@ enum Prefs {
     static let shotAfter = "shotAfter"
     /// A picked window keeps macOS's shadow around it.
     static let shotWindowShadow = "shotWindowShadow"
+    /// An area is taken as soon as the drag ends, instead of staying adjustable until ↩.
+    static let shotInstant = "shotInstant"
+    /// Shortcuts of their own for a window, the whole screen, the previous area and a scrolling capture (off).
+    static let shotWindowHotkey = "shotWindowHotkey"
+    static let shotScreenHotkey = "shotScreenHotkey"
+    static let shotPreviousHotkey = "shotPreviousHotkey"
+    static let shotScrollHotkey = "shotScrollHotkey"
+    /// A fixed size the picker offers besides its presets, as "1600x900" in pixels; empty for none.
+    static let shotCustomSize = "shotCustomSize"
+    /// Recent screenshots kept in Application Support (never of password apps), how many, and forgotten after 30 days.
+    static let shotHistory = "shotHistory"
+    static let shotHistoryKeep = "shotHistoryKeep"
+    /// Where saved screenshots go; empty is macOS's own screenshot folder.
+    static let shotFolder = "shotFolder"
+    /// "system" (macOS's screenshot type), "png", "jpg" or "heic"; the quality, 0.5 to 1, for jpg and heic.
+    static let shotFormat = "shotFormat"
+    static let shotQuality = "shotQuality"
+    /// File names end with the app the screenshot was taken in.
+    static let shotNameApp = "shotNameApp"
+    static let shotSound = "shotSound"
+    /// Seconds the thumbnail stays after a capture: 5, 10, or 0 for until it is closed.
+    static let shotThumbDelay = "shotThumbDelay"
     /// ⌃⌥R: start or stop a screen recording.
     static let recHotkey = "recHotkey"
     /// Password managers, the apps kept out of the clipboard and notification banners stay out of recordings.
@@ -314,7 +336,9 @@ enum Prefs {
             noteOnTop: true, noteHotkey: true, notesApp: "nabiz",
             pomodoroWork: 25, pomodoroShort: 5, pomodoroLong: 15, pomodoroLongEvery: 4, pomodoroAuto: true, pomodoroFocus: true,
             focusBlocked: "", focusHideOthers: false, focusHideDesktop: false, focusShortcutOn: "", focusShortcutOff: "", focusBlockSites: false, focusSites: "", mcpEnabled: false, mcpCommands: true, mcpNotes: true, mcpClipboard: false, mcpClipboardNow: false, mcpScreen: false, mcpScripts: false,
-            calendarEnabled: false, calendarHidden: "", calendarAlert: true, dictationHotkey: false, shotHotkey: true, shotAfter: "preview", shotWindowShadow: true, recHotkey: true, recHidePrivate: true, recCountdown: 3, recMaxMinutes: 0, recCamera: "", recMicrophone: "", dictationLanguage: "system", autoBackup: false,
+            calendarEnabled: false, calendarHidden: "", calendarAlert: true, dictationHotkey: false, shotHotkey: true, shotAfter: "preview", shotWindowShadow: true, shotInstant: false, shotWindowHotkey: false, shotScreenHotkey: false, shotPreviousHotkey: false,
+            shotScrollHotkey: false, shotCustomSize: "", shotHistory: true, shotHistoryKeep: 30, shotFolder: "", shotFormat: "system",
+            shotQuality: 0.85, shotNameApp: false, shotSound: true, shotThumbDelay: 10, recHotkey: true, recHidePrivate: true, recCountdown: 3, recMaxMinutes: 0, recCamera: "", recMicrophone: "", dictationLanguage: "system", autoBackup: false,
             downloadQuality: "best", downloadFolder: "",
             appearanceMode: "system", fontDesign: "standard", density: "normal", meterStyle: "thin",
             barSymbol: "gauge.with.dots.needle.33percent", customAccent: "#1DB954", sectionOrder: "",

@@ -133,6 +133,8 @@ enum HotKey {
         case launcher = 1, panel = 2, clipboard = 3, note = 4, ai = 5, dictation = 6, screenshot = 7, aiChat = 8, record = 9
         case leftHalf = 10, rightHalf, topHalf, bottomHalf, maximize, center
         case topLeft, topRight, bottomLeft, bottomRight, restore, nextDisplay, previousDisplay, tileAll
+        // Screenshot modes of their own; each off until turned on in Settings → Screenshots.
+        case shotWindow = 40, shotScreen, shotPrevious, shotScroll
 
         var key: Int {
             switch self {
@@ -145,6 +147,10 @@ enum HotKey {
             case .dictation: kVK_ANSI_D
             case .screenshot: kVK_ANSI_S
             case .record: kVK_ANSI_R
+            case .shotWindow: kVK_ANSI_W
+            case .shotScreen: kVK_ANSI_E
+            case .shotPrevious: kVK_ANSI_P
+            case .shotScroll: kVK_ANSI_L
             case .leftHalf: kVK_LeftArrow
             case .rightHalf: kVK_RightArrow
             case .topHalf: kVK_UpArrow
@@ -210,7 +216,16 @@ enum HotKey {
     private(set) static var suspended = false
 
     /// The shortcuts a person can change in Settings.
-    static let customizable: [Shortcut] = [.launcher, .clipboard, .note, .panel, .ai, .aiChat, .dictation, .screenshot, .record]
+    static let customizable: [Shortcut] = [.launcher, .clipboard, .note, .panel, .ai, .aiChat, .dictation, .screenshot, .record,
+                                           .shotWindow, .shotScreen, .shotPrevious, .shotScroll]
+
+    /// The screenshot modes' own shortcuts, as set in Settings → Screenshots.
+    static func updateScreenshotShortcuts() {
+        update(.shotWindow, enabled: Prefs.bool(Prefs.shotWindowHotkey))
+        update(.shotScreen, enabled: Prefs.bool(Prefs.shotScreenHotkey))
+        update(.shotPrevious, enabled: Prefs.bool(Prefs.shotPreviousHotkey))
+        update(.shotScroll, enabled: Prefs.bool(Prefs.shotScrollHotkey))
+    }
 
     static func combo(_ shortcut: Shortcut) -> Combo {
         if let data = UserDefaults.standard.data(forKey: "hotkey.\(shortcut.rawValue)"),
@@ -312,6 +327,10 @@ enum HotKey {
         case kVK_ANSI_S: "S"
         case kVK_ANSI_R: "R"
         case kVK_ANSI_I: "I"
+        case kVK_ANSI_W: "W"
+        case kVK_ANSI_E: "E"
+        case kVK_ANSI_P: "P"
+        case kVK_ANSI_L: "L"
         default: (characters ?? "?").uppercased()
         }
     }
@@ -354,6 +373,10 @@ enum HotKey {
                 case .dictation: Dictation.shared.toggle()
                 case .screenshot: Capture.run(.area)
                 case .record: RecControl.toggle()
+                case .shotWindow: Capture.run(.window)
+                case .shotScreen: Capture.run(.screen)
+                case .shotPrevious: Capture.run(.previous)
+                case .shotScroll: Capture.run(.scrolling)
                 default: shortcut.window?.run(byKey: true)
                 }
             }

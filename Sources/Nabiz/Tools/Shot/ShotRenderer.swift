@@ -369,7 +369,7 @@ enum ShotRenderer {
     }
 
     /// Encoded as png, jpg, heic or tiff, with the Retina density recorded so it opens at its real size.
-    static func encode(_ image: CGImage, type: String, scale: CGFloat) -> Data? {
+    nonisolated static func encode(_ image: CGImage, type: String, scale: CGFloat) -> Data? {
         let uti: UTType = switch type {
         case "jpg", "jpeg": .jpeg
         case "heic": .heic
@@ -379,7 +379,11 @@ enum ShotRenderer {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, uti.identifier as CFString, 1, nil) else { return nil }
         var properties: [CFString: Any] = [kCGImagePropertyDPIWidth: 72 * scale, kCGImagePropertyDPIHeight: 72 * scale]
-        if uti != .png { properties[kCGImageDestinationLossyCompressionQuality] = 0.92 }
+        if uti != .png {
+            // The quality set in Settings → Screenshots, 0.5 to 1.
+            let quality = UserDefaults.standard.object(forKey: Prefs.shotQuality) as? Double ?? 0.85
+            properties[kCGImageDestinationLossyCompressionQuality] = min(max(quality, 0.5), 1)
+        }
         CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }

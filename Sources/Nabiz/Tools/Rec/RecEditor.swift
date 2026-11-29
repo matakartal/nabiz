@@ -2,6 +2,7 @@
 import AppKit
 import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The recording editor: the styled video in the middle, its look on the right, a timeline with the zooms, the
 /// speed-ups, the cuts and the notes along the bottom, export at the top. Every change shows at once, is saved
@@ -167,6 +168,10 @@ final class RecEditorModel {
     var gifOptions = RecExport.GIFOptions.saved {
         didSet { gifOptions.save() }
     }
+    /// The video's codec and frame rate, as picked in the export menu.
+    var videoOptions = RecExport.VideoOptions.saved {
+        didSet { videoOptions.save() }
+    }
     var toast: String?
     var thumbnails: [CGImage] = []
     /// Loudness along the recording, 0…1, for the timeline's waveform.
@@ -180,6 +185,8 @@ final class RecEditorModel {
     @ObservationIgnored private let asset: AVURLAsset
     @ObservationIgnored private var built: RecPlan.Built?
     @ObservationIgnored private var builtKey = ""
+    /// The sound settings the player's mix was made with: a new mix (and a fresh voice clean-up) only when they change.
+    @ObservationIgnored private var mixKey = ""
     @ObservationIgnored private var observer: Any?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var rebuildTask: Task<Void, Never>?
@@ -334,6 +341,11 @@ final class RecEditorModel {
         "\(edit.timeSegments.map { "\($0.start)-\($0.end)-\($0.rate)" })|\(edit.style.clickSound)|\(edit.style.keySound)"
     }
 
+    private var audioKey: String {
+        let style = edit.style
+        return "\(style.soundVolume)|\(style.micVolume)|\(style.effectsVolume)|\(style.cleanMic)"
+    }
+
     /// Builds the new look a moment after the last change, then shows it on the paused frame too.
     private func scheduleRebuild() {
         rebuildTask?.cancel()
@@ -360,12 +372,16 @@ final class RecEditorModel {
             item.audioTimePitchAlgorithm = .spectral
             item.videoComposition = plan.composition(for: fresh)
             item.audioMix = fresh.audioMix(edit.style)
+            mixKey = audioKey
             let wasPlaying = playing
             player.replaceCurrentItem(with: item)
             if wasPlaying { player.play() }
         } else if let built {
             player.currentItem?.videoComposition = plan.composition(for: built)
-            player.currentItem?.audioMix = built.audioMix(edit.style)
+            if audioKey != mixKey {
+                player.currentItem?.audioMix = built.audioMix(edit.style)
+                mixKey = audioKey
+            }
         }
         applyTrim()
         if !playing { seek(keep) }
@@ -560,16 +576,21 @@ final class RecEditorModel {
 
     // MARK: Out
 
-    func export(_ kind: RecExport.Kind, copy: Bool = false) {
+    /// Copy is always a 1080p H.264 at 60 fps, so it plays wherever it's pasted. A social preset also sets the
+    /// frame's shape in the editor, so the preview shows what's exported.
+    func export(_ kind: RecExport.Kind, copy: Bool = false, social: RecExport.Social? = nil) {
         guard exportProgress == nil else { return }
         player.pause()
         playing = false
+        if let social { edit.style.aspect = social.aspect }
         exportProgress = 0
-        let meta = meta, edit = edit, gif = gifOptions
+        let meta = meta, edit = edit, gif = gifOptions, video = copy ? .standard : videoOptions
         exportTask = Task {
             let url: URL
             do {
-                url = try await RecExport.export(meta, edit: edit, kind: kind, gif: gif) { value in self.exportProgress = value }
+                url = try await RecExport.export(meta, edit: edit, kind: kind, gif: gif, video: video, social: social) { value in
+                    self.exportProgress = value
+                }
             } catch RecExport.Failure.cancelled {
                 exportProgress = nil
                 show(L("Dışa aktarma durduruldu", "Export cancelled"))
@@ -595,6 +616,25 @@ final class RecEditorModel {
     /// Stops the export; the half-written file is removed.
     func cancelExport() {
         exportTask?.cancel()
+    }
+
+    /// The captions as an SRT or WebVTT file, timed to the exported video, wherever the user picks.
+    func saveCaptions(web: Bool) {
+        let lines = RecSubtitles.played(edit.captions, edit: edit, duration: duration)
+        guard !lines.isEmpty else { show(L("Videoda kalan altyazı yok", "No captions left in the video")); return }
+        let ext = web ? "vtt" : "srt"
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: ext) ?? .plainText]
+        panel.nameFieldStringValue = RecExport.newFile(ext).lastPathComponent
+        panel.directoryURL = Capture.folder
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try (web ? RecSubtitles.vtt(lines) : RecSubtitles.srt(lines)).write(to: url, atomically: true, encoding: .utf8)
+            show(L("Kaydedildi: \(url.lastPathComponent)", "Saved: \(url.lastPathComponent)"))
+        } catch {
+            ShotLog.write("captions save failed: \(error)")
+            show(L("Altyazı kaydedilemedi", "Couldn't save the captions"))
+        }
     }
 
     /// The GIF's rough size with the picked options, for the export menu.

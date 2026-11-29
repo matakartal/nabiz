@@ -127,10 +127,12 @@ final class ShotThumbnailPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
 
-    /// Slides away after a while unless the pointer is on it.
+    /// Slides away after the time set in Settings (5 or 10 seconds, or never) unless the pointer is on it.
     func scheduleDismiss() {
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 7, repeats: false) { [weak self] _ in
+        let seconds = UserDefaults.standard.integer(forKey: Prefs.shotThumbDelay)
+        guard seconds > 0 else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: TimeInterval(seconds), repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, !self.hovering else { return }
                 self.onDismiss()
@@ -146,6 +148,7 @@ struct ShotThumbnailView: View {
     let act: (ShotThumbnailAction) -> Void
     let hover: (Bool) -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -153,7 +156,7 @@ struct ShotThumbnailView: View {
             Image(decorative: capture.image, scale: capture.scale)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-            ShotThumbnailDrag(capture: capture) { act(.edit) } dragged: { act(.dragged) }
+            ShotThumbnailDrag(capture: capture, act: act)
             if hovering {
                 Color.black.opacity(0.42).allowsHitTesting(false)
                 VStack(spacing: 6) {
@@ -178,9 +181,17 @@ struct ShotThumbnailView: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onHover { inside in
-            withAnimation(.easeOut(duration: 0.15)) { hovering = inside }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { hovering = inside }
             hover(inside)
         }
+        // Every action without hovering: VoiceOver's actions, and a right-click on the picture.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L("Ekran görüntüsü önizlemesi", "Screenshot thumbnail"))
+        .accessibilityAction(named: L("Kopyala", "Copy")) { act(.copy) }
+        .accessibilityAction(named: capture.file == nil ? L("Kaydet", "Save") : L("Finder'da göster", "Show in Finder")) { act(.save) }
+        .accessibilityAction(named: L("Düzenle", "Mark up")) { act(.edit) }
+        .accessibilityAction(named: L("Ekrana sabitle", "Pin to screen")) { act(.pin) }
+        .accessibilityAction(named: L("Kapat", "Close")) { act(.close) }
         .environment(\.colorScheme, .dark)
     }
 
@@ -209,8 +220,7 @@ struct ShotThumbnailView: View {
 /// The thumbnail's image as a drag source: drag it out as a file, click it to mark it up.
 private struct ShotThumbnailDrag: NSViewRepresentable {
     let capture: ShotCapture
-    let click: () -> Void
-    let dragged: () -> Void
+    let act: (ShotThumbnailAction) -> Void
 
     func makeNSView(context: Context) -> ShotDragView {
         let view = ShotDragView()
@@ -218,8 +228,16 @@ private struct ShotThumbnailDrag: NSViewRepresentable {
         view.toolTip = L("Tıkla: düzenle · Sürükle: dosya olarak bırak", "Click to mark up · Drag to drop as a file")
         let capture = capture
         view.provide = { capture.file ?? ShotExport.temporaryFile(capture.image, scale: capture.scale) }
-        view.onClick = click
-        view.onDragEnd = dragged
+        let act = act
+        view.onClick = { act(.edit) }
+        view.onDragEnd = { act(.dragged) }
+        view.menuItems = [
+            (L("Kopyala", "Copy"), { act(.copy) }),
+            (capture.file == nil ? L("Kaydet", "Save") : L("Finder'da göster", "Show in Finder"), { act(.save) }),
+            (L("Düzenle", "Mark up"), { act(.edit) }),
+            (L("Ekrana sabitle", "Pin to screen"), { act(.pin) }),
+            (L("Kapat", "Close"), { act(.close) }),
+        ]
         return view
     }
 

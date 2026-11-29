@@ -130,6 +130,8 @@ struct RecStyle: Codable, Sendable, Equatable {
     /// 0…1.
     var backgroundBlur = 0.0
     var showCaptions = true
+    /// Takes the low hum and the hiss between words out of the microphone (see `RecVoiceCleaner`).
+    var cleanMic = false
 
     init() {}
 
@@ -166,6 +168,7 @@ struct RecStyle: Codable, Sendable, Equatable {
         backgroundImage = try c.decodeIfPresent(String.self, forKey: .backgroundImage) ?? d.backgroundImage
         backgroundBlur = try c.decodeIfPresent(Double.self, forKey: .backgroundBlur) ?? d.backgroundBlur
         showCaptions = try c.decodeIfPresent(Bool.self, forKey: .showCaptions) ?? d.showCaptions
+        cleanMic = try c.decodeIfPresent(Bool.self, forKey: .cleanMic) ?? d.cleanMic
     }
 
     /// Width ÷ height of the finished frame, nil for the recording's own shape.

@@ -8,6 +8,7 @@ import SwiftUI
 struct RecEditorView: View {
     @Bindable var model: RecEditorModel
     @AppStorage("panelStyle") private var panelStyle = "material"
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
@@ -43,10 +44,11 @@ struct RecEditorView: View {
                     .overlay(Capsule().strokeBorder(Theme.hairline))
                     .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
                     .padding(.top, Theme.Spacing.m)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.spring(duration: 0.3), value: model.toast)
+        // With Reduce Motion the message fades in place instead of dropping in.
+        .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.3), value: model.toast)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(panelStyle == "opaque" ? Theme.track : Theme.track.opacity(0.6))
     }
@@ -105,7 +107,18 @@ struct RecEditorView: View {
             .disabled(model.exportProgress != nil)
             Menu {
                 ForEach(RecExport.Kind.allCases.filter { $0 != .gif }) { kind in
-                    Button(kind.title) { model.export(kind) }
+                    Button { model.export(kind) } label: { Text(verbatim: "\(model.videoOptions.codec.container) · \(kind.size)") }
+                }
+                Menu(L("Sosyal medya", "Social")) {
+                    ForEach(RecExport.Social.allCases) { social in
+                        Button { model.export(.hd, social: social) } label: { Text(verbatim: social.title) }
+                    }
+                }
+                Picker(L("Biçim", "Format"), selection: $model.videoOptions.codec) {
+                    ForEach(RecExport.Codec.allCases) { Text($0.title).tag($0) }
+                }
+                Picker(L("Kare hızı", "Frame rate"), selection: $model.videoOptions.fps) {
+                    ForEach(RecExport.VideoOptions.rates, id: \.self) { Text(verbatim: "\($0) fps").tag($0) }
                 }
                 Divider()
                 gifMenu
@@ -122,6 +135,7 @@ struct RecEditorView: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
+            .accessibilityLabel(L("Dışa aktar", "Export"))
             .disabled(model.exportProgress != nil)
         }
         .padding(.trailing, Theme.Spacing.l)
@@ -225,6 +239,8 @@ struct RecSlider: View {
                 Text(verbatim: label(value)).font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
             }
             Slider(value: $value, in: range).controlSize(.small)
+                .accessibilityLabel(title)
+                .accessibilityValue(label(value))
         }
     }
 }
@@ -245,6 +261,8 @@ struct RecSwitch: View {
             }
             Spacer(minLength: 0)
             Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                .accessibilityLabel(title)
+                .accessibilityHint(detail ?? "")
         }
     }
 }
@@ -253,12 +271,15 @@ struct RecSwitch: View {
 struct RecChoice<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
+    /// What VoiceOver calls the choice; the group's title shows it on screen.
+    var title = ""
 
     var body: some View {
-        Picker("", selection: $selection) {
+        Picker(title, selection: $selection) {
             ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
         }
         .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+        .accessibilityLabel(title)
     }
 }
 
@@ -280,6 +301,8 @@ struct RecLink: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // The symbol is decoration; VoiceOver reads the words.
+        .accessibilityLabel(title)
     }
 }
 
@@ -290,12 +313,13 @@ private func times(_ v: Double) -> String { String(format: "%.1f×", v) }
 
 struct RecInspector: View {
     @Bindable var model: RecEditorModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
             if model.selection != nil {
                 RecItemPanel(model: model)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
             } else {
                 tabs
                 Rectangle().fill(Theme.hairline).frame(height: 1)
@@ -311,13 +335,15 @@ struct RecInspector: View {
                 .transition(.opacity)
             }
         }
-        .animation(.spring(duration: 0.28, bounce: 0.1), value: model.selection)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.28, bounce: 0.1), value: model.selection)
     }
 
     private var tabs: some View {
         HStack(spacing: 2) {
             ForEach(RecTab.allCases) { tab in
                 ShotToolButton(symbol: tab.symbol, help: tab.title, active: model.tab == tab) { model.tab = tab }
+                    .accessibilityLabel(tab.title)
+                    .accessibilityAddTraits(model.tab == tab ? .isSelected : [])
                     .frame(maxWidth: .infinity)
             }
         }
@@ -342,13 +368,15 @@ struct RecInspector: View {
     @ViewBuilder
     private var frame: some View {
         RecGroup(L("Biçim", "Shape")) {
-            RecChoice(selection: $model.edit.style.aspect, options: [("auto", L("Kaydın", "Own")), ("16:9", "16:9"), ("9:16", "9:16"), ("1:1", "1:1"), ("4:3", "4:3")])
+            RecChoice(selection: $model.edit.style.aspect, options: [("auto", L("Kaydın", "Own")), ("16:9", "16:9"), ("9:16", "9:16"), ("1:1", "1:1"), ("4:3", "4:3")],
+                      title: L("Biçim", "Shape"))
             Text(L("9:16 Reels, Shorts ve TikTok için; 1:1 gönderiler için.", "9:16 for Reels, Shorts and TikTok; 1:1 for posts."))
                 .font(Theme.small).foregroundStyle(Theme.textMuted)
         }
         RecGroup(L("Arka plan", "Background")) {
             RecChoice(selection: $model.edit.style.backgroundKind, options: [("gradient", L("Gradyan", "Gradient")), ("solid", L("Renk", "Colour")),
-                                                                         ("wallpaper", L("Duvar kâğıdı", "Wallpaper")), ("image", L("Resim", "Image"))])
+                                                                         ("wallpaper", L("Duvar kâğıdı", "Wallpaper")), ("image", L("Resim", "Image"))],
+                      title: L("Arka plan", "Background"))
             background
         }
         RecGroup(L("Kart", "Card")) {
@@ -366,6 +394,8 @@ struct RecInspector: View {
                 ForEach(["#FFFFFF", "#F2F2F7", "#D1D1D6", "#8E8E93", "#3A3A3C", "#1C1C1E", "#000000", "#0A2540"], id: \.self) { hex in
                     ShotSwatch(fill: AnyShapeStyle(Color(nsColor: NSColor(hexString: hex) ?? .black)),
                                selected: model.edit.style.solidColor == hex, help: hex) { model.edit.style.solidColor = hex }
+                        .accessibilityLabel(L("Renk \(hex)", "Colour \(hex)"))
+                        .accessibilityAddTraits(model.edit.style.solidColor == hex ? .isSelected : [])
                 }
             }
             ColorPicker(L("Kendi rengin", "Your own colour"), selection: Binding(
@@ -390,6 +420,8 @@ struct RecInspector: View {
                     }
                     .buttonStyle(.plain)
                     .help(url.deletingPathExtension().lastPathComponent)
+                    .accessibilityLabel(Text(verbatim: url.deletingPathExtension().lastPathComponent))
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
             }
             RecSlider(title: L("Bulanıklık", "Blur"), value: $model.edit.style.backgroundBlur, range: 0...1, label: percent)
@@ -412,6 +444,8 @@ struct RecInspector: View {
                     ShotSwatch(fill: AnyShapeStyle(LinearGradient(colors: [Color(nsColor: pair.0.nsColor), Color(nsColor: pair.1.nsColor)],
                                                                   startPoint: .topLeading, endPoint: .bottomTrailing)),
                                selected: model.edit.style.background == index, help: "") { model.edit.style.background = index }
+                        .accessibilityLabel(L("Gradyan \(index + 1)", "Gradient \(index + 1)"))
+                        .accessibilityAddTraits(model.edit.style.background == index ? .isSelected : [])
                 }
             }
         }
@@ -535,6 +569,9 @@ struct RecInspector: View {
         RecGroup(L("Düzeyler", "Levels")) {
             RecSlider(title: L("Bilgisayarın sesi", "The Mac's sound"), value: $model.edit.style.soundVolume, range: 0...1, label: percent)
             RecSlider(title: L("Mikrofon", "Microphone"), value: $model.edit.style.micVolume, range: 0...1, label: percent)
+            RecSwitch(title: L("Mikrofonu temizle", "Clean up the microphone"),
+                      detail: L("Alttaki uğultuyu ve sözler arasındaki hışırtıyı azaltır.", "Takes out low hum and turns down the hiss between words."),
+                      isOn: $model.edit.style.cleanMic)
             RecSlider(title: L("Tıklama ve tuş sesleri", "Click and key sounds"), value: $model.edit.style.effectsVolume, range: 0...1, label: percent)
         }
         RecGroup(L("Eklenen sesler", "Added sounds")) {
@@ -584,6 +621,7 @@ struct RecListRow: View {
 /// Nine spots for the camera (the middle one left out), drawn as a little screen.
 struct RecSpotGrid: View {
     @Binding var selection: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let rows = [["topLeft", "top", "topRight"], ["left", "", "right"], ["bottomLeft", "bottom", "bottomRight"]]
 
     var body: some View {
@@ -602,6 +640,8 @@ struct RecSpotGrid: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(Self.name(spot))
+                            .accessibilityAddTraits(selection == spot ? .isSelected : [])
                         }
                     }
                 }
@@ -609,7 +649,21 @@ struct RecSpotGrid: View {
         }
         .padding(6)
         .background(Theme.track, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .animation(.spring(duration: 0.25), value: selection)
+        .animation(reduceMotion ? nil : .spring(duration: 0.25), value: selection)
+    }
+
+    /// The spot in words, for VoiceOver.
+    static func name(_ spot: String) -> String {
+        switch spot {
+        case "topLeft": L("Sol üst", "Top left")
+        case "top": L("Üst", "Top")
+        case "topRight": L("Sağ üst", "Top right")
+        case "left": L("Sol", "Left")
+        case "right": L("Sağ", "Right")
+        case "bottomLeft": L("Sol alt", "Bottom left")
+        case "bottom": L("Alt", "Bottom")
+        default: L("Sağ alt", "Bottom right")
+        }
     }
 }
 
@@ -669,6 +723,7 @@ struct RecItemPanel: View {
                 Image(systemName: info.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
                     .frame(width: 30, height: 30)
                     .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(info.title).font(Theme.bodyStrong).foregroundStyle(Theme.text)
                     Text(verbatim: "\(RecFormat.time(info.start)) – \(RecFormat.time(info.end)) · \(RecFormat.length(info.end - info.start))")
@@ -694,7 +749,8 @@ struct RecItemPanel: View {
                     RecChoice(selection: Binding(get: { model.edit.zooms[index].focusX == nil ? 0 : 1 }, set: { fixed in
                         model.edit.zooms[index].focusX = fixed == 1 ? 0.5 : nil
                         model.edit.zooms[index].focusY = fixed == 1 ? 0.5 : nil
-                    }), options: [(0, L("İmleci takip et", "Follow the pointer")), (1, L("Sabit nokta", "Fixed point"))])
+                    }), options: [(0, L("İmleci takip et", "Follow the pointer")), (1, L("Sabit nokta", "Fixed point"))],
+                       title: L("Nereye bakar", "Where it looks"))
                     if model.edit.zooms[index].focusX != nil {
                         RecFocusPicker(model: model, index: index)
                     }
@@ -776,6 +832,9 @@ struct RecFocusPicker: View {
         }
         .aspectRatio(aspect, contentMode: .fit)
         .help(L("Yakınlaşmanın göstereceği yeri sürükle", "Drag to where the zoom should look"))
+        .accessibilityElement()
+        .accessibilityLabel(L("Yakınlaşmanın baktığı yer", "Where the zoom looks"))
+        .accessibilityValue(Text(verbatim: "\(Int(((zoom.focusX ?? 0.5) * 100).rounded()))%, \(Int(((zoom.focusY ?? 0.5) * 100).rounded()))%"))
     }
 }
 
@@ -823,6 +882,9 @@ struct RecNotePicker: View {
                 })
         }
         .aspectRatio(aspect, contentMode: .fit)
+        .accessibilityElement()
+        .accessibilityLabel(L("Notun yeri", "Where the note sits"))
+        .accessibilityValue(Text(verbatim: "\(Int((note.x * 100).rounded()))%, \(Int((note.y * 100).rounded()))%"))
     }
 }
 
@@ -839,6 +901,7 @@ struct RecCaptionControls: View {
                     Text(verbatim: "English").tag("en-US")
                 }
                 .labelsHidden().controlSize(.small).fixedSize()
+                .accessibilityLabel(L("Konuşmanın dili", "Language spoken"))
                 Spacer()
                 if model.transcribing { ProgressView().controlSize(.small) }
                 RecLink(title: model.edit.captions.isEmpty ? L("Konuşmadan oluştur", "Make from speech") : L("Yeniden oluştur", "Make again"),
@@ -856,15 +919,22 @@ struct RecCaptionControls: View {
                             Button(RecFormat.time(line.start)) { model.seek(line.start) }
                                 .buttonStyle(TextButtonStyle(font: Theme.small, color: Theme.textMuted)).monospacedDigit()
                             TextField("", text: $line.text).textFieldStyle(.plain).font(Theme.body)
+                                .accessibilityLabel(L("Altyazı satırı, \(RecFormat.time(line.start))", "Caption line, \(RecFormat.time(line.start))"))
                             Button { model.cutCaption(line.id) } label: { Image(systemName: "scissors").font(.system(size: 10)) }
                                 .buttonStyle(TextButtonStyle(font: Theme.small, color: Theme.textMuted))
                                 .help(L("Bu sözleri videodan çıkar", "Leave these words out of the video"))
+                                .accessibilityLabel(L("Bu sözleri videodan çıkar", "Leave these words out of the video"))
                         }
                         .padding(.vertical, 3)
                     }
                 }
                 Text(L("Bir satırı düzeltebilir ya da makasla o sözleri videodan çıkarabilirsin.", "Fix a line, or use the scissors to leave those words out of the video."))
                     .font(Theme.small).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
+                // Timed to the exported video: trimmed, cut and sped up the same way.
+                HStack(spacing: Theme.Spacing.s) {
+                    RecLink(title: L("SRT olarak kaydet", "Save as SRT"), symbol: "square.and.arrow.down") { model.saveCaptions(web: false) }
+                    RecLink(title: L("VTT olarak kaydet", "Save as VTT"), symbol: "square.and.arrow.down") { model.saveCaptions(web: true) }
+                }
             }
         }
     }

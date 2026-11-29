@@ -7,7 +7,7 @@ import Vision
 /// Screenshots through ScreenCaptureKit with Nabız's own frozen-screen picker, saved where and in the file type
 /// the system saves screenshots (Screenshot app → Options), plus a shortcut to macOS's own Screenshot app.
 enum CaptureMode: String, CaseIterable, Identifiable {
-    case area, window, screen, areaFile, screenFile, timed, toolbar, text
+    case area, window, screen, areaFile, screenFile, timed, toolbar, text, previous, scrolling
 
     var id: String { rawValue }
 
@@ -21,6 +21,8 @@ enum CaptureMode: String, CaseIterable, Identifiable {
         case .timed: L("5 saniye sonra tüm ekran", "Whole screen in 5 seconds")
         case .toolbar: L("macOS ekran görüntüsü araçları (⇧⌘5)", "macOS screenshot tools (⇧⌘5)")
         case .text: L("Ekrandan metin ya da QR oku", "Read text or a QR code on screen")
+        case .previous: L("Önceki alanı yeniden çek", "Capture previous area")
+        case .scrolling: L("Kayan ekran görüntüsü (uzun sayfa)", "Scrolling capture (a long page)")
         }
     }
 
@@ -35,6 +37,8 @@ enum CaptureMode: String, CaseIterable, Identifiable {
         case .timed: L("5 sn", "5 s")
         case .toolbar: L("macOS araçları", "macOS tools")
         case .text: L("Metin", "Text")
+        case .previous: L("Önceki", "Previous")
+        case .scrolling: L("Kayan", "Scrolling")
         }
     }
 
@@ -48,14 +52,28 @@ enum CaptureMode: String, CaseIterable, Identifiable {
         case .timed: "timer"
         case .toolbar: "record.circle"
         case .text: "text.viewfinder"
+        case .previous: "arrow.counterclockwise"
+        case .scrolling: "arrow.up.and.down.text.horizontal"
         }
     }
 }
 
 @MainActor
 enum Capture {
-    /// Where the system saves screenshots (Screenshot app → Options → Save to), else the Desktop.
+    /// The folder chosen in Settings → Screenshots, else where the system saves screenshots (Screenshot app →
+    /// Options → Save to), else the Desktop.
     static var folder: URL {
+        let own = Prefs.string(Prefs.shotFolder)
+        if !own.isEmpty {
+            var isFolder: ObjCBool = false
+            let url = URL(fileURLWithPath: own)
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue { return url }
+        }
+        return systemFolder
+    }
+
+    /// Where macOS's own screenshots go.
+    static var systemFolder: URL {
         if let path = CFPreferencesCopyAppValue("location" as CFString, "com.apple.screencapture" as CFString) as? String,
            !path.isEmpty {
             let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
@@ -76,11 +94,9 @@ enum Capture {
 
     /// "Ekran Resmi 2026-11-26 09.41.23.png", the way macOS names them, never the name of a file already there
     /// with the same extension (a second capture in the same second becomes "… 2").
-    static func newFile(extension ext: String = saveExtension, in place: URL? = nil, now: Date = Date()) -> URL {
+    static func newFile(extension ext: String = saveExtension, in place: URL? = nil, now: Date = Date(), app: String? = nil) -> URL {
         let place = place ?? folder
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let name = L("Ekran Resmi", "Screenshot") + " " + formatter.string(from: now)
+        let name = fileName(now: now, app: app ?? (Prefs.bool(Prefs.shotNameApp) ? sourceApp : nil))
         var url = place.appendingPathComponent(name).appendingPathExtension(ext)
         var index = 2
         while FileManager.default.fileExists(atPath: url.path) {
@@ -89,6 +105,19 @@ enum Capture {
         }
         return url
     }
+
+    /// "Screenshot 2026-11-26 09.41.23", with " (Safari)" when the app is given; nothing in it that a file name can't hold.
+    nonisolated static func fileName(now: Date, app: String?) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        let base = L("Ekran Resmi", "Screenshot") + " " + formatter.string(from: now)
+        let cleaned = (app ?? "").components(separatedBy: CharacterSet(charactersIn: "/:\\\n")).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        return cleaned.isEmpty ? base : "\(base) (\(cleaned.prefix(40)))"
+    }
+
+    /// The app in front when the capture started (Nabız itself doesn't count), for file names.
+    static var sourceApp: String?
 
     /// Encodes and writes a capture in one step (never half a file), as a new file in the screenshots folder.
     static func writeNew(_ image: CGImage, scale: CGFloat) throws -> URL {
@@ -104,6 +133,7 @@ enum Capture {
         ShotLog.write("run \(mode.rawValue), screen access: \(ShotSelector.available)")
         actions.close()
         LauncherPanel.shared.close()
+        if let front = NSWorkspace.shared.frontmostApplication, front != NSRunningApplication.current { sourceApp = front.localizedName }
         if mode == .toolbar {
             NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app"),
                                                configuration: NSWorkspace.OpenConfiguration())
@@ -140,20 +170,49 @@ enum Capture {
                     guard let result else { return }
                     if mode == .text { read(result.image, actions: actions); return }
                     shutter()
-                    save(result.image, scale: result.scale, toFile: mode == .areaFile, actions: actions)
+                    save(result.image, scale: result.scale, toFile: mode == .areaFile, isPrivate: result.isPrivate, actions: actions)
                 }
+            case .scrolling:
+                ShotSelector.begin(denied: { askForScreenAccess(actions: actions) }) { result in
+                    guard let result else { return }
+                    ShotScroller.start(rect: result.rect, screen: result.screen) { image, scale in
+                        shutter()
+                        save(image, scale: scale, toFile: false, isPrivate: result.isPrivate, actions: actions)
+                    }
+                }
+            case .previous:
+                await capturePrevious(actions: actions)
             default:
                 let shots = await ShotSelector.freeze()
                 if shots.isEmpty { askForScreenAccess(actions: actions); return }
                 guard let shot = shots.first(where: { $0.screen.frame.contains(NSEvent.mouseLocation) }) ?? shots.first else { return }
                 shutter()
-                save(shot.image, scale: shot.scale, toFile: mode != .screen, actions: actions)
+                save(shot.image, scale: shot.scale, toFile: mode != .screen, isPrivate: ShotSelector.privateVisible(on: shot.screen), actions: actions)
             }
         }
     }
 
-    /// The camera sound macOS makes, unless sound effects are off.
+    /// The last picked area again, without the picker; the picker when there is none or its screen is gone.
+    private static func capturePrevious(actions: PanelActions) async {
+        guard let area = ShotArea.last, let screen = NSScreen.screens.first(where: { ShotArea.displayID($0) == area.display }) else {
+            actions.flash(L("Henüz önceki alan yok", "No previous area yet"))
+            runFrozen(.area, actions: actions)
+            return
+        }
+        let shots = await ShotSelector.freeze()
+        if shots.isEmpty { askForScreenAccess(actions: actions); return }
+        guard let shot = shots.first(where: { $0.screen == screen }) else { return }
+        let pixels = CGRect(x: area.rect.minX * shot.scale, y: area.rect.minY * shot.scale,
+                            width: area.rect.width * shot.scale, height: area.rect.height * shot.scale)
+            .integral.intersection(CGRect(x: 0, y: 0, width: shot.image.width, height: shot.image.height))
+        guard pixels.width >= 1, pixels.height >= 1, let image = shot.image.cropping(to: pixels) else { return }
+        shutter()
+        save(image, scale: shot.scale, toFile: false, isPrivate: ShotSelector.privateVisible(on: screen), actions: actions)
+    }
+
+    /// The camera sound macOS makes, unless it is turned off here or sound effects are off.
     private static func shutter() {
+        guard Prefs.bool(Prefs.shotSound) else { return }
         let path = "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif"
         let effects = CFPreferencesCopyAppValue("com.apple.sound.uiaudio.enabled" as CFString, "com.apple.systemsound" as CFString) as? Int
         guard effects != 0 else { return }
@@ -162,7 +221,9 @@ enum Capture {
 
     /// Into the screenshots folder when asked, then on to the thumbnail or editor. A file that can't be written
     /// is said out loud; the shot is copied instead so it isn't lost.
-    private static func save(_ image: CGImage, scale: CGFloat, toFile: Bool, actions: PanelActions) {
+    private static func save(_ image: CGImage, scale: CGFloat, toFile: Bool, isPrivate: Bool, actions: PanelActions) {
+        // Recent screenshots keep a copy, never of a password app.
+        if !isPrivate { ShotHistory.shared.add(image, scale: scale) }
         guard toFile else { deliver(image, scale: scale, savedTo: nil, actions: actions); return }
         do {
             deliver(image, scale: scale, savedTo: try writeNew(image, scale: scale), actions: actions)
@@ -175,7 +236,7 @@ enum Capture {
 
     /// Text or a QR code in a picked area, onto the clipboard.
     private static func read(_ image: CGImage, actions: PanelActions) {
-        guard let url = ShotExport.temporaryFile(image, scale: 1) else { return }
+        guard let url = ShotExport.temporaryFile(image, scale: 1, ext: "png") else { return }
         let path = url.path
         Task {
             let found = await Task.detached(priority: .userInitiated) { Recognizer.read(path) }.value

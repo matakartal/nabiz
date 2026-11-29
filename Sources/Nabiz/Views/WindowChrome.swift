@@ -205,6 +205,9 @@ struct BarButton: View {
         }
         .buttonStyle(.plain)
         .help(help)
+        // Only a symbol shows, so VoiceOver reads the tooltip's words (without the shortcut after two spaces).
+        .accessibilityLabel(Text(verbatim: help.components(separatedBy: "  ").first ?? help))
+        .accessibilityAddTraits(active ? .isSelected : [])
         .onHover { hovering = $0 }
     }
 }
@@ -228,6 +231,7 @@ struct BarMenu<Content: View>: View {
         .background(hovering ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .contentShape(Rectangle())
         .help(help)
+        .accessibilityLabel(Text(verbatim: help.components(separatedBy: "  ").first ?? help))
         .onHover { hovering = $0 }
     }
 }

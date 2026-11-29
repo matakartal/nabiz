@@ -47,6 +47,7 @@ struct RecTimeline: View {
             }
             .buttonStyle(.plain)
             .help(L("Oynat / durdur  Boşluk", "Play / pause  Space"))
+            .accessibilityLabel(model.playing ? L("Durdur", "Pause") : L("Oynat", "Play"))
             HStack(spacing: 4) {
                 Text(verbatim: RecFormat.time(model.time)).foregroundStyle(Theme.text)
                 Text(verbatim: "/ \(RecFormat.time(model.duration))").foregroundStyle(Theme.textMuted)
@@ -74,6 +75,8 @@ struct RecTimeline: View {
             }
         }
         .help(L("Oynatma çizgisine ekle  \(key)", "Add at the playhead  \(key)"))
+        .accessibilityLabel(title)
+        .accessibilityHint(L("Oynatma çizgisine ekler", "Adds at the playhead"))
     }
 }
 
@@ -113,33 +116,41 @@ private struct RecLanes: View {
             gutterIcons
             ruler
             videoRow
-            lane(y: RecTimeline.zoomY, hint: L("Çift tıkla: yakınlaştırma ekle", "Double-click to add a zoom"), empty: model.edit.zooms.isEmpty) { model.addZoom(at: $0) }
-            lane(y: RecTimeline.timeY, hint: L("Çift tıkla: hızlandır · kes için X", "Double-click to speed up · X to cut"),
+            lane(y: RecTimeline.zoomY, name: L("Yakınlaştırma şeridi", "Zoom lane"), hint: L("Çift tıkla: yakınlaştırma ekle", "Double-click to add a zoom"),
+                 empty: model.edit.zooms.isEmpty) { model.addZoom(at: $0) }
+            lane(y: RecTimeline.timeY, name: L("Hız ve kesme şeridi", "Speed and cut lane"), hint: L("Çift tıkla: hızlandır · kes için X", "Double-click to speed up · X to cut"),
                  empty: model.edit.speeds.isEmpty && model.edit.cuts.isEmpty) { model.addSpeed(at: $0) }
-            lane(y: RecTimeline.textY, hint: L("Çift tıkla: not ekle", "Double-click to add a note"), empty: model.edit.notes.isEmpty && model.edit.captions.isEmpty) { model.addNote(at: $0) }
+            lane(y: RecTimeline.textY, name: L("Not şeridi", "Note lane"), hint: L("Çift tıkla: not ekle", "Double-click to add a note"),
+                 empty: model.edit.notes.isEmpty && model.edit.captions.isEmpty) { model.addNote(at: $0) }
             // Caption lines: thin marks along the bottom of the text lane.
             ForEach(model.edit.captions) { line in
                 Capsule().fill(Theme.textMuted.opacity(0.55))
                     .frame(width: max(3, x(line.end) - x(line.start) - 2), height: 4)
                     .offset(x: x(line.start) + 1, y: RecTimeline.textY + RecTimeline.lane - 7)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             ForEach(Array(model.edit.zooms.enumerated()), id: \.element.id) { index, zoom in
                 RecPart(model: model, selection: .zoom(zoom.id), start: zoom.start, end: zoom.end, y: RecTimeline.zoomY,
                         symbol: zoom.focusX == nil ? "plus.magnifyingglass" : "scope", label: String(format: "%.1f×", zoom.scale),
+                        name: L("Yakınlaştırma \(index + 1)", "Zoom \(index + 1)"),
                         style: .accent, track: track, x: x, seconds: seconds)
             }
             ForEach(model.edit.speeds) { speed in
                 RecPart(model: model, selection: .speed(speed.id), start: speed.start, end: speed.end, y: RecTimeline.timeY,
-                        symbol: "forward.fill", label: String(format: "%.1f×", speed.rate), style: .muted, track: track, x: x, seconds: seconds)
+                        symbol: "forward.fill", label: String(format: "%.1f×", speed.rate),
+                        name: L("Hızlı bölüm", "Faster part"),
+                        style: .muted, track: track, x: x, seconds: seconds)
             }
             ForEach(model.edit.cuts) { cut in
                 RecPart(model: model, selection: .cut(cut.id), start: cut.start, end: cut.end, y: RecTimeline.timeY,
-                        symbol: "scissors", label: L("Kesildi", "Cut"), style: .cut, track: track, x: x, seconds: seconds)
+                        symbol: "scissors", label: L("Kesildi", "Cut"), name: L("Kesilen bölüm", "Cut part"), style: .cut, track: track, x: x, seconds: seconds)
             }
             ForEach(model.edit.notes) { note in
                 RecPart(model: model, selection: .note(note.id), start: note.start, end: note.end, y: RecTimeline.textY,
-                        symbol: note.arrow ? "arrow.up.right" : "text.bubble", label: note.text, style: .soft, track: track, x: x, seconds: seconds)
+                        symbol: note.arrow ? "arrow.up.right" : "text.bubble", label: note.text,
+                        name: note.text.isEmpty ? L("Not", "Note") : L("Not: \(note.text)", "Note: \(note.text)"),
+                        style: .soft, track: track, x: x, seconds: seconds)
             }
             if let hover, hover >= RecTimeline.gutter, abs(hover - x(model.time)) > 4 {
                 Rectangle().fill(Theme.text.opacity(0.35)).frame(width: 1, height: RecTimeline.height - RecTimeline.ruler)
@@ -152,6 +163,7 @@ private struct RecLanes: View {
                     .fixedSize()
                     .offset(x: min(hover + 4, width - 52), y: 2)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             playhead
         }
@@ -177,6 +189,7 @@ private struct RecLanes: View {
             }
         }
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     /// Ticks every so many seconds (at least 64 points apart), labelled; drag it to scrub.
@@ -205,6 +218,8 @@ private struct RecLanes: View {
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0).onChanged { model.seek(time($0.location.x)) })
         .help(L("Sürükle: kayıtta gez", "Drag to scrub"))
+        // The playhead below speaks for the time; the ticks alone say nothing.
+        .accessibilityHidden(true)
     }
 
     private var videoRow: some View {
@@ -228,6 +243,7 @@ private struct RecLanes: View {
             .offset(x: left)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { model.seek(time($0.location.x + left)) })
+            .accessibilityHidden(true)
             // Outside the kept part, dimmed.
             Rectangle().fill(.black.opacity(0.55))
                 .frame(width: max(0, x(model.edit.trimStart) - left), height: RecTimeline.video)
@@ -242,7 +258,7 @@ private struct RecLanes: View {
     }
 
     /// An empty lane: a soft track, a hint while it has nothing, double-click to add at that spot.
-    private func lane(y: CGFloat, hint: String, empty: Bool, add: @escaping (Double) -> Void) -> some View {
+    private func lane(y: CGFloat, name: String, hint: String, empty: Bool, add: @escaping (Double) -> Void) -> some View {
         RoundedRectangle(cornerRadius: 7, style: .continuous)
             .fill(Theme.track)
             .overlay {
@@ -255,6 +271,9 @@ private struct RecLanes: View {
                 model.selection = nil
                 model.seek(time(location.x + RecTimeline.gutter))
             }
+            .accessibilityElement()
+            .accessibilityLabel(name)
+            .accessibilityAction(named: L("Oynatma çizgisine ekle", "Add at the playhead")) { add(model.time) }
             .offset(x: RecTimeline.gutter, y: y)
     }
 
@@ -268,6 +287,17 @@ private struct RecLanes: View {
         .frame(width: 12)
         .offset(x: px - 6)
         .allowsHitTesting(false)
+        // VoiceOver moves it a second at a time, like ⇧← and ⇧→.
+        .accessibilityElement()
+        .accessibilityLabel(L("Oynatma çizgisi", "Playhead"))
+        .accessibilityValue(Text(verbatim: "\(RecFormat.time(model.time)) / \(RecFormat.time(model.duration))"))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: model.step(1)
+            case .decrement: model.step(-1)
+            @unknown default: break
+            }
+        }
     }
 }
 
@@ -278,6 +308,7 @@ private struct RecTrimHandle: View {
     let at: CGFloat
     let time: (CGFloat) -> Double
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         RoundedRectangle(cornerRadius: 3, style: .continuous)
@@ -295,8 +326,19 @@ private struct RecTrimHandle: View {
                 hovering = inside
                 if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
             }
-            .animation(.easeOut(duration: 0.12), value: hovering)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
             .help(L("Baştan ya da sondan kırp", "Trim the start or the end"))
+            .accessibilityElement()
+            .accessibilityLabel(leading ? L("Videonun başı", "Video start") : L("Videonun sonu", "Video end"))
+            .accessibilityValue(Text(verbatim: RecFormat.time(leading ? model.edit.trimStart : model.trimEnd)))
+            .accessibilityAdjustableAction { direction in
+                let step: Double = direction == .increment ? 1 : direction == .decrement ? -1 : 0
+                if leading {
+                    model.edit.trimStart = min(max(0, model.edit.trimStart + step), model.trimEnd - 0.5)
+                } else {
+                    model.edit.trimEnd = min(max(model.trimEnd + step, model.edit.trimStart + 0.5), model.duration)
+                }
+            }
     }
 }
 
@@ -311,6 +353,8 @@ private struct RecPart: View {
     let y: CGFloat
     let symbol: String
     let label: String
+    /// What VoiceOver says before the times ("Zoom 2"); a zoom's or speed-up's `label` (1.8×) is read as its value.
+    let name: String
     let style: Style
     let track: CGFloat
     let x: (Double) -> CGFloat
@@ -319,6 +363,7 @@ private struct RecPart: View {
     /// Where the drag began (start, end), so the part follows the pointer exactly instead of drifting.
     @State private var origin: (Double, Double)?
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var selected: Bool { model.selection == selection }
     private var id: UUID? {
@@ -387,8 +432,17 @@ private struct RecPart: View {
                 model.setRange(selection, start: s, end: s + length)
             }.onEnded { _ in origin = nil })
             .onHover { hovering = $0 }
+            .accessibilityElement()
+            .accessibilityLabel(Text(verbatim: "\(name) \(RecFormat.duration(start))–\(RecFormat.duration(end))"))
+            .accessibilityValue(Text(verbatim: style == .accent || style == .muted ? label : ""))
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { model.selection = selected ? nil : selection }
+            .accessibilityAction(named: L("Sil", "Delete")) {
+                model.selection = selection
+                model.deleteSelection()
+            }
             .offset(x: x(start), y: y + 2)
-            .animation(.spring(duration: 0.2), value: selected)
+            .animation(reduceMotion ? nil : .spring(duration: 0.2), value: selected)
     }
 
     /// A grip on one edge: drag to stretch that side.

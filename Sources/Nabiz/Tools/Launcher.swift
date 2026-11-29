@@ -685,6 +685,9 @@ final class LauncherModel {
             }
         }
         sections.append(LauncherSection(id: "notes", title: L("Notlar", "Notes"), items: shownNotes.map(noteItem)))
+        if Self.asksForScreenshots(query) {
+            sections.append(LauncherSection(id: "screenshots", title: L("Son ekran görüntüleri", "Recent screenshots"), items: screenshotItems()))
+        }
 
         let snippets = LauncherStore.shared.snippets.compactMap { snippet -> (match: Int, snippet: Snippet)? in
             let keyword = snippet.keyword.lowercased(), typed = query.lowercased()
@@ -994,6 +997,30 @@ final class LauncherModel {
         return item
     }
 
+    /// "screenshots", "ekran görüntüleri", "ss": the recent screenshots, newest first.
+    static func asksForScreenshots(_ query: String) -> Bool {
+        let typed = query.lowercased().trimmingCharacters(in: .whitespaces)
+        guard typed.count >= 2 else { return false }
+        return ["screenshots", "screenshot", "ekran görüntüleri", "ekran görüntüsü", "ekran resmi", "ss"].contains { $0.hasPrefix(typed) && typed.count >= min(3, $0.count) }
+    }
+
+    private func screenshotItems() -> [LauncherItem] {
+        let history = ShotHistory.shared
+        history.load()
+        return history.entries.prefix(8).map { entry in
+            var item = LauncherItem(id: "shot:\(entry.url.lastPathComponent)", icon: .symbol("photo"),
+                                    title: entry.date.formatted(date: .abbreviated, time: .shortened),
+                                    accessory: L("Ekran görüntüsü", "Screenshot"),
+                                    primaryTitle: L("Düzenleyicide aç", "Open in the editor"),
+                                    primary: { [weak self] in self?.close(); history.open(entry) },
+                                    remember: false)
+            item.secondaryTitle = L("Kopyala", "Copy")
+            item.secondary = { [weak self] in self?.close(); history.copy(entry) }
+            item.preview = .file(entry.url)
+            return item
+        }
+    }
+
     private func snippetItem(_ snippet: Snippet) -> LauncherItem {
         let paste = Paster.canPaste ? L("Yapıştır", "Paste") : L("Kopyala", "Copy")
         // One with {argument}s asks for its values in the field first; Copy then comes at the last value (⌘↩).
@@ -1118,6 +1145,8 @@ final class LauncherModel {
         "cmd:capture-screen": "screenshot ekran tum", "cmd:capture-areaFile": "screenshot ekran dosya file",
         "cmd:capture-screenFile": "screenshot ekran dosya file", "cmd:capture-timed": "screenshot ekran timer zamanli",
         "cmd:capture-toolbar": "macos sistem system screenshot app uygulama araç",
+        "cmd:capture-previous": "screenshot ekran önceki onceki previous last son alan area again tekrar",
+        "cmd:capture-scrolling": "screenshot ekran kayan scrolling long uzun sayfa page scroll",
         "cmd:rec-start": "kayıt kayit kaydet record recording video ekran screen studio film çek", "cmd:rec-latest": "kayıt kayit video son last recording düzenle edit film", "cmd:capture-text": "ocr text metin qr oku read",
         "cmd:download": "download indir video youtube yt mp3 ses", "cmd:qr": "qr kod code", "cmd:mic": "mic mikrofon mute sessiz",
         "cmd:sleep-15": "sleep uyut uyku timer", "cmd:sleep-30": "sleep uyut uyku", "cmd:sleep-60": "sleep uyut uyku",

@@ -17,7 +17,15 @@ final class ShotCanvasView: NSView, NSTextViewDelegate {
         case cropNew(origin: CGPoint)
         case cropMove(start: CGRect, origin: CGPoint)
         case cropHandle(index: Int, start: CGRect)
+        /// Space held (or the middle of a pan): the picture follows the pointer.
+        case pan(last: CGPoint)
     }
+
+    /// The zoom picked with ⌘+ / ⌘− / ⌘1, a pinch or ⌥-scroll; nil fits the picture in the window (⌘0).
+    private var userZoom: CGFloat?
+    /// How far the picture is moved from the middle, in view points.
+    private var pan = CGPoint.zero
+    private var spaceHeld = false
 
     private var drag = Drag.none
     private var textEditor: ShotTextView?
@@ -41,17 +49,81 @@ final class ShotCanvasView: NSView, NSTextViewDelegate {
 
     // MARK: Geometry
 
-    /// Image points to view points: the document fitted inside the view with a margin, never enlarged past 1:1.
-    var zoom: CGFloat {
+    /// Image points to view points: the zoom picked, else the document fitted inside the view with a margin,
+    /// never enlarged past 1:1.
+    var zoom: CGFloat { userZoom ?? fitZoom }
+
+    private var fitZoom: CGFloat {
         let rect = doc.documentRect
         let room = bounds.insetBy(dx: 28, dy: 28)
         guard rect.width > 0, rect.height > 0, room.width > 0, room.height > 0 else { return 1 }
         return min(1, room.width / rect.width, room.height / rect.height)
     }
 
-    private var origin: CGPoint {
+    private func centred(_ zoom: CGFloat) -> CGPoint {
         let rect = doc.documentRect
         return CGPoint(x: ((bounds.width - rect.width * zoom) / 2).rounded(), y: ((bounds.height - rect.height * zoom) / 2).rounded())
+    }
+
+    private var origin: CGPoint {
+        let middle = centred(zoom)
+        return CGPoint(x: middle.x + pan.x, y: middle.y + pan.y)
+    }
+
+    // MARK: Zoom and pan
+
+    /// Whether the picture is larger than the window, so scrolling moves it.
+    private var canPan: Bool {
+        let rect = doc.documentRect
+        return rect.width * zoom > bounds.width - 56 || rect.height * zoom > bounds.height - 56
+    }
+
+    /// Keeps the picture in view: centred along a side that fits, never pushed past a margin along one that doesn't.
+    private func clampPan() {
+        let rect = doc.documentRect
+        let size = CGSize(width: rect.width * zoom, height: rect.height * zoom)
+        let middle = centred(zoom)
+        func clamp(_ value: CGFloat, content: CGFloat, room: CGFloat, centre: CGFloat) -> CGFloat {
+            guard content > room - 56 else { return 0 }
+            return min(max(value, room - content - 28 - centre), 28 - centre)
+        }
+        pan = CGPoint(x: clamp(pan.x, content: size.width, room: bounds.width, centre: middle.x),
+                      y: clamp(pan.y, content: size.height, room: bounds.height, centre: middle.y))
+    }
+
+    /// Zooms so the image point under `p` (view coordinates) stays under it.
+    func zoom(to value: CGFloat, around p: CGPoint) {
+        let anchor = toImage(p)
+        userZoom = min(max(value, 0.1), 8)
+        let rect = doc.documentRect
+        let middle = centred(zoom)
+        pan = CGPoint(x: p.x - (anchor.x - rect.minX) * zoom - middle.x, y: p.y - (anchor.y - rect.minY) * zoom - middle.y)
+        clampPan()
+        afterZoom()
+    }
+
+    func zoomToFit() {
+        userZoom = nil
+        pan = .zero
+        afterZoom()
+    }
+
+    private func afterZoom() {
+        styleTextEditor()
+        needsDisplay = true
+        window?.invalidateCursorRects(for: self)
+        doc.toast = "\(Int((zoom * 100).rounded()))%"
+        let shown = doc.toast
+        Task { [weak doc] in
+            try? await Task.sleep(for: .seconds(1))
+            if doc?.toast == shown { doc?.toast = nil }
+        }
+    }
+
+    private var viewCentre: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY) }
+
+    override func magnify(with event: NSEvent) {
+        zoom(to: zoom * (1 + event.magnification), around: convert(event.locationInWindow, from: nil))
     }
 
     func toImage(_ p: CGPoint) -> CGPoint {
@@ -197,6 +269,11 @@ final class ShotCanvasView: NSView, NSTextViewDelegate {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        if spaceHeld && textEditor == nil {
+            drag = .pan(last: convert(event.locationInWindow, from: nil))
+            NSCursor.closedHand.set()
+            return
+        }
         let p = toImage(convert(event.locationInWindow, from: nil))
         if textEditor != nil {
             endTextEditing()
@@ -271,6 +348,13 @@ final class ShotCanvasView: NSView, NSTextViewDelegate {
         switch drag {
         case .none:
             break
+        case let .pan(last):
+            let here = convert(event.locationInWindow, from: nil)
+            pan = CGPoint(x: pan.x + here.x - last.x, y: pan.y + here.y - last.y)
+            clampPan()
+            styleTextEditor()
+            needsDisplay = true
+            drag = .pan(last: here)
         case let .create(id, origin):
             doc.update(id) { item in
                 if item.kind == .pen {
@@ -334,7 +418,21 @@ final class ShotCanvasView: NSView, NSTextViewDelegate {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        // Scrolling over the canvas changes the line size, like Flameshot's mouse wheel.
+        // ⌥-scroll zooms around the pointer; scrolling a picture larger than the window moves it.
+        if event.modifierFlags.contains(.option) {
+            let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 8
+            zoom(to: zoom * exp(delta * 0.01), around: convert(event.locationInWindow, from: nil))
+            return
+        }
+        if canPan {
+            let factor: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+            pan = CGPoint(x: pan.x + event.scrollingDeltaX * factor, y: pan.y + event.scrollingDeltaY * factor)
+            clampPan()
+            styleTextEditor()
+            needsDisplay = true
+            return
+        }
+        // Otherwise scrolling over the canvas changes the line size, like Flameshot's mouse wheel.
         guard doc.tool != .select, doc.tool != .crop, abs(event.scrollingDeltaY) > 2, event.phase != .changed || abs(event.scrollingDeltaY) > 6 else { return }
         let next = doc.lineSize.rawValue + (event.scrollingDeltaY > 0 ? 1 : -1)
         if let size = ShotSize(rawValue: next), event.momentumPhase == [] { doc.setSize(size) }
@@ -354,6 +452,7 @@ final class ShotCanvasView: NSView, NSTextViewDelegate {
     override func mouseMoved(with event: NSEvent) { updateCursor(event) }
 
     private func updateCursor(_ event: NSEvent) {
+        if spaceHeld { NSCursor.openHand.set(); return }
         let p = toImage(convert(event.locationInWindow, from: nil))
         if let item = doc.selectedItem, handlePoints(item).contains(where: { $0.distance(to: p) <= slop * 1.6 }) {
             NSCursor.crosshair.set()
@@ -377,6 +476,9 @@ final class ShotCanvasView: NSView, NSTextViewDelegate {
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection([.command, .control, .option])
         switch Int(event.keyCode) {
+        case 49:
+            // Space held: drag to move the picture.
+            if !event.isARepeat { spaceHeld = true; NSCursor.openHand.set() }
         case 51, 117:
             doc.deleteSelection()
         case 53:
@@ -407,11 +509,29 @@ final class ShotCanvasView: NSView, NSTextViewDelegate {
         }
     }
 
+    override func keyUp(with event: NSEvent) {
+        if event.keyCode == 49 {
+            spaceHeld = false
+            NSCursor.arrow.set()
+            window?.invalidateCursorRects(for: self)
+        } else {
+            super.keyUp(with: event)
+        }
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard window?.isKeyWindow == true, window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         switch (flags, key) {
+        case ([.command], "="), ([.command], "+"), ([.command, .shift], "="), ([.command, .shift], "+"):
+            zoom(to: zoom * 1.25, around: viewCentre); return true
+        case ([.command], "-"):
+            zoom(to: zoom / 1.25, around: viewCentre); return true
+        case ([.command], "0"):
+            zoomToFit(); return true
+        case ([.command], "1"):
+            zoom(to: 1, around: viewCentre); return true
         case ([.command], "s"): perform(.save); return true
         case ([.command, .shift], "s"): perform(.saveAs); return true
         case ([.command], "d"): doc.duplicateSelection(); return true
@@ -501,6 +621,7 @@ final class ShotCanvasView: NSView, NSTextViewDelegate {
     /// Keeps the text editor in place when the window (and so the zoom) changes size.
     override func layout() {
         super.layout()
+        clampPan()
         styleTextEditor()
     }
 
@@ -548,5 +669,5 @@ struct ShotCanvas: NSViewRepresentable {
 
 /// What the bar buttons and their shortcuts do.
 enum ShotAction {
-    case copy, save, saveAs, copyText, pin, share, done, close
+    case copy, save, saveAs, copyText, redact, pin, share, done, close
 }

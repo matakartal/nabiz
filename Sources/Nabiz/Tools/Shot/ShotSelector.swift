@@ -7,6 +7,9 @@ import ScreenCaptureKit
 /// the window under the pointer lit up (a click takes that window, captured on its own). Esc cancels, ↩ takes the
 /// whole screen, arrows nudge the pointer by a point (⇧ by ten), Space switches between areas and windows (while
 /// dragging it moves the selection), ⇧ makes a square, ⌥ draws from the centre, C copies the colour under the pointer.
+/// A dragged area stays adjustable (handles, arrows, a drag inside moves it) until ↩ or a double-click, unless
+/// "Capture as soon as I let go" is on. R or the chips at the bottom keep a ratio or a fixed size; P brings back
+/// the previous area.
 @MainActor
 final class ShotSelector {
     struct Result {
@@ -15,6 +18,8 @@ final class ShotSelector {
         /// The picked part, in points, top-left origin, on `screen`.
         let rect: CGRect
         let screen: NSScreen
+        /// A password manager or an app kept out of the clipboard is in it: never kept in the history.
+        var isPrivate = false
     }
 
     /// One screen's frozen picture.
@@ -116,17 +121,7 @@ final class ShotSelector {
     /// The box a drag makes from where it began (`anchor`) to the pointer: ⇧ keeps it square, ⌥ grows it from the
     /// anchor as its centre. A square is shrunk to fit on the screen rather than cut by its edge.
     nonisolated static func dragRect(anchor a: CGPoint, pointer p: CGPoint, square: Bool, fromCentre: Bool, in bounds: CGRect) -> CGRect {
-        var dx = p.x - a.x, dy = p.y - a.y
-        if square {
-            let roomX = fromCentre ? min(a.x - bounds.minX, bounds.maxX - a.x) : (dx < 0 ? a.x - bounds.minX : bounds.maxX - a.x)
-            let roomY = fromCentre ? min(a.y - bounds.minY, bounds.maxY - a.y) : (dy < 0 ? a.y - bounds.minY : bounds.maxY - a.y)
-            let side = max(min(max(abs(dx), abs(dy)), roomX, roomY), 0)
-            dx = dx < 0 ? -side : side
-            dy = dy < 0 ? -side : side
-        }
-        let end = CGPoint(x: a.x + dx, y: a.y + dy)
-        let start = fromCentre ? CGPoint(x: a.x - dx, y: a.y - dy) : a
-        return CGRect(from: start, to: end).intersection(bounds)
+        ShotGeometry.rect(anchor: a, pointer: p, shape: square ? .ratio(1, 1) : .free, scale: 1, fromCentre: fromCentre, in: bounds)
     }
 
     // MARK: State
@@ -134,6 +129,16 @@ final class ShotSelector {
     struct Target {
         let id: CGWindowID
         let rect: CGRect
+        var isPrivate = false
+    }
+
+    /// What a press in the picker is doing.
+    enum Grab {
+        case none
+        /// Drawing a new box; `afterAdjusting` when it began outside a box being adjusted (a click then only clears it).
+        case new(afterAdjusting: Bool)
+        case move(last: CGPoint)
+        case handle(Int, start: CGRect)
     }
 
     let frozen: [Frozen]
@@ -159,6 +164,13 @@ final class ShotSelector {
     private(set) var note: String?
     private var noteTask: Task<Void, Never>?
     private var finished = false
+    /// The box is drawn and waits for ↩ or a double-click, with handles to fix its edges.
+    var adjusting = false
+    var grab = Grab.none
+    /// The ratio or fixed size the box keeps.
+    var shape = ShotShape.free
+    let shapes = ShotShape.presets(custom: Prefs.string(Prefs.shotCustomSize))
+    private let instant = Prefs.bool(Prefs.shotInstant)
 
     private init(frozen: [Frozen], windowMode: Bool, previous: NSRunningApplication?, windows: [Target]? = nil,
                  done: @escaping (Result?) -> Void) {
@@ -177,6 +189,7 @@ final class ShotSelector {
         let window = CGRect(x: size.width * 0.55, y: size.height * 0.2, width: size.width * 0.35, height: size.height * 0.45)
         let selector = ShotSelector(frozen: [frozen], windowMode: false, previous: nil, windows: drag ? [] : [
             Target(id: 0, rect: window.offsetBy(dx: Self.cgFrame(screen).minX, dy: Self.cgFrame(screen).minY))]) { _ in }
+        selector.adjusting = drag
         selector.mouse = NSPoint(x: screen.frame.minX + size.width * 0.62, y: screen.frame.maxY - size.height * 0.4)
         if drag {
             selector.dragScreen = screen
@@ -207,8 +220,16 @@ final class ShotSelector {
                   let number = info[kCGWindowNumber as String] as? CGWindowID,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds), rect.width > 40, rect.height > 30 else { return nil }
-            return Target(id: number, rect: rect)
+            let pid = info[kCGWindowOwnerPID as String] as? Int32
+            let bundle = pid.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
+            return Target(id: number, rect: rect, isPrivate: ScreenPrivacy.isPrivate(bundle: bundle))
         }
+    }
+
+    /// Whether a private app's window shows anywhere on `screen` (whole-screen captures).
+    static func privateVisible(on screen: NSScreen) -> Bool {
+        let frame = cgFrame(screen)
+        return windowList().contains { $0.isPrivate && $0.rect.intersects(frame) }
     }
 
     private func show() {
@@ -221,6 +242,14 @@ final class ShotSelector {
         underMouse?.makeKeyAndOrderFront(nil)
         NSCursor.crosshair.set()
         refresh()
+        announce(windowMode ? L("Pencere seçimi. Bir pencereye tıkla; Boşluk alana geçer.", "Pick a window. Click one; Space switches to an area.")
+                            : L("Alan seçimi. Sürükle; ↩ tüm ekranı alır, ⎋ vazgeçer.", "Pick an area. Drag; Return takes the whole screen, Escape cancels."))
+    }
+
+    /// Spoken by VoiceOver: the mode, and the size once a box is drawn.
+    func announce(_ text: String) {
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     func refresh() {
@@ -269,7 +298,8 @@ final class ShotSelector {
             dragStart = dragStart?.moved(delta)
             dragEnd = dragEnd?.moved(delta)
         } else {
-            let rect = Self.dragRect(anchor: anchor, pointer: p, square: square, fromCentre: fromCentre, in: bounds)
+            let effective: ShotShape = shape == .free && square ? .ratio(1, 1) : shape
+            let rect = ShotGeometry.rect(anchor: anchor, pointer: p, shape: effective, scale: scale(of: dragScreen), fromCentre: fromCentre, in: bounds)
             if !rect.isNull {
                 dragStart = rect.origin
                 dragEnd = CGPoint(x: rect.maxX, y: rect.maxY)
@@ -291,6 +321,65 @@ final class ShotSelector {
         dragEnd = nil
         dragAnchor = nil
         lastDrag = nil
+        adjusting = false
+        grab = .none
+    }
+
+    /// Pixels per point on a screen.
+    func scale(of screen: NSScreen?) -> CGFloat {
+        frozen.first { $0.screen == screen }?.scale ?? screen?.backingScaleFactor ?? 2
+    }
+
+    /// The box on the screen it was drawn on.
+    var selectionRect: CGRect? {
+        guard let start = dragStart, let end = dragEnd else { return nil }
+        return CGRect(from: start, to: end)
+    }
+
+    func setSelection(_ rect: CGRect, on screen: NSScreen) {
+        dragScreen = screen
+        dragStart = rect.origin
+        dragEnd = CGPoint(x: rect.maxX, y: rect.maxY)
+        dragAnchor = rect.origin
+        lastDrag = nil
+    }
+
+    /// "1280 × 720", in pixels.
+    func pixelSize(_ rect: CGRect, on screen: NSScreen?) -> String {
+        let scale = scale(of: screen)
+        return "\(Int((rect.width * scale).rounded())) × \(Int((rect.height * scale).rounded()))"
+    }
+
+    /// The box is drawn: wait for ↩, unless it should be taken straight away.
+    func endDrawing(_ rect: CGRect, on screen: NSScreen) {
+        if instant { finish(rect, on: screen, remember: true); return }
+        setSelection(rect, on: screen)
+        adjusting = true
+        announce(L("Seçildi: \(pixelSize(rect, on: screen)). ↩ çeker.", "Selected \(pixelSize(rect, on: screen)). Return takes it."))
+        refresh()
+    }
+
+    /// Picks the next shape (R), or a given one (a chip); a box being adjusted takes it on.
+    func setShape(_ next: ShotShape) {
+        shape = next
+        if adjusting, let screen = dragScreen, let rect = selectionRect {
+            let bounds = CGRect(origin: .zero, size: screen.frame.size)
+            setSelection(ShotGeometry.reshape(rect, to: next, scale: scale(of: screen), in: bounds), on: screen)
+        }
+        show(note: L("Biçim: \(next.label)", "Shape: \(next.label)"))
+    }
+
+    /// The previous area (P), ready to adjust or taken at once.
+    func recallPrevious() {
+        guard let area = ShotArea.last, let shot = frozen.first(where: { ShotArea.displayID($0.screen) == area.display }) else {
+            show(note: L("Henüz önceki alan yok", "No previous area yet"))
+            return
+        }
+        let bounds = CGRect(origin: .zero, size: shot.screen.frame.size)
+        let rect = area.rect.intersection(bounds)
+        guard !rect.isNull, rect.width >= 1, rect.height >= 1 else { return }
+        windowMode = false
+        endDrawing(rect, on: shot.screen)
     }
 
     func show(note text: String) {
@@ -315,8 +404,11 @@ final class ShotSelector {
         return Result(image: cropped, scale: shot.scale, rect: rect, screen: screen)
     }
 
-    func finish(_ rect: CGRect, on screen: NSScreen) {
-        guard !finished, let result = crop(rect, on: screen) else { cancel(); return }
+    func finish(_ rect: CGRect, on screen: NSScreen, remember: Bool = false) {
+        guard !finished, var result = crop(rect, on: screen) else { cancel(); return }
+        if remember, let display = ShotArea.displayID(screen) { ShotArea.last = ShotArea(display: display, rect: rect) }
+        let frame = Self.cgFrame(screen)
+        result.isPrivate = windowRects.contains { $0.isPrivate && $0.rect.intersects(rect.offsetBy(dx: frame.minX, dy: frame.minY)) }
         close()
         ShotLog.write("picked \(result.image.width)×\(result.image.height)")
         done(result)
@@ -330,8 +422,10 @@ final class ShotSelector {
         Task {
             if let shot = await Self.captureWindow(target.id) {
                 ShotLog.write("picked window \(shot.image.width)×\(shot.image.height)")
-                done(Result(image: shot.image, scale: shot.scale, rect: target.rect, screen: screen))
+                done(Result(image: shot.image, scale: shot.scale, rect: target.rect, screen: screen, isPrivate: target.isPrivate))
             } else {
+                var fallback = fallback
+                fallback?.isPrivate = target.isPrivate
                 done(fallback)
             }
         }
@@ -414,7 +508,13 @@ final class ShotSelectorOverlay: NSView {
         self.selector = selector
         super.init(frame: .zero)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect, .cursorUpdate], owner: self))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.layoutArea)
+        setAccessibilityLabel(L("Ekran görüntüsü seçici", "Screenshot picker"))
     }
+
+    /// The shape chips at the bottom, where they were last drawn.
+    private var chips: [(rect: CGRect, shape: ShotShape)] = []
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
@@ -447,6 +547,7 @@ final class ShotSelectorOverlay: NSView {
             ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.95))
             ctx.setLineWidth(1)
             ctx.stroke(selection.insetBy(dx: -0.5, dy: -0.5))
+            if selector.adjusting { drawHandles(ctx, selection) }
             drawSizeBadge(selection)
         } else if let window {
             ctx.setStrokeColor(accent.cgColor)
@@ -454,16 +555,64 @@ final class ShotSelectorOverlay: NSView {
             ctx.stroke(window.insetBy(dx: 1.5, dy: 1.5))
             drawSizeBadge(window)
         }
-        guard let mouse else { return }
+        // The chips sit on the screen being worked on: the one with the box, else the one with the pointer.
+        let active = selector.adjusting ? selector.dragScreen == screen : mouse != nil
+        chips = []
+        if active && !selector.windowMode && !isDragging { drawChips() }
+        if active, let note = selector.note {
+            drawPill(note)
+        } else if active && selector.adjusting {
+            drawPill(L("↩ ya da çift tık: çek · İçeriden sürükle: taşı · Tutamaçlar: boyutlandır · Oklar: kaydır (⌥ boyut, ⇧ ×10) · ⎋ vazgeç",
+                       "↩ or double-click: capture · Drag inside: move · Handles: resize · Arrows: move (⌥ resize, ⇧ ×10) · ⎋ cancel"))
+        } else if mouse != nil && selector.windowMode {
+            drawPill(L("Tıkla: pencere · Boşluk: alan seç · ⎋ vazgeç", "Click: window · Space: pick an area · ⎋ cancel"))
+        } else if mouse != nil && selection == nil && window == nil {
+            drawPill(L("Sürükle: alan · Tıkla: pencere · ↩ tüm ekran · Boşluk: pencere / taşı · ⇧ kare · ⌥ ortadan · ←→↑↓ kaydır (⇧ ×10) · P önceki alan · R biçim · C renk · ⎋ vazgeç",
+                       "Drag: area · Click: window · ↩ whole screen · Space: window / move · ⇧ square · ⌥ from centre · ←→↑↓ nudge (⇧ ×10) · P previous area · R shape · C colour · ⎋ cancel"))
+        }
+        guard let mouse, !(selector.adjusting && selection?.contains(mouse) == true && !isDragging) else { return }
         if selection == nil && !selector.windowMode { drawCrosshair(ctx, at: mouse) }
         drawLoupe(ctx, at: mouse)
-        if let note = selector.note {
-            drawPill(note)
-        } else if selector.windowMode {
-            drawPill(L("Tıkla: pencere · Boşluk: alan seç · ⎋ vazgeç", "Click: window · Space: pick an area · ⎋ cancel"))
-        } else if selection == nil && window == nil {
-            drawPill(L("Sürükle: alan · Tıkla: pencere · ↩ tüm ekran · Boşluk: pencere / taşı · ⇧ kare · ⌥ ortadan · ←→↑↓ kaydır (⇧ ×10) · C renk · ⎋ vazgeç",
-                       "Drag: area · Click: window · ↩ whole screen · Space: window / move · ⇧ square · ⌥ from centre · ←→↑↓ nudge (⇧ ×10) · C colour · ⎋ cancel"))
+    }
+
+    private var isDragging: Bool {
+        if case .none = selector.grab { return false }
+        return true
+    }
+
+    /// The eight round handles of a box being adjusted.
+    private func drawHandles(_ ctx: CGContext, _ rect: CGRect) {
+        for point in ShotGeometry.handles(rect) {
+            let box = CGRect(x: point.x - 4.5, y: point.y - 4.5, width: 9, height: 9)
+            ctx.setFillColor(.white)
+            ctx.fillEllipse(in: box)
+            ctx.setStrokeColor(accent.cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.strokeEllipse(in: box.insetBy(dx: 0.75, dy: 0.75))
+        }
+    }
+
+    /// Free, the ratios and the fixed sizes, along the bottom; the one in use lit.
+    private func drawChips() {
+        let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        let labels = selector.shapes.map { NSAttributedString(string: $0.label, attributes: [.font: font, .foregroundColor: NSColor.white]) }
+        let widths = labels.map { $0.size().width + 16 }
+        let height: CGFloat = 22, gap: CGFloat = 4
+        let total = widths.reduce(0, +) + gap * CGFloat(max(widths.count - 1, 0))
+        var x = (bounds.width - total) / 2
+        let y = bounds.height - (screen.visibleFrame.minY - screen.frame.minY) - height - 16
+        let back = CGRect(x: x - 6, y: y - 4, width: total + 12, height: height + 8)
+        NSColor(white: 0.08, alpha: 0.8).setFill()
+        NSBezierPath(roundedRect: back, xRadius: back.height / 2, yRadius: back.height / 2).fill()
+        for (index, label) in labels.enumerated() {
+            let rect = CGRect(x: x, y: y, width: widths[index], height: height)
+            if selector.shapes[index] == selector.shape {
+                accent.setFill()
+                NSBezierPath(roundedRect: rect, xRadius: height / 2, yRadius: height / 2).fill()
+            }
+            label.draw(at: CGPoint(x: rect.minX + 8, y: rect.minY + (height - label.size().height) / 2))
+            chips.append((rect, selector.shapes[index]))
+            x += widths[index] + gap
         }
     }
 
@@ -554,9 +703,9 @@ final class ShotSelectorOverlay: NSView {
         position.draw(at: CGPoint(x: card.maxX - position.size().width - 10, y: swatch.minY + 1))
     }
 
-    /// "1280 × 720" just under the selection (or inside it at the screen's bottom edge).
+    /// "1280 × 720" in pixels just under the selection (or inside it at the screen's bottom edge).
     private func drawSizeBadge(_ rect: CGRect) {
-        let text = "\(Int(rect.width.rounded())) × \(Int(rect.height.rounded()))"
+        let text = selector.pixelSize(rect, on: screen)
         let string = NSAttributedString(string: text, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
                                                                    .foregroundColor: NSColor.white])
         let size = string.size()
@@ -596,15 +745,52 @@ final class ShotSelectorOverlay: NSView {
         window?.makeKey()
         selector.mouse = NSEvent.mouseLocation
         // Window mode only takes windows: a drag there never turns into an area.
-        if !selector.windowMode { selector.beginDrag(at: local(event), on: screen) }
+        guard !selector.windowMode else { selector.refresh(); return }
+        let p = local(event)
+        if let chip = chips.first(where: { $0.rect.contains(p) }) {
+            selector.setShape(chip.shape)
+            return
+        }
+        if selector.adjusting, selector.dragScreen == screen, let rect = selector.selectionRect {
+            if event.clickCount == 2 && rect.contains(p) {
+                selector.finish(rect, on: screen, remember: true)
+                return
+            }
+            if let index = ShotGeometry.handles(rect).firstIndex(where: { $0.distance(to: p) <= 8 }) {
+                selector.grab = .handle(index, start: rect)
+            } else if rect.contains(p) {
+                selector.grab = .move(last: p)
+            } else {
+                // Outside the box: start over with a new one.
+                selector.clearDrag()
+                selector.beginDrag(at: p, on: screen)
+                selector.grab = .new(afterAdjusting: true)
+            }
+        } else {
+            selector.clearDrag()
+            selector.beginDrag(at: p, on: screen)
+            selector.grab = .new(afterAdjusting: false)
+        }
         selector.refresh()
     }
 
     override func mouseDragged(with event: NSEvent) {
         selector.mouse = NSEvent.mouseLocation
         guard !selector.windowMode, selector.dragScreen == screen else { return }
-        selector.drag(to: local(event), square: event.modifierFlags.contains(.shift),
-                      fromCentre: event.modifierFlags.contains(.option), in: bounds)
+        let p = local(event)
+        switch selector.grab {
+        case .none:
+            return
+        case .new:
+            selector.drag(to: p, square: event.modifierFlags.contains(.shift), fromCentre: event.modifierFlags.contains(.option), in: bounds)
+        case let .move(last):
+            guard let rect = selector.selectionRect else { return }
+            selector.setSelection(ShotGeometry.move(rect, by: CGVector(dx: p.x - last.x, dy: p.y - last.y), in: bounds), on: screen)
+            selector.grab = .move(last: p)
+        case let .handle(index, start):
+            let next = ShotGeometry.resize(start, handle: index, to: p, shape: selector.shape, scale: shot.scale, in: bounds)
+            if next.width >= 1, next.height >= 1 { selector.setSelection(next, on: screen) }
+        }
         selector.refresh()
     }
 
@@ -613,25 +799,67 @@ final class ShotSelectorOverlay: NSView {
             if let target = selector.hoveredTarget(in: screen) { selector.finish(window: target, on: screen) }
             return
         }
-        guard selector.dragScreen == screen, let start = selector.dragStart, let end = selector.dragEnd else { return }
-        let rect = CGRect(from: start, to: end).intersection(bounds)
+        let grab = selector.grab
+        selector.grab = .none
+        guard selector.dragScreen == screen, let selection = selector.selectionRect else { selector.refresh(); return }
+        guard case let .new(afterAdjusting) = grab else {
+            // A move or a resize: the box stays up for more.
+            selector.announce(selector.pixelSize(selection, on: screen))
+            selector.refresh()
+            return
+        }
+        let rect = selection.intersection(bounds)
         if rect.width < 4 && rect.height < 4 {
-            // A click: the window under the pointer, else the whole screen.
             selector.clearDrag()
-            if let target = selector.hoveredTarget(in: screen) {
+            // A click outside a box only clears it; otherwise it takes the window under the pointer, else the screen.
+            if afterAdjusting {
+                selector.refresh()
+            } else if let target = selector.hoveredTarget(in: screen) {
                 selector.finish(window: target, on: screen)
             } else {
                 selector.finish(bounds, on: screen)
             }
         } else {
-            selector.finish(rect, on: screen)
+            selector.endDrawing(rect, on: screen)
         }
     }
 
     // MARK: Keys
 
     override func keyDown(with event: NSEvent) {
-        switch Int(event.keyCode) {
+        let keyCode = Int(event.keyCode)
+        if selector.adjusting, let screen = selector.dragScreen, let rect = selector.selectionRect {
+            let bounds = CGRect(origin: .zero, size: screen.frame.size)
+            let pixel = 1 / selector.scale(of: screen)
+            let step = (event.modifierFlags.contains(.shift) ? 10 : 1) * pixel
+            switch keyCode {
+            case 36, 76:
+                selector.finish(rect, on: screen, remember: true)
+                return
+            case 123, 124, 125, 126:
+                let delta: CGVector = switch keyCode {
+                case 123: CGVector(dx: -step, dy: 0)
+                case 124: CGVector(dx: step, dy: 0)
+                case 125: CGVector(dx: 0, dy: step)
+                default: CGVector(dx: 0, dy: -step)
+                }
+                // ⌥ changes the size (a fixed size stays as it is), otherwise the box moves.
+                let next = event.modifierFlags.contains(.option)
+                    ? (selector.shape == .free ? ShotGeometry.grow(rect, by: delta, pixel: pixel, in: bounds) : rect)
+                    : ShotGeometry.move(rect, by: delta, in: bounds)
+                selector.setSelection(next, on: screen)
+                selector.refresh()
+                return
+            case 49:
+                selector.clearDrag()
+                selector.windowMode = true
+                selector.refresh()
+                return
+            default:
+                break
+            }
+        }
+        switch keyCode {
         case 53:
             selector.cancel()
         case 36, 76:
@@ -642,13 +870,14 @@ final class ShotSelectorOverlay: NSView {
                 selector.moving = true
             } else if !event.isARepeat {
                 selector.windowMode.toggle()
+                selector.announce(selector.windowMode ? L("Pencere seçimi", "Pick a window") : L("Alan seçimi", "Pick an area"))
                 selector.refresh()
             }
         case 123, 124, 125, 126:
             // Nudge the pointer for pixel-exact edges.
             let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
             var p = NSEvent.mouseLocation
-            switch Int(event.keyCode) {
+            switch keyCode {
             case 123: p.x -= step
             case 124: p.x += step
             case 125: p.y -= step
@@ -662,11 +891,21 @@ final class ShotSelectorOverlay: NSView {
             }
             selector.refresh()
         default:
-            if event.charactersIgnoringModifiers?.lowercased() == "c", let hex = selector.colourHex() {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "c":
+                guard let hex = selector.colourHex() else { return }
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(hex, forType: .string)
                 // The picker stays open, so more colours can be picked or an area taken after.
                 selector.show(note: L("\(hex) kopyalandı", "\(hex) copied"))
+            case "p":
+                selector.recallPrevious()
+            case "r":
+                let shapes = selector.shapes
+                let index = shapes.firstIndex(of: selector.shape) ?? 0
+                selector.setShape(shapes[(index + 1) % shapes.count])
+            default:
+                break
             }
         }
     }

@@ -24,8 +24,10 @@ enum ShotExport {
         return true
     }
 
-    /// The file type the system saves screenshots in; PDF and GIF become PNG.
+    /// The type picked in Settings → Screenshots, else the one the system saves screenshots in; PDF and GIF become PNG.
     static var fileType: String {
+        let own = Prefs.string(Prefs.shotFormat)
+        if ["png", "jpg", "heic"].contains(own) { return own }
         let type = Capture.type
         return ["png", "jpg", "jpeg", "heic", "tiff"].contains(type) ? type : "png"
     }
@@ -73,17 +75,18 @@ enum ShotExport {
     }
 
     /// A PNG in the caches folder, named like a screenshot, for dragging out and sharing.
-    static func temporaryFile(_ doc: ShotDocument) -> URL? {
+    static func temporaryFile(_ doc: ShotDocument, ext: String = Capture.saveExtension) -> URL? {
         guard let image = ShotRenderer.export(doc) else { return nil }
-        return temporaryFile(image, scale: doc.scale)
+        return temporaryFile(image, scale: doc.scale, ext: ext)
     }
 
-    static func temporaryFile(_ image: CGImage, scale: CGFloat) -> URL? {
+    /// In the type picked for saving (drag-outs and shares), or PNG for reading text.
+    static func temporaryFile(_ image: CGImage, scale: CGFloat, ext: String = Capture.saveExtension) -> URL? {
         cleanCacheNow()
         let folder = cacheFolder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = Capture.newFile(extension: "png", in: folder)
-        guard let data = ShotRenderer.encode(image, type: "png", scale: scale), (try? data.write(to: url, options: .atomic)) != nil else { return nil }
+        let url = Capture.newFile(extension: ext, in: folder)
+        guard let data = ShotRenderer.encode(image, type: ext, scale: scale), (try? data.write(to: url, options: .atomic)) != nil else { return nil }
         return url
     }
 
@@ -119,7 +122,7 @@ enum ShotExport {
 
     /// Text (or a QR code) in the finished image.
     static func readText(_ doc: ShotDocument) async -> Recognizer.Found? {
-        guard let url = temporaryFile(doc) else { return nil }
+        guard let url = temporaryFile(doc, ext: "png") else { return nil }
         let path = url.path
         let found = await Task.detached(priority: .userInitiated) { Recognizer.read(path) }.value
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())

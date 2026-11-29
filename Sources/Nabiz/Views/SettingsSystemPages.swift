@@ -3,6 +3,7 @@ import AppKit
 import Observation
 import ServiceManagement
 import Carbon.HIToolbox
+import AVFoundation
 import SwiftUI
 
 struct GeneralPage: View {
@@ -149,6 +150,10 @@ struct ScreenshotPage: View {
                 Footnote(L("Kısayola bas, alanı seç: önizlemeden düzenleyiciyi açar, ok, metin, bulanıklık ve çerçeve eklersin.",
                            "Press the shortcut and pick an area: from the thumbnail open the editor to add arrows, text, blur and a frame."))
             }
+            ScreenshotPickerSection()
+            ScreenshotShortcutsSection()
+            ScreenshotSaveSection()
+            ScreenshotHistorySection()
             SettingsSection("screenshot.record") {
                 HotKeyRow(title: L("Ekran kaydı", "Screen recording"), shortcut: .record, enabled: $recHotkey)
                 Button(L("Son kaydı aç", "Open the last recording")) { RecEditor.showLatest() }
@@ -158,9 +163,55 @@ struct ScreenshotPage: View {
                 Footnote(L("Kısayola bas: tüm ekran, pencere ya da alan ve ses seç, kayda başla. Bitirmek için menü çubuğundaki kırmızı noktaya ya da kısayola yeniden bas. Düzenleyici tıkladığın yerlere kendiliğinden yakınlaşır, imleci pürüzsüz ve büyük çizer; arka plan, kırpma ve MP4/GIF dışa aktarma orada.",
                            "Press the shortcut, pick the whole screen, a window or an area and the sound, and record. To stop, click the red dot in the menu bar or press the shortcut again. The editor zooms in where you clicked and draws the pointer smooth and large; background, trimming and MP4/GIF export are there."))
             }
+            RecordingOptionsSection()
             RecordingsSection()
         }
         .formStyle(.grouped)
+    }
+}
+
+/// How recordings start and what they leave out: privacy, the countdown, a longest length, camera and microphone.
+struct RecordingOptionsSection: View {
+    @AppStorage(Prefs.recHidePrivate) private var hidePrivate = true
+    @AppStorage(Prefs.recCountdown) private var countdown = 3
+    @AppStorage(Prefs.recMaxMinutes) private var maxMinutes = 0
+    @AppStorage(Prefs.recCamera) private var camera = ""
+    @AppStorage(Prefs.recMicrophone) private var microphone = ""
+    @State private var cameras: [(id: String, name: String)] = []
+    @State private var microphones: [(id: String, name: String)] = []
+
+    var body: some View {
+        SettingsSection("screenshot.recordOptions") {
+            Toggle(L("Şifre uygulamaları ve bildirimler kayda girmesin", "Keep password apps and notifications out"), isOn: $hidePrivate)
+            Picker(L("Başlamadan önce geri sayım", "Countdown before recording"), selection: $countdown) {
+                Text(L("Yok", "None")).tag(0)
+                ForEach([3, 5, 10], id: \.self) { Text(L("\($0) saniye", "\($0) seconds")).tag($0) }
+            }
+            Picker(L("En uzun süre", "Longest length"), selection: $maxMinutes) {
+                Text(L("Sınırsız", "No limit")).tag(0)
+                ForEach([5, 10, 30, 60], id: \.self) { Text(L("\($0) dakika", "\($0) minutes")).tag($0) }
+            }
+            Picker(L("Kamera", "Camera"), selection: $camera) {
+                Text(L("Varsayılan", "Default")).tag("")
+                ForEach(cameras, id: \.id) { Text(verbatim: $0.name).tag($0.id) }
+            }
+            if #available(macOS 15.0, *) {
+                Picker(L("Mikrofon", "Microphone"), selection: $microphone) {
+                    Text(L("Varsayılan", "Default")).tag("")
+                    ForEach(microphones, id: \.id) { Text(verbatim: $0.name).tag($0.id) }
+                }
+            }
+        } header: {
+            SectionTitle(L("Kayıt seçenekleri", "Recording options"))
+        } footer: {
+            Footnote(L("1Password, Anahtar Zinciri gibi şifre uygulamaları, panoda hariç tuttuğun uygulamalar ve bildirim balonları kayıtta boş görünür; o pencereyi kendin seçersen kaydedilir. Kayıt sürerken menü çubuğundaki noktaya sağ tıkla: duraklat, silip yeniden kaydet ya da sil. Ekran kilitlenince kayıt duraklar, Mac uyuyunca biter; o ana kadarki kısım kalır.",
+                       "Password apps such as 1Password and Keychain Access, the apps kept out of the clipboard and notification banners show as empty in recordings; a window you pick yourself is recorded. While recording, right-click the dot in the menu bar to pause, discard and record again, or discard. Locking the screen pauses, sleep stops; what was recorded is kept."))
+        }
+        .onAppear {
+            cameras = RecCamera.devices.map { ($0.uniqueID, $0.localizedName) }
+            microphones = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified)
+                .devices.map { ($0.uniqueID, $0.localizedName) }
+        }
     }
 }
 

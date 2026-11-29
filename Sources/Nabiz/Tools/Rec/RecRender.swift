@@ -45,8 +45,9 @@ final class RecPlan: @unchecked Sendable {
     /// A recorded window's corner shape in source pixels (nil for screens and areas).
     private let windowShape: CIImage?
 
-    /// `maxWidth` caps the output width (preview, 1080p, 4K); nil keeps the recording's full size.
-    init(meta: RecMeta, edit: RecEdit, maxWidth: CGFloat?) {
+    /// `maxWidth` caps the output width (preview, 1080p, 4K); nil keeps the recording's full size. `size` asks for
+    /// that exact frame instead (a social site's 1080×1920), scaling the recording up or down to fill it.
+    init(meta: RecMeta, edit: RecEdit, maxWidth: CGFloat?, size exact: CGSize? = nil) {
         let style = edit.style
         self.style = style
         source = CGSize(width: meta.width, height: meta.height)
@@ -58,10 +59,16 @@ final class RecPlan: @unchecked Sendable {
         if let ratio = style.aspectRatio.map({ CGFloat($0) }) {
             if inner.width / inner.height > ratio { canvas.height = inner.width / ratio } else { canvas.width = inner.height * ratio }
         }
-        let fit = maxWidth.map { min(1, $0 / max(canvas.width, canvas.height * 16 / 9)) } ?? 1
-        // Even pixel sizes for the encoder.
-        output = CGSize(width: (canvas.width * fit / 2).rounded() * 2, height: (canvas.height * fit / 2).rounded() * 2)
-        k = output.width / canvas.width
+        if let exact, exact.width >= 2, exact.height >= 2 {
+            // Even pixel sizes for the encoder; the frame's shape already matches, so the video fills it.
+            output = CGSize(width: (exact.width / 2).rounded() * 2, height: (exact.height / 2).rounded() * 2)
+            k = min(output.width / canvas.width, output.height / canvas.height)
+        } else {
+            let fit = maxWidth.map { min(1, $0 / max(canvas.width, canvas.height * 16 / 9)) } ?? 1
+            // Even pixel sizes for the encoder.
+            output = CGSize(width: (canvas.width * fit / 2).rounded() * 2, height: (canvas.height * fit / 2).rounded() * 2)
+            k = output.width / canvas.width
+        }
         content = CGRect(x: ((output.width - source.width * k) / 2).rounded(), y: ((output.height - source.height * k) / 2).rounded(),
                          width: source.width * k, height: source.height * k)
         map = RecTimeMap(edit.timeSegments, duration: meta.duration)
@@ -497,7 +504,7 @@ final class RecPlan: @unchecked Sendable {
         var mic: CMPersistentTrackID?
         var effects: CMPersistentTrackID?
 
-        /// Each track at its level from the style.
+        /// Each track at its level from the style, and the microphone cleaned up when that's on.
         func audioMix(_ style: RecStyle) -> AVAudioMix {
             let mix = AVMutableAudioMix()
             mix.inputParameters = [(sound, style.soundVolume), (mic, style.micVolume), (effects, style.effectsVolume)].compactMap { id, volume in
@@ -505,6 +512,7 @@ final class RecPlan: @unchecked Sendable {
                 let parameters = AVMutableAudioMixInputParameters()
                 parameters.trackID = id
                 parameters.setVolume(Float(volume), at: .zero)
+                if id == mic, style.cleanMic { parameters.audioTapProcessor = RecVoiceTap.make() }
                 return parameters
             }
             return mix
@@ -598,12 +606,12 @@ final class RecPlan: @unchecked Sendable {
         return Built(asset: composition, screen: screen.trackID, camera: cameraID, sound: soundID, mic: micID, effects: effectsID)
     }
 
-    /// A video composition that draws every frame through this plan, 60 a second (also while the screen was still).
-    func composition(for built: Built) -> AVMutableVideoComposition {
+    /// A video composition that draws every frame through this plan, `fps` a second (also while the screen was still).
+    func composition(for built: Built, fps: Int = 60) -> AVMutableVideoComposition {
         let composition = AVMutableVideoComposition()
         composition.customVideoCompositorClass = RecCompositor.self
         composition.renderSize = output
-        composition.frameDuration = CMTime(value: 1, timescale: 60)
+        composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(min(max(fps, 1), 120)))
         composition.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
         composition.instructions = [RecInstruction(range: CMTimeRange(start: .zero, duration: built.asset.duration),
                                                    screen: built.screen, camera: built.camera, plan: self)]

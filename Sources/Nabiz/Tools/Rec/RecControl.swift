@@ -35,6 +35,7 @@ enum RecControl {
     private static var ticker: Timer?
     /// Set by ⎋ (or the shortcut again) while a countdown runs.
     private static var countdownCancelled = false
+    private static var stopping = false
     /// What the last recording was started with, for "record again".
     private static var lastStart: (screen: NSScreen, rect: CGRect?, window: CGWindowID?)?
     static let options = RecOptions()
@@ -366,9 +367,12 @@ enum RecControl {
     /// Stops (by hand, or on its own because of `reason`) and opens the editor, saying first if something went wrong.
     static func stop(because reason: Error?) {
         clearIndicator()
-        guard RecRecorder.shared.isRecording else { return }
+        // The writer, a limit and a click can all ask at once: the first one stops it.
+        guard RecRecorder.shared.isRecording, !stopping else { return }
+        stopping = true
         Task {
             let meta = await RecRecorder.shared.stop(because: reason)
+            stopping = false
             if let note = RecRecorder.shared.stopNote { Monitor.panelActions.flash(note) }
             guard let meta else {
                 if RecRecorder.shared.stopNote == nil { Monitor.panelActions.flash(L("Kayıt boş", "Nothing was recorded")) }
@@ -443,6 +447,7 @@ final class RecOptions {
 struct RecBarView: View {
     @Bindable var options: RecOptions
     @Namespace private var selection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: Theme.Spacing.xs) {
@@ -497,7 +502,7 @@ struct RecBarView: View {
             // One width for both, so the bar never jumps.
             .frame(width: 136)
         }
-        .animation(.spring(duration: 0.28, bounce: 0.12), value: options.target)
+        .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.12), value: options.target)
         .padding(Theme.Spacing.s)
         .fixedSize()
         .onExitCommand { RecControl.closeBar() }
@@ -528,6 +533,7 @@ struct RecBarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
