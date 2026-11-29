@@ -504,7 +504,12 @@ enum ClaudeUsage {
     /// "claude-opus-5-5" → "Opus 5.5", "claude-3-5-haiku-20241022" → "Haiku 3.5", "#fast" → "Opus 5.5 fast".
     static func modelName(_ model: String) -> String {
         let parts = model.split(separator: "#").map(String.init)
-        let words = (parts.first ?? model).split(separator: "-").map(String.init).filter { $0 != "claude" && !($0.count == 8 && Int($0) != nil) }
+        // Spelled out in steps: as one chain it was too much for the compiler on CI to type-check in time.
+        let pieces: [String] = (parts.first ?? model).split(separator: "-").map(String.init)
+        let words: [String] = pieces.filter { (word: String) -> Bool in
+            let isDate = word.count == 8 && Int(word) != nil
+            return word != "claude" && !isDate
+        }
         guard let family = words.first(where: { Int($0) == nil }) else { return model }
         let version = words.filter { Int($0) != nil }.joined(separator: ".")
         var name = family.prefix(1).uppercased() + family.dropFirst()
