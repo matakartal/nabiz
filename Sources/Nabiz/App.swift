@@ -804,8 +804,9 @@ enum Snapshot {
             // `--reader today|quote|chapter|arabic`: the reading window on today's plan, a verse with its context, or a
             // sura (with the Arabic), from the books already downloaded.
             let state = ReaderState()
-            let family = BookID.Family.quran
-            _ = await BookStore.shared.load(family.reading)
+            // `--reader incil` opens Matthew 5 with the peacemakers lit, from the İncil.
+            let family: BookID.Family = mode == "incil" ? .incil : .quran
+            _ = await BookStore.shared.load(family)
             if mode == "arabic" {
                 // Only for this snapshot: the argument domain isn't saved.
                 var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
@@ -815,7 +816,8 @@ enum Snapshot {
             }
             switch mode {
             case "quote": if let quote = DailyQuote.all.first(where: { $0.ref?.family == .quran }) { state.go(.quote(quote)) }
-            case "chapter", "arabic": state.go(.chapter(family.reading, 1, highlight: 255...255))
+            case "chapter", "arabic": state.go(.chapter(family, 1, highlight: 255...255))
+            case "incil": state.go(.chapter(family, 4, highlight: 9...9))
             default: break
             }
             await ReadingStore.shared.refresh()

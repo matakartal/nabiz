@@ -118,6 +118,7 @@ final class ReadingStore {
     }
 
     var family: BookID.Family? { plan.flatMap { BookID.Family(rawValue: $0.family) } }
+    /// The downloaded file the plan reads from (the Tevrat and the İncil share the Bible's).
     var book: BookID? { family?.reading }
 
     /// "Day 12 of 30".
@@ -145,9 +146,9 @@ final class ReadingStore {
 
     /// Loads the book if needed and works out today's portion; call when the panel, window or Settings shows it.
     func refresh() async {
-        guard let plan, let id = book else { portion = nil; label = ""; return }
-        guard let loaded = await BookStore.shared.load(id) else { portion = nil; label = ""; return }
-        let key = "\(id.rawValue)/\(plan.days)"
+        guard let plan, let family, let id = book else { portion = nil; label = ""; return }
+        guard let loaded = await BookStore.shared.load(family) else { portion = nil; label = ""; return }
+        let key = "\(family.rawValue)/\(id.rawValue)/\(plan.days)"
         if key != portionsKey {
             portions = ReadingSplit.portions(ReadingSplit.weights(loaded), days: plan.days)
             portionsKey = key

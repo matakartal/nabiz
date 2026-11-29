@@ -9,7 +9,7 @@ import SwiftUI
 enum ReaderWindow {
     enum Content: Equatable {
         case quote(Quote)
-        case chapter(BookID, Int, highlight: ClosedRange<Int>?)
+        case chapter(BookID.Family, Int, highlight: ClosedRange<Int>?)
         case today
     }
 
@@ -80,9 +80,9 @@ struct ReaderView: View {
 
     var body: some View {
         UnifiedSplitView(sidebarVisible: $sidebarVisible, sidebarWidth: $sidebarWidth) {
-            ReaderSidebar(state: state, bookID: bookID)
+            ReaderSidebar(state: state, family: family)
         } detail: {
-            ReaderPage(state: state, bookID: bookID)
+            ReaderPage(state: state, family: family)
         } sidebarBar: {
             BarButton(symbol: "sidebar.left", help: L("Kenar çubuğu (⌃⌘S)", "Sidebar (⌃⌘S)")) { toggleSidebar() }
             BarButton(symbol: "chevron.left", help: L("Geri (⌘[)", "Back (⌘[)")) { state.goBack() }
@@ -90,7 +90,7 @@ struct ReaderView: View {
             BarButton(symbol: "chevron.right", help: L("İleri (⌘])", "Forward (⌘])")) { state.goForward() }
                 .disabled(!state.canGoForward).opacity(state.canGoForward ? 1 : 0.35)
         } detailBar: {
-            ReaderTitleBar(state: state, bookID: bookID, textSize: $textSize, showOriginal: $showOriginal)
+            ReaderTitleBar(state: state, family: family, textSize: $textSize, showOriginal: $showOriginal)
         }
         .frame(minWidth: 720, minHeight: 480)
         .background(MenuMaterial().ignoresSafeArea())
@@ -111,29 +111,29 @@ struct ReaderView: View {
         }
     }
 
-    /// The book this content reads from, in the app's language; otherwise the plan's.
-    private var bookID: BookID? {
+    /// The book this content reads from (the Quran, the Tevrat or the İncil); otherwise the plan's.
+    private var family: BookID.Family? {
         switch state.content {
-        case .quote(let quote): quote.ref?.family.reading ?? reading.book
-        case .chapter(let id, _, _): id
-        case .today: reading.book
+        case .quote(let quote): quote.ref?.family ?? reading.family
+        case .chapter(let family, _, _): family
+        case .today: reading.family
         }
     }
 
     private var loadKey: String {
-        "\(bookID?.rawValue ?? "")|\(books.states.description)|\(showOriginal)|\(language)|\(reading.plan?.done ?? -1)"
+        "\(family?.rawValue ?? "")|\(family?.reading.rawValue ?? "")|\(books.states.description)|\(showOriginal)|\(language)|\(reading.plan?.done ?? -1)"
     }
 
     private func load() async {
-        if let id = bookID {
-            _ = await books.load(id)
-            if showOriginal, let source = id.family.original, books.isInstalled(source) { _ = await books.load(source) }
+        if let family {
+            _ = await books.load(family)
+            if showOriginal, let source = family.original, books.isInstalled(source) { _ = await books.load(source) }
         }
         await reading.refresh()
     }
 
     private func step(_ offset: Int) {
-        guard case .chapter(let id, let index, _) = state.content, let book = books.cached(id),
+        guard case .chapter(let id, let index, _) = state.content, let book = books.cached(id) as Book?,
               book.chapters.indices.contains(index + offset) else { return }
         state.go(.chapter(id, index + offset, highlight: nil))
     }
@@ -148,7 +148,7 @@ struct ReaderView: View {
 /// "Kur'an-ı Kerim / Bakara" like the chat's "Folder / Title", and on the right the Arabic, the text size and more.
 private struct ReaderTitleBar: View {
     let state: ReaderState
-    let bookID: BookID?
+    let family: BookID.Family?
     @Binding var textSize: Int
     @Binding var showOriginal: Bool
     private let books = BookStore.shared
@@ -158,7 +158,7 @@ private struct ReaderTitleBar: View {
             switch state.content {
             case .chapter(let id, let index, _):
                 if let book = books.cached(id), book.chapters.indices.contains(index) {
-                    Label(id.family.title, systemImage: "book.closed")
+                    Label(id.title, systemImage: "book.closed")
                         .font(Theme.body).foregroundStyle(Theme.textMuted).lineLimit(1)
                     Text(verbatim: "/").font(Theme.body).foregroundStyle(Theme.textMuted.opacity(0.6))
                     Text(verbatim: book.chapters[index].name).font(Theme.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
@@ -170,7 +170,7 @@ private struct ReaderTitleBar: View {
             }
             Spacer(minLength: 0)
             HStack(spacing: BarButton.spacing) {
-                if let original = bookID?.family.original, books.isInstalled(original) {
+                if let original = family?.original, books.isInstalled(original) {
                     BarButton(symbol: "character.book.closed.ar", help: L("Arapça aslı", "The Arabic"), active: showOriginal) {
                         showOriginal.toggle()
                     }
@@ -205,7 +205,7 @@ private struct ReaderTitleBar: View {
 /// book.
 private struct ReaderSidebar: View {
     let state: ReaderState
-    let bookID: BookID?
+    let family: BookID.Family?
     @AppStorage(Prefs.quoteSources) private var sources = "world"
     @AppStorage("readerCollapsed") private var collapsed = ""
     private let books = BookStore.shared
@@ -219,7 +219,7 @@ private struct ReaderSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SidebarSearchField(text: Binding(get: { state.query }, set: { state.query = $0 })) {
-                if let first = matches.first, let id = bookID { state.go(.chapter(id, first, highlight: nil)) }
+                if let first = matches.first, let family { state.go(.chapter(family, first, highlight: nil)) }
             }
             .padding(.horizontal, Theme.sidebarInset)
             .padding(.top, Theme.Spacing.s)
@@ -229,7 +229,7 @@ private struct ReaderSidebar: View {
         }
     }
 
-    private var book: Book? { bookID.flatMap { books.cached($0) } }
+    private var book: Book? { family.flatMap { books.cached($0) } }
 
     private var searching: Bool { !state.query.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -248,7 +248,7 @@ private struct ReaderSidebar: View {
         switch state.content {
         case .today: .today
         case .quote: .quote
-        case .chapter(let id, let index, _): id == bookID ? .chapter(index) : nil
+        case .chapter(let id, let index, _): id == family ? .chapter(index) : nil
         }
     }
 
@@ -256,7 +256,7 @@ private struct ReaderSidebar: View {
         switch row {
         case .today: state.go(.today)
         case .quote: if let quote = DailyQuote.today(sources) { state.go(.quote(quote)) }
-        case .chapter(let index): if let id = bookID { state.go(.chapter(id, index, highlight: nil)) }
+        case .chapter(let index): if let family { state.go(.chapter(family, index, highlight: nil)) }
         case nil: break
         }
     }
@@ -282,7 +282,7 @@ private struct ReaderSidebar: View {
                         }
                     } header: { header(L("Bugün", "Today")) }
                 }
-                if let book, let id = bookID {
+                if let book, let id = family {
                     if book.chapters.first?.ref == nil {
                         Section(isExpanded: expanded(id.rawValue)) {
                             ForEach(book.chapters.indices, id: \.self) { chapterRow(book, $0) }
@@ -317,9 +317,10 @@ private struct ReaderSidebar: View {
     private func chapterRow(_ book: Book, _ index: Int) -> some View {
         let chapter = book.chapters[index]
         return HStack(spacing: Theme.Spacing.s) {
-            Text(verbatim: "\(chapter.n)").font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
+            // A sura's number in the icon column; a Bible chapter's number is its name, so the column stays empty.
+            Text(verbatim: chapter.ref == nil ? "\(chapter.number)" : "").font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
                 .frame(width: Theme.settingsIcon, height: Theme.settingsIcon)
-            Text(verbatim: chapter.ref == nil ? chapter.name : L("\(chapter.n). bölüm", "Chapter \(chapter.n)"))
+            Text(verbatim: chapter.ref == nil ? chapter.name : L("\(chapter.number). bölüm", "Chapter \(chapter.number)"))
                 .font(Theme.body).lineLimit(1)
             Spacer(minLength: 0)
             Text(verbatim: "\(chapter.verses.count)").font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
@@ -363,8 +364,8 @@ private struct ReaderSidebar: View {
             Rectangle().fill(Theme.hairline).frame(height: 1)
             HStack(spacing: Theme.Spacing.xs) {
                 Menu {
-                    ForEach(BookID.allCases.filter { $0 != .quranAR && books.isInstalled($0) }) { id in
-                        Button(id.title) { state.go(.chapter(id, 0, highlight: nil)) }
+                    ForEach(BookID.Family.allCases.filter { books.isInstalled($0.reading) }) { book in
+                        Button(book.title) { state.go(.chapter(book, 0, highlight: nil)) }
                     }
                     Divider()
                     Button(L("Kitapları yönet…", "Manage books…"), systemImage: "books.vertical") {
@@ -373,7 +374,7 @@ private struct ReaderSidebar: View {
                 } label: {
                     HStack(spacing: Theme.Spacing.s) {
                         Image(systemName: "books.vertical")
-                        Text(verbatim: bookID?.family.title ?? L("Kitaplar", "Books")).lineLimit(1)
+                        Text(verbatim: family?.title ?? L("Kitaplar", "Books")).lineLimit(1)
                     }
                     .font(Theme.body)
                     .foregroundStyle(Theme.textMuted)
@@ -416,7 +417,7 @@ private struct ReaderSidebarRow: View {
 /// The right side, in the chat transcript's column (740 pt, the same insets) and reading size.
 private struct ReaderPage: View {
     let state: ReaderState
-    let bookID: BookID?
+    let family: BookID.Family?
     @AppStorage(Prefs.readingOriginal) private var showOriginal = false
     @AppStorage(Prefs.readingTextSize) private var textSize = 2
     private let books = BookStore.shared
@@ -453,10 +454,10 @@ private struct ReaderPage: View {
         }
     }
 
-    private var book: Book? { bookID.flatMap { books.cached($0) } }
+    private var book: Book? { family.flatMap { books.cached($0) } }
 
     private var original: Book? {
-        guard showOriginal, let source = bookID?.family.original, books.isInstalled(source) else { return nil }
+        guard showOriginal, let source = family?.original, books.isInstalled(source) else { return nil }
         return books.cached(source)
     }
 
@@ -480,9 +481,9 @@ private struct ReaderPage: View {
             .padding(.top, Theme.Spacing.s)
         HStack(spacing: Theme.Spacing.s) {
             ChipButton(chip: StarterChip(title: L("Kopyala", "Copy"), symbol: "doc.on.doc") { Monitor.panelActions.copy(quote.copyText) })
-            if let ref = quote.ref, let book, book.id == ref.family.reading.rawValue, let index = book.chapterIndex(ref) {
+            if let ref = quote.ref, let book, let index = book.chapterIndex(ref) {
                 ChipButton(chip: StarterChip(title: L("Bölümün tamamı", "Whole chapter"), symbol: "book") {
-                    state.go(.chapter(ref.family.reading, index, highlight: ref.verses))
+                    state.go(.chapter(ref.family, index, highlight: ref.verses))
                 })
             }
             if let link = quote.link {
@@ -497,25 +498,25 @@ private struct ReaderPage: View {
 
     @ViewBuilder
     private func context(_ ref: BookRef) -> some View {
-        let id = ref.family.reading
-        if let book, book.id == id.rawValue, let index = book.chapterIndex(ref) {
+        let id = ref.family
+        if let book, let index = book.chapterIndex(ref) {
             let chapter = book.chapters[index]
             let from = max(1, ref.verses.lowerBound - 3), to = ref.verses.upperBound + 3
             VStack(alignment: .leading, spacing: 0) {
                 subheading(chapter.name, detail: L("bağlamıyla", "in context"))
                 verses(chapter.verses.filter { (from...to).contains($0.n) }, chapter: index, highlight: ref.verses)
             }
-        } else if books.isInstalled(id) {
+        } else if books.isInstalled(id.reading) {
             ProgressView().controlSize(.small)
         } else {
-            DownloadPrompt(id: id, why: L("Bu ayeti öncesi ve sonrasıyla burada okumak için kitabı indir.",
+            DownloadPrompt(id: id.reading, why: L("Bu ayeti öncesi ve sonrasıyla burada okumak için kitabı indir.",
                                           "Download the book to read this verse here with the verses around it."))
         }
     }
 
     @ViewBuilder
-    private func chapterPage(_ id: BookID, _ index: Int, highlight: ClosedRange<Int>?, proxy: ScrollViewProxy) -> some View {
-        if let book, book.id == id.rawValue, book.chapters.indices.contains(index) {
+    private func chapterPage(_ id: BookID.Family, _ index: Int, highlight: ClosedRange<Int>?, proxy: ScrollViewProxy) -> some View {
+        if let book, book.chapters.indices.contains(index) {
             let chapter = book.chapters[index]
             heading(chapter.name, detail: chapterDetail(book, chapter))
             verses(chapter.verses, chapter: index, highlight: highlight)
@@ -537,23 +538,23 @@ private struct ReaderPage: View {
                 }
             }
             .padding(.top, Theme.Spacing.xl + 4)
-        } else if books.isInstalled(id) {
+        } else if books.isInstalled(id.reading) {
             ProgressView().controlSize(.small)
         } else {
-            DownloadPrompt(id: id, why: L("Bu bölümü okumak için kitabı indir.", "Download the book to read this chapter."))
+            DownloadPrompt(id: id.reading, why: L("Bu bölümü okumak için kitabı indir.", "Download the book to read this chapter."))
         }
     }
 
     @ViewBuilder
     private var todayPage: some View {
-        if let plan = reading.plan, let id = reading.book {
+        if let plan = reading.plan, let current = reading.family, let id = reading.book {
             if plan.finished {
                 Prompt(symbol: "checkmark.seal", title: L("Planı bitirdin", "You've finished the plan"),
-                       detail: L("\(id.family.title), \(plan.days) günde. Yenisini Ayarlar → Günün sözü'nden başlat.",
-                                 "\(id.family.title), in \(plan.days) days. Start a new one in Settings → Quote of the Day."))
+                       detail: L("\(current.title), \(plan.days) günde. Yenisini Ayarlar → Günün sözü'nden başlat.",
+                                 "\(current.title), in \(plan.days) days. Start a new one in Settings → Quote of the Day."))
             } else if !books.isInstalled(id) {
                 DownloadPrompt(id: id, why: L("Okuma planın için kitabı indir.", "Download the book for your reading plan."))
-            } else if let book, book.id == id.rawValue, let portion = reading.portion {
+            } else if let book, let portion = reading.portion {
                 let items = portion.verses(in: book)
                 let minutes = ReaderPage.minutes(items.map(\.verse))
                 Text(verbatim: "\(reading.progress) · " + L("yaklaşık \(minutes) dakika", "about \(minutes) min"))

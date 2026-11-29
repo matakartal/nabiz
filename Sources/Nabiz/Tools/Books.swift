@@ -10,33 +10,55 @@ enum BookID: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    /// The books you read: the Quran, the Tevrat (the whole Old Testament) and the İncil (the New Testament). The
+    /// Tevrat and the İncil come out of the same Bible file.
     enum Family: String, CaseIterable, Identifiable, Sendable {
-        case quran, bible
+        case quran, tevrat, incil
         var id: String { rawValue }
 
         var title: String {
             switch self {
             case .quran: L("Kur'an-ı Kerim", "The Quran")
-            case .bible: L("Kutsal Kitap (Tevrat ve İncil)", "The Bible")
+            case .tevrat: L("Tevrat", "The Old Testament")
+            case .incil: L("İncil", "The New Testament")
             }
         }
 
-        /// The translation that matches the app's language.
+        /// The downloaded translation it reads from, in the app's language.
         var reading: BookID {
             switch self {
             case .quran: Prefs.isTurkish ? .quranTR : .quranEN
-            case .bible: Prefs.isTurkish ? .bibleTR : .bibleEN
+            case .tevrat, .incil: Prefs.isTurkish ? .bibleTR : .bibleEN
             }
         }
 
         /// The text in its own language, shown above the translation when you ask for it.
         var original: BookID? { self == .quran ? .quranAR : nil }
+
+        /// The Old Testament's 39 books by their codes; every other Bible book is the New Testament's.
+        static let oldTestament: Set<String> = [
+            "GEN", "EXO", "LEV", "NUM", "DEU", "JOS", "JDG", "RUT", "1SA", "2SA", "1KI", "2KI", "1CH", "2CH", "EZR", "NEH",
+            "EST", "JOB", "PSA", "PRO", "ECC", "SOL", "ISA", "JER", "LAM", "EZE", "DAN", "HOS", "JOE", "AMO", "OBA", "JON",
+            "MIC", "NAH", "HAB", "ZEP", "HAG", "ZEC", "MAL",
+        ]
+
+        /// The Bible book a code ("MAT") belongs to: the Tevrat or the İncil.
+        static func bible(_ code: String) -> Family { oldTestament.contains(code) ? .tevrat : .incil }
+
+        /// Whether a chapter of the downloaded file is part of this book.
+        func contains(_ chapter: Book.Chapter) -> Bool {
+            switch self {
+            case .quran: true
+            case .tevrat, .incil: chapter.ref.flatMap { $0.split(separator: ".").first }.map { Self.bible(String($0)) == self } ?? false
+            }
+        }
     }
 
-    var family: Family {
+    /// The books this file can be read as.
+    var families: [Family] {
         switch self {
-        case .quranTR, .quranEN, .quranAR: .quran
-        case .bibleTR, .bibleEN: .bible
+        case .quranTR, .quranEN, .quranAR: [.quran]
+        case .bibleTR, .bibleEN: [.tevrat, .incil]
         }
     }
 
@@ -45,8 +67,8 @@ enum BookID: String, CaseIterable, Identifiable, Sendable {
         case .quranTR: L("Kur'an-ı Kerim Meali (Türkçe)", "The Quran in Turkish")
         case .quranEN: L("Kur'an-ı Kerim (İngilizce)", "The Quran in English")
         case .quranAR: L("Kur'an-ı Kerim (Arapça aslı)", "The Quran in Arabic")
-        case .bibleTR: L("Kutsal Kitap (Türkçe)", "The Bible in Turkish")
-        case .bibleEN: L("Kutsal Kitap (İngilizce)", "The Bible in English")
+        case .bibleTR: L("Tevrat ve İncil (Türkçe)", "The Bible in Turkish")
+        case .bibleEN: L("Tevrat ve İncil (İngilizce)", "The Bible in English")
         }
     }
 
@@ -101,6 +123,10 @@ struct Book: Decodable, Sendable {
         /// "MAT.5" in the Bible, so a quote's reference finds its chapter.
         let ref: String?
         let verses: [Verse]
+
+        /// The chapter's own number: a sura's, or a Bible chapter's within its book ("MAT.5" → 5; `n` counts on
+        /// through the whole Bible).
+        var number: Int { ref.flatMap { $0.split(separator: ".").last.flatMap { Int($0) } } ?? n }
     }
 
     let id: String
@@ -121,8 +147,14 @@ struct Book: Decodable, Sendable {
     func chapterIndex(_ ref: BookRef) -> Int? {
         switch ref.family {
         case .quran: chapters.firstIndex { $0.n == ref.chapter }
-        case .bible: chapters.firstIndex { $0.ref == "\(ref.book).\(ref.chapter)" }
+        case .tevrat, .incil: chapters.firstIndex { $0.ref == "\(ref.book).\(ref.chapter)" }
         }
+    }
+
+    /// Only the chapters of one book: the Tevrat or the İncil out of the whole Bible.
+    func only(_ family: BookID.Family) -> Book {
+        Book(id: "\(id)#\(family.rawValue)", format: format, language: language, title: family.title, credit: credit,
+             chapters: chapters.filter { family.contains($0) })
     }
 }
 
@@ -137,21 +169,21 @@ struct BookRef: Equatable, Sendable {
     /// "quran:2:286", "quran:103:1-3", "bible:MAT.5:9"; nil for anything else.
     init?(_ text: String) {
         let parts = text.split(separator: ":").map(String.init)
-        guard parts.count == 3, let family = BookID.Family(rawValue: parts[0]) else { return nil }
+        guard parts.count == 3, ["quran", "bible"].contains(parts[0]) else { return nil }
         let place = parts[1].split(separator: ".").map(String.init)
         let range = parts[2].split(separator: "-").compactMap { Int($0) }
         guard let first = range.first, let last = range.last, first <= last, first > 0 else { return nil }
-        switch family {
-        case .quran:
+        if parts[0] == "quran" {
             guard place.count == 1, let chapter = Int(place[0]) else { return nil }
+            family = .quran
             book = ""
             self.chapter = chapter
-        case .bible:
+        } else {
             guard place.count == 2, let chapter = Int(place[1]), !place[0].isEmpty else { return nil }
+            family = BookID.Family.bible(place[0])
             book = place[0]
             self.chapter = chapter
         }
-        self.family = family
         verses = first...last
     }
 }
@@ -170,6 +202,8 @@ final class BookStore {
     /// Goes up each time a book finishes loading, so views reading `cached` draw again.
     private(set) var revision = 0
     @ObservationIgnored private var cache: [BookID: Book] = [:]
+    /// The Tevrat and the İncil cut out of the Bible once.
+    @ObservationIgnored private var views: [String: Book] = [:]
     @ObservationIgnored private var loading: [BookID: Task<Book?, Never>] = [:]
 
     static var folder: URL? {
@@ -192,6 +226,22 @@ final class BookStore {
         _ = revision
         return cache[id]
     }
+
+    /// One book to read (the Quran, the Tevrat or the İncil) out of its loaded file, in the app's language.
+    func cached(_ family: BookID.Family) -> Book? {
+        _ = revision
+        if let book = views[family.id + family.reading.rawValue] { return book }
+        guard let file = cache[family.reading] else { return nil }
+        let book = family == .quran ? file : file.only(family)
+        views[family.id + family.reading.rawValue] = book
+        return book
+    }
+
+    /// Loads the file a book is read from, then gives the book.
+    func load(_ family: BookID.Family) async -> Book? {
+        _ = await load(family.reading)
+        return cached(family)
+    }
     func isInstalled(_ id: BookID) -> Bool { state(id) == .installed }
 
     func download(_ id: BookID) {
@@ -211,6 +261,7 @@ final class BookStore {
     func remove(_ id: BookID) {
         if let file = Self.file(id) { try? FileManager.default.trashItem(at: file, resultingItemURL: nil) }
         cache[id] = nil
+        views = views.filter { !$0.key.hasSuffix(id.rawValue) }
         states[id] = State.none
     }
 

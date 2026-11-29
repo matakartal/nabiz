@@ -14,12 +14,12 @@
   Islam, Judaism, Sikhism, Taoism — taking turns day by day. Click a saying to see all of it; a verse opens in a
   reading window with its source and "Read in context". Copy is on hover, as on other rows; "quote" in the launcher.
   Only sayings with a known source, all inside Nabız. Settings → Quote of the Day, off by default.
-- **Books and a reading plan:** download the Quran (Turkish, English, and the Arabic if you like) or the Bible
-  (Turkish YTC, World English Bible) when you want them — a verse of the day then opens with the verses around it,
-  and a whole chapter is a click away. Pick a book and 30 to 365 days: the book is split into equal parts, the panel
-  shows "Today's reading", Done moves you on, and a missed day waits where you left off. An optional reminder comes
-  at your hour on days you haven't read. Files come from Nabız's own GitHub releases and are checked before opening;
-  only translations that may be shared freely.
+- **Books and a reading plan:** download the Quran (Turkish, English, and the Arabic if you like), the Tevrat (the
+  whole Old Testament) or the İncil (the New Testament), in Turkish (YTC) or English (World English Bible), when you
+  want them — a verse of the day then opens with the verses around it, and a whole chapter is a click away. Pick a
+  book and 30 to 365 days: the book is split into equal parts, the panel shows "Today's reading", Done moves you on,
+  and a missed day waits where you left off. An optional reminder comes at your hour on days you haven't read. Files
+  come from Nabız's own GitHub releases and are checked before opening; only translations that may be shared freely.
 - **A bottom line that takes turns:** the line at the bottom of the panel still starts with how long the Mac has
   been on and its load (and suggests a restart after two weeks), then slides through the battery, the weather, what
   Nabız did today (screenshots, copies, focus blocks), the week and day of the year, up to three world clocks, a tip

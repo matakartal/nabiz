@@ -75,6 +75,22 @@ struct ReadingPlanTests {
         #expect(BookRef("quran:2:5-3") == nil)
     }
 
+    @Test func theBibleReadsAsTevratAndIncil() throws {
+        #expect(BookID.Family.bible("GEN") == .tevrat)
+        #expect(BookID.Family.bible("PSA") == .tevrat)
+        #expect(BookID.Family.bible("MAL") == .tevrat)
+        #expect(BookID.Family.bible("MAT") == .incil)
+        #expect(BookID.Family.bible("REV") == .incil)
+        #expect(BookID.Family.oldTestament.count == 39)
+        #expect(try #require(BookRef("bible:PRO.15:1")).family == .tevrat)
+        #expect(try #require(BookRef("bible:MAT.5:9")).family == .incil)
+        let json = #"{"id":"b","format":1,"language":"tr","title":"T","credit":"","chapters":[{"n":1,"name":"Yaratılış 1","ref":"GEN.1","verses":[{"n":1,"t":"a"}]},{"n":2,"name":"Matta 1","ref":"MAT.1","verses":[{"n":1,"t":"b"}]}]}"#
+        let bible = try JSONDecoder().decode(Book.self, from: Data(json.utf8))
+        #expect(bible.only(.tevrat).chapters.map(\.name) == ["Yaratılış 1"])
+        #expect(bible.only(.incil).chapters.map(\.name) == ["Matta 1"])
+        #expect(BookID.Family.tevrat.reading == BookID.Family.incil.reading)
+    }
+
     @Test func scriptureQuotesPointIntoTheBooks() {
         let refs = DailyQuote.all.compactMap(\.ref)
         #expect(refs.count >= 50)
