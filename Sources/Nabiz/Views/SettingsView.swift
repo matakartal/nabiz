@@ -140,7 +140,7 @@ enum SettingsWindow {
         if window == nil {
             let controller = NSHostingController(rootView: SettingsView(selection: selection))
             let window = NSWindow(contentViewController: controller)
-            window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             WindowChrome.apply(window)
             window.isReleasedWhenClosed = false
             window.setContentSize(NSSize(width: 680, height: 500))
