@@ -249,6 +249,7 @@ Everything about your Mac is measured locally. Nabız has no analytics and no ac
 | Hyperliquid positions | `api.hyperliquid.xyz` — only the wallet address you enter, read-only | Only after you enter an address |
 | Weather | `open-meteo.com` — only the chosen city's coordinates | When the weather is shown |
 | Updates | GitHub releases | Periodically |
+| Books for reading | GitHub releases (Nabız's own) — only the file is asked for, and it is checked before opening | Only when you press Download |
 | AI limits | Each provider's own usage endpoint, with the sign-in its CLI already keeps | Only for providers you turn on |
 | AI chat | The provider you pick, through its own CLI | When you chat; Apple's on-device model never leaves the Mac |
 | AI chat reading this Mac | What Nabız's read-only tools return (system status, limits, calendar, notes, projects…) goes to that provider | Only if you turn on "Let the AI read this Mac" |

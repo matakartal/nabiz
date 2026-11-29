@@ -90,6 +90,7 @@ struct PanelContent: View {
     @AppStorage(Prefs.sectionOrder) private var order = ""
     @AppStorage(Prefs.calendarEnabled) private var calendarOn = false
     @AppStorage(Prefs.showWeather) private var showWeather = true
+    @AppStorage(Prefs.showQuote) private var showQuote = false
 
     var body: some View {
         let advice = monitor.advice
@@ -119,6 +120,8 @@ struct PanelContent: View {
     @ViewBuilder
     private func section(_ section: PanelSection, advice: [Advice], memory: [ProcessGroup], cpu: [ProcessGroup], codes: [String]) -> some View {
         switch section {
+        case .quote:
+            QuoteSection(actions: actions, showQuote: showQuote)
         case .system:
             if showSystem, let system = monitor.system {
                 CollapsibleSection(.system, summary: Summary.system(system), summaryColor: Summary.pressureColor(system.pressure)) {

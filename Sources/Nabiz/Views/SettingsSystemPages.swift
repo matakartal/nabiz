@@ -821,7 +821,7 @@ struct SectionSettingRow: View {
             HStack(spacing: Theme.Spacing.l) {
                 Toggle(L("Açık", "Open"), isOn: Binding(get: { expanded }, set: { section.setExpanded($0) }))
                     .toggleStyle(.checkbox)
-                    .disabled(!shown || !collapsible)
+                    .disabled(!shown || !collapsible || !section.foldable)
                 Toggle(section.title, isOn: $shown).labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
         } label: {

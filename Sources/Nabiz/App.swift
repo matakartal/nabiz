@@ -795,6 +795,26 @@ enum Snapshot {
                 state.updateFind()
             }
             root = AnyView(AIChatView(state: state).frame(width: 920, height: 660))
+        } else if let mode = value(after: "--reader") {
+            // `--reader today|quote|chapter|arabic`: the reading window on today's plan, a verse with its context, or a
+            // sura (with the Arabic), from the books already downloaded.
+            let state = ReaderState()
+            let family = BookID.Family.quran
+            _ = await BookStore.shared.load(family.reading)
+            if mode == "arabic" {
+                // Only for this snapshot: the argument domain isn't saved.
+                var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+                arguments[Prefs.readingOriginal] = true
+                UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+                _ = await BookStore.shared.load(.quranAR)
+            }
+            switch mode {
+            case "quote": if let quote = DailyQuote.all.first(where: { $0.ref?.family == .quran }) { state.go(.quote(quote)) }
+            case "chapter", "arabic": state.go(.chapter(family.reading, 1, highlight: 255...255))
+            default: break
+            }
+            await ReadingStore.shared.refresh()
+            root = AnyView(ReaderView(state: state).frame(width: 980, height: 720))
         } else if let text = value(after: "--launcher") {
             AppIndex.shared.refreshIfNeeded()
             try? await Task.sleep(for: .milliseconds(600))

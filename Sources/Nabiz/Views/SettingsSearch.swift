@@ -356,6 +356,10 @@ enum SettingsIndex {
         .init(.weather, "weather.main", "Menü çubuğunda sıcaklık", "Temperature in the menu bar", "derece degrees hava weather"),
         .init(.weather, "weather.main", "Sıcaklık birimi", "Temperature unit", "celsius fahrenheit santigrat °c °f"),
         .init(.weather, "weather.city", "Hava durumu şehri", "Weather city", "konum location şehir city yer place"),
+        .init(.quote, "quote.main", "Günün sözünü panelde göster", "Show the quote of the day in the panel", "söz quote alıntı saying özlü"),
+        .init(.quote, "quote.books", "Kitapları indir", "Download books", "kitap book kuran quran incil bible tevrat torah kutsal holy meal translation çeviri arapça arabic indir download"),
+        .init(.quote, "quote.reading", "Okuma planı", "Reading plan", "okuma reading plan hatim günlük daily hatırlat remind bir yılda in a year"),
+        .init(.quote, "quote.sources", "Sözlerin kaynakları", "Where quotes come from", "din religion ayet verse kuran quran incil bible tevrat torah budizm buddhism hinduizm hinduism gita taoizm taoism sihizm sikhism ünlü famous filozof philosopher"),
         .init(.calendar, "calendar.main", "Toplantıdan önce bildir", "Notify before a meeting", "hatırlatma reminder zoom meet teams"),
         .init(.calendar, "calendar.calendars", "Gösterilen takvimler", "Calendars shown", "gizle hide"),
         // Markets
@@ -398,6 +402,7 @@ extension SettingsPage {
         case .schedules: "görev task zamanla schedule saat time gün day"
         case .calendar: "takvim calendar toplantı meeting etkinlik event katıl join zoom meet teams"
         case .weather: "hava weather sıcaklık temperature yağmur rain derece forecast tahmin"
+        case .quote: "söz quote alıntı saying ayet verse din religion kuran quran incil bible tevrat torah dua okuma reading kitap book hatim"
         case .markets: "piyasa market hyperliquid btc kripto crypto hisse stock fiyat price alarm alert"
         case .currency: "döviz currency kur rate usd eur try para money"
         case .about: "hakkında about sürüm version güncelleme update çökme crash günlük log hata error"

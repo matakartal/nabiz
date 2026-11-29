@@ -189,6 +189,10 @@ struct HelpView: View {
                                                  "In AI chat: ⌘F find in chat, ⌥⌘↑/↓ move between questions, ⇧⌘C copy the last answer, ⇧⌘⌫ delete the chat, ⌘1…9 switch chats. What you send while it writes waits in a queue; the branch icon under an answer starts a new chat from there. ⌘K searches chats, ⌥⌘S opens a side chat, ⇧⌘' quotes what you selected, ⇥ takes the grey suggestion; lighten a long chat with ⋯ → Summarize and continue. Images and PDFs can be attached too."))
                     tip("cloud.sun", L("Hava durumu panelde: şehrini Ayarlar → Hava durumu'ndan seç, sıcaklığı menü çubuğuna da koy; başlatıcıda \"hava\" yaz.",
                                        "Weather in the panel: pick your city in Settings → Weather, put the temperature in the menu bar too; type \"weather\" in the launcher."))
+                    tip("quote.opening", L("Günün sözü: panelin en üstünde her gün bir söz; ünlülerden ve seçtiğin dinlerden (Ayarlar → Günün sözü).",
+                                           "Quote of the day: a quote a day at the top of the panel, from famous people and the religions you pick (Settings → Quote of the Day)."))
+                    tip("book.pages", L("Kur'an'ı ya da Kutsal Kitap'ı indir, 30–365 günlük bir okuma planı başlat; panelde \"Bugünkü okuma\", başlatıcıda \"oku\" (Ayarlar → Günün sözü).",
+                                        "Download the Quran or the Bible and start a 30–365 day reading plan; \"Today's reading\" in the panel, \"read\" in the launcher (Settings → Quote of the Day)."))
                     tip("calendar", L("Takvimi aç: bugünkü toplantılar panelde, tek tıkla katıl (Ayarlar → Takvim).",
                                       "Turn on the calendar: today's meetings in the panel, one click to join (Settings → Calendar)."))
                     tip("rectangle.split.2x1", L("Kendi pencere düzenlerini kur ve kısayol ver (Ayarlar → Pencereler).",

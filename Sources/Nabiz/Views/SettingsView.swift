@@ -10,7 +10,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     case menuBar, panel, advice
     case ai, aiChat, dictation, aiLimits, mcp
     case launcher, extensions, developer, clipboard, snippets, windows, screenshot, focus, schedules
-    case calendar, weather, markets, currency
+    case calendar, weather, quote, markets, currency
     case about
 
     var id: String { rawValue }
@@ -42,6 +42,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .schedules: ("Görevler", "Schedules")
         case .calendar: ("Takvim", "Calendar")
         case .weather: ("Hava durumu", "Weather")
+        case .quote: ("Günün sözü", "Quote of the Day")
         case .markets: ("Piyasalar", "Markets")
         case .currency: ("Döviz", "Currency")
         case .about: ("Hakkında", "About")
@@ -73,6 +74,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .schedules: L("Belirli gün ve saatlerde kendiliğinden yapılacak işler.", "Things done on their own at set days and times.")
         case .calendar: L("Bugünkü toplantılar, hatırlatma ve tek tıkla katılma.", "Today's meetings, a heads-up and one-click join.")
         case .weather: L("Şehir, birim ve menü çubuğunda sıcaklık.", "Your city, the unit and the temperature in the menu bar.")
+        case .quote: L("Her gün bir söz, kutsal kitaplar ve okuma planı.", "A quote a day, holy books and a reading plan.")
         case .markets: L("Hyperliquid'den izlenecek piyasalar.", "The Hyperliquid markets to watch.")
         case .currency: L("Ana para birimi ve izlenen kurlar.", "Your main currency and the rates you watch.")
         case .about: ""
@@ -104,6 +106,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .schedules: "calendar.badge.clock"
         case .calendar: "calendar"
         case .weather: "cloud.sun"
+        case .quote: "quote.opening"
         case .markets: "chart.line.uptrend.xyaxis"
         case .currency: "dollarsign.arrow.circlepath"
         case .about: "info.circle.fill"
@@ -209,6 +212,7 @@ struct SettingsView: View {
                     case .schedules: SchedulesPage()
                     case .calendar: CalendarPage()
                     case .weather: WeatherPage()
+                    case .quote: QuotePage()
                     case .markets: MarketsPage()
                     case .currency: CurrencyPage()
                     case .about: AboutPage()
@@ -338,7 +342,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable {
         case .bar: [.menuBar, .panel, .advice]
         case .ai: [.ai, .aiChat, .dictation, .aiLimits, .mcp]
         case .tools: [.launcher, .extensions, .developer, .clipboard, .snippets, .windows, .screenshot, .focus, .schedules]
-        case .tracking: [.calendar, .weather, .markets, .currency]
+        case .tracking: [.calendar, .weather, .quote, .markets, .currency]
         case .about: [.about]
         }
     }

@@ -219,7 +219,10 @@ struct PositionsTests {
         UserDefaults.standard.set("markets,system,advice,simulators,ports,projects,docker,displays,ai,calendar,weather,memory,cpu,currency,tools",
                                   forKey: Prefs.sectionOrder)
         let order = PanelSection.ordered
-        #expect(order.prefix(2) == [.markets, .positions])
+        // Sections added at the very top in later versions (the quote of the day) may go above markets.
+        let top = order.firstIndex(of: .markets) ?? 0
+        #expect(order[top...].prefix(2) == [.markets, .positions])
+        #expect(order[..<top].allSatisfy { !"markets,system,advice".contains($0.rawValue) })
         #expect(order.count == all.count)
     }
 }

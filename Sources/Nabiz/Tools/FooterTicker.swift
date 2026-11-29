@@ -107,6 +107,8 @@ struct FooterTip: Identifiable {
               page: .windows, anchor: "windows.shortcuts") { Prefs.bool(Prefs.windowHotkeys) },
         .init(id: "calendar", tr: "takvimi aç, toplantıya tek tıkla katıl", en: "turn on the calendar and join calls in one click",
               page: .calendar, anchor: "calendar.main") { Prefs.bool(Prefs.calendarEnabled) },
+        .init(id: "quote", tr: "panelin başına günün sözünü ekle", en: "add a quote of the day to the top of the panel",
+              page: .quote, anchor: "quote.main") { Prefs.bool(Prefs.showQuote) },
         .init(id: "dictation", tr: "kısayolla konuş, yazıya dönsün", en: "speak with a shortcut and it's typed for you",
               page: .dictation, anchor: "dictation.main") { Prefs.bool(Prefs.dictationHotkey) },
         .init(id: "scroll", tr: "kayan ekran görüntüsüyle uzun bir sayfanın hepsini al", en: "take a whole long page with scrolling capture",

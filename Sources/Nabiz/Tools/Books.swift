@@ -1,0 +1,263 @@
+// Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
+import CryptoKit
+import Foundation
+import Observation
+
+/// The books you can download for reading: only ones whose text may be shared as it is. Each file's size and
+/// SHA-256 are written here, so a file changed on the way (or on the server) is never opened.
+enum BookID: String, CaseIterable, Identifiable, Sendable {
+    case quranTR = "quran-tr", quranEN = "quran-en", quranAR = "quran-ar", bibleTR = "bible-tr", bibleEN = "bible-en"
+
+    var id: String { rawValue }
+
+    enum Family: String, CaseIterable, Identifiable, Sendable {
+        case quran, bible
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .quran: L("Kur'an-ı Kerim", "The Quran")
+            case .bible: L("Kutsal Kitap (Tevrat ve İncil)", "The Bible")
+            }
+        }
+
+        /// The translation that matches the app's language.
+        var reading: BookID {
+            switch self {
+            case .quran: Prefs.isTurkish ? .quranTR : .quranEN
+            case .bible: Prefs.isTurkish ? .bibleTR : .bibleEN
+            }
+        }
+
+        /// The text in its own language, shown above the translation when you ask for it.
+        var original: BookID? { self == .quran ? .quranAR : nil }
+    }
+
+    var family: Family {
+        switch self {
+        case .quranTR, .quranEN, .quranAR: .quran
+        case .bibleTR, .bibleEN: .bible
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .quranTR: L("Kur'an-ı Kerim Meali (Türkçe)", "The Quran in Turkish")
+        case .quranEN: L("Kur'an-ı Kerim (İngilizce)", "The Quran in English")
+        case .quranAR: L("Kur'an-ı Kerim (Arapça aslı)", "The Quran in Arabic")
+        case .bibleTR: L("Kutsal Kitap (Türkçe)", "The Bible in Turkish")
+        case .bibleEN: L("Kutsal Kitap (İngilizce)", "The Bible in English")
+        }
+    }
+
+    /// Who made the text and under what terms, shown under its row in Settings.
+    var credit: String {
+        switch self {
+        case .quranTR: L("Dr. Ali Özek ve diğerleri · QuranEnc.com, değiştirilmeden", "Dr. Ali Özek and others · QuranEnc.com, unchanged")
+        case .quranEN: L("Saheeh International · QuranEnc.com, değiştirilmeden", "Saheeh International · QuranEnc.com, unchanged")
+        case .quranAR: L("Arapça metin · QuranEnc.com, değiştirilmeden", "Arabic text · QuranEnc.com, unchanged")
+        case .bibleTR: L("Yorumsuz Türkçe Çeviri · eBible.org, CC BY-ND 4.0", "Yorumsuz Türkçe Çeviri · eBible.org, CC BY-ND 4.0")
+        case .bibleEN: L("World English Bible · eBible.org, kamu malı", "World English Bible · eBible.org, public domain")
+        }
+    }
+
+    var size: Int {
+        switch self {
+        case .quranTR: 330_622
+        case .quranEN: 357_994
+        case .quranAR: 287_521
+        case .bibleTR: 1_299_160
+        case .bibleEN: 1_294_838
+        }
+    }
+
+    var sha256: String {
+        switch self {
+        case .quranTR: "ba0e47626dccbc96dd87ccdae38e3396b9dc2813179b7e93de7786ae16138117"
+        case .quranEN: "5cc4a86944e9b9b36832478ec433fc0811748b30232df00cfca7eb2ca8c158cc"
+        case .quranAR: "807e2d9b49ad3ee2a992e79687f53a6fe2cadee4e374c3e2bf8749b7f58d58d4"
+        case .bibleTR: "150268c210543093dd3a1229b5e17e19e0e9b11e0be446476a9cc5a30a68030c"
+        case .bibleEN: "0c57767dfe1cd3d10dc09cbb2ded70d654a368dd76a7aad1c56d97e2b473bd03"
+        }
+    }
+
+    var fileName: String { "\(rawValue).nabizbook" }
+
+    /// Nabız's own GitHub releases; nothing about you is sent, only the file is asked for.
+    var url: URL? { URL(string: "https://github.com/matakartal/nabiz/releases/download/books-1/\(fileName)") }
+}
+
+struct Book: Decodable, Sendable {
+    struct Verse: Decodable, Sendable, Hashable {
+        let n: Int
+        let t: String
+        /// The translator's footnote, kept as published.
+        let f: String?
+    }
+
+    struct Chapter: Decodable, Sendable {
+        let n: Int
+        let name: String
+        /// "MAT.5" in the Bible, so a quote's reference finds its chapter.
+        let ref: String?
+        let verses: [Verse]
+    }
+
+    let id: String
+    let format: Int
+    let language: String
+    let title: String
+    let credit: String
+    let chapters: [Chapter]
+
+    /// Unpacks a downloaded file (raw deflate around JSON); nil for anything that isn't one.
+    static func decode(_ packed: Data) -> Book? {
+        guard let json = try? (packed as NSData).decompressed(using: .zlib) as Data,
+              let book = try? JSONDecoder().decode(Book.self, from: json), book.format == 1, !book.chapters.isEmpty else { return nil }
+        return book
+    }
+
+    /// The chapter a reference points into: "quran:2:286" is the second sura, "bible:MAT.5:9" Matthew 5.
+    func chapterIndex(_ ref: BookRef) -> Int? {
+        switch ref.family {
+        case .quran: chapters.firstIndex { $0.n == ref.chapter }
+        case .bible: chapters.firstIndex { $0.ref == "\(ref.book).\(ref.chapter)" }
+        }
+    }
+}
+
+/// Where a quote sits in a downloadable book.
+struct BookRef: Equatable, Sendable {
+    let family: BookID.Family
+    /// The Bible's book code ("MAT"); empty for the Quran.
+    let book: String
+    let chapter: Int
+    let verses: ClosedRange<Int>
+
+    /// "quran:2:286", "quran:103:1-3", "bible:MAT.5:9"; nil for anything else.
+    init?(_ text: String) {
+        let parts = text.split(separator: ":").map(String.init)
+        guard parts.count == 3, let family = BookID.Family(rawValue: parts[0]) else { return nil }
+        let place = parts[1].split(separator: ".").map(String.init)
+        let range = parts[2].split(separator: "-").compactMap { Int($0) }
+        guard let first = range.first, let last = range.last, first <= last, first > 0 else { return nil }
+        switch family {
+        case .quran:
+            guard place.count == 1, let chapter = Int(place[0]) else { return nil }
+            book = ""
+            self.chapter = chapter
+        case .bible:
+            guard place.count == 2, let chapter = Int(place[1]), !place[0].isEmpty else { return nil }
+            book = place[0]
+            self.chapter = chapter
+        }
+        self.family = family
+        verses = first...last
+    }
+}
+
+/// Downloads, checks, keeps and opens the books. Nothing is fetched unless you press Download.
+@MainActor
+@Observable
+final class BookStore {
+    static let shared = BookStore()
+
+    enum State: Equatable {
+        case none, downloading, installed, failed(String)
+    }
+
+    private(set) var states: [BookID: State] = [:]
+    /// Goes up each time a book finishes loading, so views reading `cached` draw again.
+    private(set) var revision = 0
+    @ObservationIgnored private var cache: [BookID: Book] = [:]
+    @ObservationIgnored private var loading: [BookID: Task<Book?, Never>] = [:]
+
+    static var folder: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Nabiz/Books", isDirectory: true)
+    }
+
+    init() {
+        for id in BookID.allCases {
+            states[id] = Self.file(id).map { FileManager.default.fileExists(atPath: $0.path) } == true ? .installed : State.none
+        }
+    }
+
+    static func file(_ id: BookID) -> URL? { folder?.appendingPathComponent(id.fileName) }
+
+    func state(_ id: BookID) -> State { states[id] ?? .none }
+
+    /// The book if it is already loaded; views ask for it while drawing and call `load` once to fill it.
+    func cached(_ id: BookID) -> Book? {
+        _ = revision
+        return cache[id]
+    }
+    func isInstalled(_ id: BookID) -> Bool { state(id) == .installed }
+
+    func download(_ id: BookID) {
+        guard state(id) != .downloading, let url = id.url, let target = Self.file(id) else { return }
+        states[id] = .downloading
+        Task {
+            let result = await Self.fetch(url, to: target, size: id.size, sha256: id.sha256)
+            if let problem = result {
+                Log.storage.error("book \(id.rawValue, privacy: .public) wasn't installed: \(problem, privacy: .public)")
+                states[id] = .failed(problem)
+            } else {
+                states[id] = .installed
+            }
+        }
+    }
+
+    func remove(_ id: BookID) {
+        if let file = Self.file(id) { try? FileManager.default.trashItem(at: file, resultingItemURL: nil) }
+        cache[id] = nil
+        states[id] = State.none
+    }
+
+    /// The book, read and unpacked off the main thread once, then kept while Nabız runs.
+    func load(_ id: BookID) async -> Book? {
+        if let book = cache[id] { return book }
+        guard isInstalled(id), let file = Self.file(id) else { return nil }
+        let task = loading[id] ?? Task.detached(priority: .userInitiated) { () -> Book? in
+            guard let data = try? Data(contentsOf: file), BookCheck.matches(data, size: id.size, sha256: id.sha256) else { return nil }
+            return Book.decode(data)
+        }
+        loading[id] = task
+        let book = await task.value
+        loading[id] = nil
+        if let book {
+            let isNew = cache[id] == nil
+            cache[id] = book
+            if isNew { revision += 1 }
+        } else { states[id] = .failed(L("Dosya bozuk; yeniden indir.", "The file is damaged; download it again.")) }
+        return book
+    }
+
+    /// Downloads to a temporary file, checks size and fingerprint, then moves it into place. Returns a problem, or nil.
+    nonisolated private static func fetch(_ url: URL, to target: URL, size: Int, sha256: String) async -> String? {
+        do {
+            var request = URLRequest(url: url, timeoutInterval: 60)
+            request.setValue("Nabiz", forHTTPHeaderField: "User-Agent")
+            let (temp, response) = try await URLSession.shared.download(for: request)
+            defer { try? FileManager.default.removeItem(at: temp) }
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                return L("Sunucu dosyayı vermedi.", "The server didn't send the file.")
+            }
+            let data = try Data(contentsOf: temp)
+            guard BookCheck.matches(data, size: size, sha256: sha256) else {
+                return L("Dosya beklenen dosya değil; açılmadı.", "The file isn't the expected one, so it wasn't opened.")
+            }
+            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: target, options: .atomic)
+            return nil
+        } catch {
+            return L("İndirilemedi. İnternet bağlantını kontrol et.", "Couldn't download it. Check your internet connection.")
+        }
+    }
+}
+
+enum BookCheck {
+    static func matches(_ data: Data, size: Int, sha256: String) -> Bool {
+        data.count == size && SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == sha256
+    }
+}

@@ -1,0 +1,785 @@
+// Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
+import AppKit
+import SwiftUI
+
+/// The reading window, built like the AI chat: a sidebar (search, today's reading, the quote of the day, then the
+/// book's chapters) and the page on the right in the chat's column, type and spacing. A verse of the day opens with
+/// the verses around it; a chapter at its highlighted verses; today's reading ends with Done.
+@MainActor
+enum ReaderWindow {
+    enum Content: Equatable {
+        case quote(Quote)
+        case chapter(BookID, Int, highlight: ClosedRange<Int>?)
+        case today
+    }
+
+    private static var window: NSWindow?
+    static let state = ReaderState()
+
+    static func show(_ content: Content) {
+        state.go(content)
+        if window == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: ReaderView(state: state)))
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.isMovableByWindowBackground = true
+            window.isReleasedWhenClosed = false
+            window.backgroundColor = .clear
+            window.isOpaque = false
+            window.minSize = NSSize(width: 720, height: 480)
+            window.setContentSize(NSSize(width: 980, height: 720))
+            window.setFrameAutosaveName("NabizReader")
+            if window.frame.origin == .zero { window.center() }
+            self.window = window
+        }
+        window?.title = L("Nabız · Okuma", "Nabız · Reading")
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// What the window shows, with back and forward like the chat.
+@MainActor
+@Observable
+final class ReaderState {
+    private(set) var content: ReaderWindow.Content = .today
+    private var back: [ReaderWindow.Content] = []
+    private var forward: [ReaderWindow.Content] = []
+    var query = ""
+
+    var canGoBack: Bool { !back.isEmpty }
+    var canGoForward: Bool { !forward.isEmpty }
+
+    func go(_ next: ReaderWindow.Content) {
+        guard next != content else { return }
+        back.append(content)
+        forward = []
+        content = next
+    }
+
+    func goBack() {
+        guard let previous = back.popLast() else { return }
+        forward.append(content)
+        content = previous
+    }
+
+    func goForward() {
+        guard let next = forward.popLast() else { return }
+        back.append(content)
+        content = next
+    }
+}
+
+struct ReaderView: View {
+    let state: ReaderState
+    @AppStorage("readerSidebarVisible") private var sidebarVisible = true
+    @AppStorage("readerSidebarWidth") private var sidebarWidth = 260.0
+    @AppStorage(Prefs.readingOriginal) private var showOriginal = false
+    @AppStorage(Prefs.readingTextSize) private var textSize = 2
+    @AppStorage(Prefs.language) private var language = "system"
+    private let books = BookStore.shared
+    private let reading = ReadingStore.shared
+
+    var body: some View {
+        UnifiedSplitView(sidebarVisible: $sidebarVisible, sidebarWidth: $sidebarWidth) {
+            ReaderSidebar(state: state, bookID: bookID)
+        } detail: {
+            ReaderPage(state: state, bookID: bookID)
+        } sidebarBar: {
+            BarButton(symbol: "sidebar.left", help: L("Kenar çubuğu (⌃⌘S)", "Sidebar (⌃⌘S)")) { toggleSidebar() }
+            BarButton(symbol: "chevron.left", help: L("Geri (⌘[)", "Back (⌘[)")) { state.goBack() }
+                .disabled(!state.canGoBack).opacity(state.canGoBack ? 1 : 0.35)
+            BarButton(symbol: "chevron.right", help: L("İleri (⌘])", "Forward (⌘])")) { state.goForward() }
+                .disabled(!state.canGoForward).opacity(state.canGoForward ? 1 : 0.35)
+        } detailBar: {
+            ReaderTitleBar(state: state, bookID: bookID, textSize: $textSize, showOriginal: $showOriginal)
+        }
+        .frame(minWidth: 720, minHeight: 480)
+        .background(MenuMaterial().ignoresSafeArea())
+        .appearanceRoot(opaqueFill: Theme.surface, backgroundKey: Prefs.chatBackground)
+        .task(id: loadKey) { await load() }
+        .background {
+            Group {
+                Button("") { toggleSidebar() }.keyboardShortcut("s", modifiers: [.command, .control])
+                Button("") { state.goBack() }.keyboardShortcut("[", modifiers: .command)
+                Button("") { state.goForward() }.keyboardShortcut("]", modifiers: .command)
+                Button("") { textSize = min(textSize + 1, 5) }.keyboardShortcut("+", modifiers: .command)
+                Button("") { textSize = min(textSize + 1, 5) }.keyboardShortcut("=", modifiers: .command)
+                Button("") { textSize = max(textSize - 1, 0) }.keyboardShortcut("-", modifiers: .command)
+                Button("") { step(-1) }.keyboardShortcut(.leftArrow, modifiers: .command)
+                Button("") { step(1) }.keyboardShortcut(.rightArrow, modifiers: .command)
+            }
+            .hidden()
+        }
+    }
+
+    /// The book this content reads from, in the app's language; otherwise the plan's.
+    private var bookID: BookID? {
+        switch state.content {
+        case .quote(let quote): quote.ref?.family.reading ?? reading.book
+        case .chapter(let id, _, _): id
+        case .today: reading.book
+        }
+    }
+
+    private var loadKey: String {
+        "\(bookID?.rawValue ?? "")|\(books.states.description)|\(showOriginal)|\(language)|\(reading.plan?.done ?? -1)"
+    }
+
+    private func load() async {
+        if let id = bookID {
+            _ = await books.load(id)
+            if showOriginal, let source = id.family.original, books.isInstalled(source) { _ = await books.load(source) }
+        }
+        await reading.refresh()
+    }
+
+    private func step(_ offset: Int) {
+        guard case .chapter(let id, let index, _) = state.content, let book = books.cached(id),
+              book.chapters.indices.contains(index + offset) else { return }
+        state.go(.chapter(id, index + offset, highlight: nil))
+    }
+
+    private func toggleSidebar() {
+        withAnimation(.easeInOut(duration: 0.22)) { sidebarVisible.toggle() }
+    }
+}
+
+// MARK: - Title bar
+
+/// "Kur'an-ı Kerim / Bakara" like the chat's "Folder / Title", and on the right the Arabic, the text size and more.
+private struct ReaderTitleBar: View {
+    let state: ReaderState
+    let bookID: BookID?
+    @Binding var textSize: Int
+    @Binding var showOriginal: Bool
+    private let books = BookStore.shared
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            switch state.content {
+            case .chapter(let id, let index, _):
+                if let book = books.cached(id), book.chapters.indices.contains(index) {
+                    Label(id.family.title, systemImage: "book.closed")
+                        .font(Theme.body).foregroundStyle(Theme.textMuted).lineLimit(1)
+                    Text(verbatim: "/").font(Theme.body).foregroundStyle(Theme.textMuted.opacity(0.6))
+                    Text(verbatim: book.chapters[index].name).font(Theme.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
+                }
+            case .today:
+                Text(L("Bugünkü okuma", "Today's reading")).font(Theme.bodyStrong).foregroundStyle(Theme.text)
+            case .quote:
+                Text(L("Günün sözü", "Quote of the day")).font(Theme.bodyStrong).foregroundStyle(Theme.text)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: BarButton.spacing) {
+                if let original = bookID?.family.original, books.isInstalled(original) {
+                    BarButton(symbol: "character.book.closed.ar", help: L("Arapça aslı", "The Arabic"), active: showOriginal) {
+                        showOriginal.toggle()
+                    }
+                }
+                BarButton(symbol: "textformat.size.smaller", help: L("Yazıyı küçült (⌘−)", "Smaller text (⌘−)")) {
+                    textSize = max(textSize - 1, 0)
+                }
+                .disabled(textSize <= 0).opacity(textSize <= 0 ? 0.35 : 1)
+                BarButton(symbol: "textformat.size.larger", help: L("Yazıyı büyüt (⌘+)", "Larger text (⌘+)")) {
+                    textSize = min(textSize + 1, 5)
+                }
+                .disabled(textSize >= 5).opacity(textSize >= 5 ? 0.35 : 1)
+                BarMenu(symbol: "ellipsis", help: L("Daha fazla", "More")) {
+                    if case .quote(let quote) = state.content, let link = quote.link {
+                        Button(L("Tarayıcıda aç", "Open in browser"), systemImage: "safari") { NSWorkspace.shared.open(link) }
+                    }
+                    Button(L("Kitaplar ve okuma planı…", "Books and reading plan…"), systemImage: "books.vertical") {
+                        SettingsWindow.show(.quote, anchor: "quote.books")
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Sidebar
+
+/// Search, today's reading and the quote of the day on the chat's "New chat" grid, then the book's chapters; at the
+/// bottom, which book.
+private struct ReaderSidebar: View {
+    let state: ReaderState
+    let bookID: BookID?
+    @AppStorage(Prefs.quoteSources) private var sources = "world"
+    @AppStorage("readerCollapsed") private var collapsed = ""
+    private let books = BookStore.shared
+    private let reading = ReadingStore.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SidebarSearchField(text: Binding(get: { state.query }, set: { state.query = $0 })) {
+                if let first = matches.first, let id = bookID { state.go(.chapter(id, first, highlight: nil)) }
+            }
+            .padding(.horizontal, Theme.sidebarInset)
+            .padding(.top, Theme.Spacing.s)
+            .padding(.bottom, Theme.Spacing.xs)
+            Group {
+                if reading.plan != nil {
+                    ReaderNavRow(symbol: "book.pages", title: L("Bugünkü okuma", "Today's reading"),
+                                 trailing: reading.progress, active: state.content == .today) { state.go(.today) }
+                }
+                if let quote = DailyQuote.today(sources) {
+                    ReaderNavRow(symbol: "quote.opening", title: L("Günün sözü", "Quote of the day"), trailing: nil,
+                                 active: isQuote) { state.go(.quote(quote)) }
+                }
+            }
+            .padding(.horizontal, Theme.sidebarInset)
+            .padding(.bottom, Theme.Spacing.xs)
+            list
+            footer
+        }
+    }
+
+    private var isQuote: Bool {
+        if case .quote = state.content { return true }
+        return false
+    }
+
+    private var book: Book? { bookID.flatMap { books.cached($0) } }
+
+    /// Chapters whose name matches the search, without accents, by word beginnings.
+    private var matches: [Int] {
+        guard let book else { return [] }
+        let words = Fuzzy.fold(state.query).split(separator: " ").map(String.init)
+        guard !words.isEmpty else { return [] }
+        return book.chapters.indices.filter { index in
+            let name = Fuzzy.fold(book.chapters[index].name)
+            return words.allSatisfy { word in name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains { $0.hasPrefix(word) } }
+        }
+    }
+
+    private var current: Int? {
+        if case .chapter(let id, let index, _) = state.content, id == bookID { return index }
+        return nil
+    }
+
+    @ViewBuilder private var list: some View {
+        if let book, let id = bookID {
+            let searching = !state.query.trimmingCharacters(in: .whitespaces).isEmpty
+            List(selection: Binding(get: { current }, set: { index in
+                if let index { state.go(.chapter(id, index, highlight: nil)) }
+            })) {
+                if searching {
+                    Section {
+                        ForEach(matches, id: \.self) { chapterRow(book, id, $0) }
+                    } header: { header(L("\(matches.count) sonuç", "\(matches.count) results")) }
+                } else if book.chapters.first?.ref == nil {
+                    Section(isExpanded: expanded(id.rawValue)) {
+                        ForEach(book.chapters.indices, id: \.self) { chapterRow(book, id, $0) }
+                    } header: { header(L("Sureler", "Suras")) }
+                } else {
+                    ForEach(Self.groups(book), id: \.code) { group in
+                        Section(isExpanded: expanded("\(id.rawValue):\(group.code)", open: group.indexes.contains(current ?? -1))) {
+                            ForEach(group.indexes, id: \.self) { chapterRow(book, id, $0) }
+                        } header: { header(group.name) }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            .scrollIndicators(.never)
+            .scrollContentBackground(.hidden)
+        } else {
+            Text(L("Bölümleri görmek için bir kitap indir.", "Download a book to see its chapters."))
+                .font(Theme.small).foregroundStyle(Theme.textMuted)
+                .padding(.horizontal, Theme.sidebarInset + Theme.Spacing.s)
+                .padding(.top, Theme.Spacing.s)
+            Spacer()
+        }
+    }
+
+    /// A chapter on the chat row's grid: its number in the icon column, its name in the text column, how many
+    /// verses at the end; selected like a chat.
+    private func chapterRow(_ book: Book, _ id: BookID, _ index: Int) -> some View {
+        let chapter = book.chapters[index]
+        return HStack(spacing: SidebarGrid.gap) {
+            Text(verbatim: "\(chapter.n)").font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
+                .fixedSize().frame(width: SidebarGrid.icon, height: SidebarGrid.icon)
+            Text(verbatim: chapter.name).font(Theme.body).foregroundStyle(Theme.text).lineLimit(1)
+            Spacer(minLength: 0)
+            Text(verbatim: "\(chapter.verses.count)").font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
+                .help(L("\(chapter.verses.count) ayet", "\(chapter.verses.count) verses"))
+        }
+        .tag(index)
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(verbatim: title).font(Theme.smallStrong).foregroundStyle(Theme.textMuted)
+    }
+
+    /// Each section remembers if it is folded; a Bible book starts open while you read in it.
+    private func expanded(_ key: String, open: Bool = true) -> Binding<Bool> {
+        let flipped = Set(collapsed.split(separator: "|").map(String.init))
+        return Binding(get: { flipped.contains(key) ? !open : open }, set: { value in
+            var set = flipped
+            if value == open { set.remove(key) } else { set.insert(key) }
+            collapsed = set.sorted().joined(separator: "|")
+        })
+    }
+
+    /// The Bible's chapters under their books ("MAT.5" → Matta).
+    static func groups(_ book: Book) -> [(name: String, code: String, indexes: [Int])] {
+        var result: [(name: String, code: String, indexes: [Int])] = []
+        for (offset, chapter) in book.chapters.enumerated() {
+            let code = chapter.ref?.split(separator: ".").first.map(String.init) ?? ""
+            if result.last?.code == code {
+                result[result.count - 1].indexes.append(offset)
+            } else {
+                let name = chapter.name.split(separator: " ").dropLast().joined(separator: " ")
+                result.append((name.isEmpty ? chapter.name : name, code, [offset]))
+            }
+        }
+        return result
+    }
+
+    /// Which book: every downloaded one, and the way to Settings for more; the chat's footer line.
+    private var footer: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+            HStack(spacing: Theme.Spacing.xs) {
+                Menu {
+                    ForEach(BookID.allCases.filter { $0 != .quranAR && books.isInstalled($0) }) { id in
+                        Button(id.title) { state.go(.chapter(id, 0, highlight: nil)) }
+                    }
+                    Divider()
+                    Button(L("Kitapları yönet…", "Manage books…"), systemImage: "books.vertical") {
+                        SettingsWindow.show(.quote, anchor: "quote.books")
+                    }
+                } label: {
+                    HStack(spacing: Theme.Spacing.s) {
+                        Image(systemName: "books.vertical")
+                        Text(verbatim: bookID?.family.title ?? L("Kitaplar", "Books")).lineLimit(1)
+                    }
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.textMuted)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .tint(Theme.textMuted)
+                .fixedSize()
+                .help(L("Kitap seç", "Pick a book"))
+                Spacer()
+            }
+            .padding(.horizontal, Theme.sidebarInset + Theme.Spacing.s)
+            .frame(height: 38)
+        }
+    }
+}
+
+/// A row above the list on the chat's "New chat" grid: icon column, text column, a note at the end; lit while open.
+private struct ReaderNavRow: View {
+    let symbol: String
+    let title: String
+    let trailing: String?
+    let active: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: SidebarGrid.gap) {
+                Image(systemName: symbol).font(Theme.body).frame(width: SidebarGrid.icon, height: SidebarGrid.icon)
+                Text(verbatim: title).font(Theme.body)
+                Spacer(minLength: 0)
+                if let trailing { Text(verbatim: trailing).font(Theme.small).foregroundStyle(Theme.textMuted) }
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, Theme.Spacing.s)
+            .frame(height: SidebarGrid.row + 2)
+            .background(hovering || active ? Theme.hover : .clear,
+                        in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+// MARK: - The page
+
+/// The right side, in the chat transcript's column (740 pt, the same insets) and reading size.
+private struct ReaderPage: View {
+    let state: ReaderState
+    let bookID: BookID?
+    @AppStorage(Prefs.readingOriginal) private var showOriginal = false
+    @AppStorage(Prefs.readingTextSize) private var textSize = 2
+    private let books = BookStore.shared
+    private let reading = ReadingStore.shared
+
+    /// The chat's reading size, 2 pt smaller or larger per step.
+    private var size: CGFloat { Theme.chatText + CGFloat(min(max(textSize, 0), 5) - 2) * 2 }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    switch state.content {
+                    case .quote(let quote): quotePage(quote)
+                    case .chapter(let id, let index, let highlight): chapterPage(id, index, highlight: highlight, proxy: proxy)
+                    case .today: todayPage
+                    }
+                }
+                .frame(maxWidth: 740, alignment: .leading)
+                .padding(.horizontal, Theme.Spacing.xl)
+                .padding(.vertical, Theme.Spacing.xl)
+                .frame(maxWidth: .infinity)
+                .id(pageKey)
+            }
+            .scrollIndicators(.never)
+            .onChange(of: pageKey) { proxy.scrollTo(pageKey, anchor: .top) }
+        }
+    }
+
+    private var book: Book? { bookID.flatMap { books.cached($0) } }
+
+    private var original: Book? {
+        guard showOriginal, let source = bookID?.family.original, books.isInstalled(source) else { return nil }
+        return books.cached(source)
+    }
+
+    private var pageKey: String {
+        switch state.content {
+        case .quote(let quote): "q:\(quote.id)"
+        case .chapter(let id, let index, _): "c:\(id.rawValue):\(index)"
+        case .today: "t:\(reading.plan?.done ?? -1)"
+        }
+    }
+
+    // MARK: Pages
+
+    @ViewBuilder
+    private func quotePage(_ quote: Quote) -> some View {
+        Text(verbatim: "\(quote.source.title) · \(quote.who)").font(Theme.body).foregroundStyle(Theme.textMuted)
+        Text(verbatim: quote.text)
+            .font(Theme.scaled(size * 1.4, weight: .semibold)).foregroundStyle(Theme.text)
+            .lineSpacing(size * 0.2).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, Theme.Spacing.s)
+        HStack(spacing: Theme.Spacing.s) {
+            ChipButton(chip: StarterChip(title: L("Kopyala", "Copy"), symbol: "doc.on.doc") { Monitor.panelActions.copy(quote.copyText) })
+            if let ref = quote.ref, let book, book.id == ref.family.reading.rawValue, let index = book.chapterIndex(ref) {
+                ChipButton(chip: StarterChip(title: L("Bölümün tamamı", "Whole chapter"), symbol: "book") {
+                    state.go(.chapter(ref.family.reading, index, highlight: ref.verses))
+                })
+            }
+            if let link = quote.link {
+                ChipButton(chip: StarterChip(title: L("Tarayıcıda aç", "Open in browser"), symbol: "safari") { NSWorkspace.shared.open(link) })
+            }
+        }
+        .padding(.top, Theme.Spacing.l)
+        if let ref = quote.ref {
+            context(ref).padding(.top, Theme.Spacing.xl + 4)
+        }
+    }
+
+    @ViewBuilder
+    private func context(_ ref: BookRef) -> some View {
+        let id = ref.family.reading
+        if let book, book.id == id.rawValue, let index = book.chapterIndex(ref) {
+            let chapter = book.chapters[index]
+            let from = max(1, ref.verses.lowerBound - 3), to = ref.verses.upperBound + 3
+            VStack(alignment: .leading, spacing: 0) {
+                subheading(chapter.name, detail: L("bağlamıyla", "in context"))
+                verses(chapter.verses.filter { (from...to).contains($0.n) }, chapter: index, highlight: ref.verses)
+            }
+        } else if books.isInstalled(id) {
+            ProgressView().controlSize(.small)
+        } else {
+            DownloadPrompt(id: id, why: L("Bu ayeti öncesi ve sonrasıyla burada okumak için kitabı indir.",
+                                          "Download the book to read this verse here with the verses around it."))
+        }
+    }
+
+    @ViewBuilder
+    private func chapterPage(_ id: BookID, _ index: Int, highlight: ClosedRange<Int>?, proxy: ScrollViewProxy) -> some View {
+        if let book, book.id == id.rawValue, book.chapters.indices.contains(index) {
+            let chapter = book.chapters[index]
+            heading(chapter.name, detail: chapterDetail(book, chapter))
+            verses(chapter.verses, chapter: index, highlight: highlight)
+                .onAppear {
+                    guard let first = highlight?.lowerBound else { return }
+                    Task { @MainActor in proxy.scrollTo("v\(index):\(first)", anchor: UnitPoint(x: 0.5, y: 0.2)) }
+                }
+            HStack {
+                if index > 0 {
+                    ChipButton(chip: StarterChip(title: book.chapters[index - 1].name, symbol: "chevron.left") {
+                        state.go(.chapter(id, index - 1, highlight: nil))
+                    })
+                }
+                Spacer()
+                if index < book.chapters.count - 1 {
+                    ChipButton(chip: StarterChip(title: book.chapters[index + 1].name, symbol: "chevron.right") {
+                        state.go(.chapter(id, index + 1, highlight: nil))
+                    })
+                }
+            }
+            .padding(.top, Theme.Spacing.xl + 4)
+        } else if books.isInstalled(id) {
+            ProgressView().controlSize(.small)
+        } else {
+            DownloadPrompt(id: id, why: L("Bu bölümü okumak için kitabı indir.", "Download the book to read this chapter."))
+        }
+    }
+
+    @ViewBuilder
+    private var todayPage: some View {
+        if let plan = reading.plan, let id = reading.book {
+            if plan.finished {
+                Prompt(symbol: "checkmark.seal", title: L("Planı bitirdin", "You've finished the plan"),
+                       detail: L("\(id.family.title), \(plan.days) günde. Yenisini Ayarlar → Günün sözü'nden başlat.",
+                                 "\(id.family.title), in \(plan.days) days. Start a new one in Settings → Quote of the Day."))
+            } else if !books.isInstalled(id) {
+                DownloadPrompt(id: id, why: L("Okuma planın için kitabı indir.", "Download the book for your reading plan."))
+            } else if let book, book.id == id.rawValue, let portion = reading.portion {
+                let items = portion.verses(in: book)
+                let minutes = ReaderPage.minutes(items.map(\.verse))
+                Text(verbatim: "\(reading.progress) · " + L("yaklaşık \(minutes) dakika", "about \(minutes) min"))
+                    .font(Theme.body).foregroundStyle(Theme.textMuted)
+                Text(verbatim: reading.label)
+                    .font(Theme.scaled(Theme.chatText * 1.73, weight: .semibold)).foregroundStyle(Theme.text)
+                    .padding(.top, Theme.Spacing.xs)
+                PlanProgress(done: plan.done, days: plan.days).padding(.top, Theme.Spacing.m)
+                if reading.readToday {
+                    Text(L("Bugünkünü okudun; bu, yarınki. İstersen şimdi oku.", "You've read today's; this is tomorrow's, if you'd like to go on."))
+                        .font(Theme.body).foregroundStyle(Theme.textMuted).padding(.top, Theme.Spacing.m)
+                }
+                ForEach(ReaderPage.byChapter(items), id: \.chapter) { group in
+                    let chapter = book.chapters[group.chapter]
+                    subheading(chapter.name, detail: group.verses.first?.n == 1 ? chapterDetail(book, chapter) : nil)
+                        .padding(.top, Theme.Spacing.xl + 4)
+                    verses(group.verses, chapter: group.chapter, highlight: nil)
+                }
+                ChipButton(chip: StarterChip(title: reading.readToday ? L("Bunu da okudum", "Done with this one too")
+                                                                     : L("Bugünkünü okudum", "I've read today's"),
+                                             symbol: "checkmark") { reading.markRead() })
+                    .padding(.top, Theme.Spacing.xl + 4)
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        } else {
+            Prompt(symbol: "book.pages", title: L("Okuma planın yok", "No reading plan"),
+                   detail: L("Ayarlar → Günün sözü'nden bir kitap ve süre seçip başlat.", "Pick a book and a length in Settings → Quote of the Day."))
+        }
+    }
+
+    // MARK: Pieces
+
+    private func heading(_ title: String, detail: String?) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text(verbatim: title).font(Theme.scaled(Theme.chatText * 1.73, weight: .semibold)).foregroundStyle(Theme.text)
+            if let detail { Text(verbatim: detail).font(Theme.body).foregroundStyle(Theme.textMuted) }
+        }
+        .padding(.bottom, Theme.Spacing.l)
+    }
+
+    private func subheading(_ title: String, detail: String?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+            Text(verbatim: title).font(Theme.scaled(Theme.chatText * 1.2, weight: .semibold)).foregroundStyle(Theme.text)
+            if let detail { Text(verbatim: detail).font(Theme.body).foregroundStyle(Theme.textMuted) }
+        }
+        .padding(.bottom, Theme.Spacing.m)
+    }
+
+    private func chapterDetail(_ book: Book, _ chapter: Book.Chapter) -> String {
+        book.chapters.first?.ref == nil
+            ? L("\(chapter.n). sure · \(chapter.verses.count) ayet", "Sura \(chapter.n) · \(chapter.verses.count) verses")
+            : L("\(chapter.verses.count) ayet", "\(chapter.verses.count) verses")
+    }
+
+    /// Flowing paragraphs with small numbers; with the Arabic shown, each verse its own block, the Arabic first.
+    @ViewBuilder
+    private func verses(_ list: [Book.Verse], chapter: Int, highlight: ClosedRange<Int>?) -> some View {
+        if let original, original.chapters.indices.contains(chapter) {
+            let arabic = original.chapters[chapter].verses
+            VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+                ForEach(list, id: \.n) { verse in
+                    VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                        if let text = arabic.first(where: { $0.n == verse.n })?.t {
+                            Text(verbatim: "\(text) \(ReaderPage.arabicNumber(verse.n))")
+                                .font(Theme.scaled(size + 8)).foregroundStyle(Theme.text)
+                                .lineSpacing(size * 0.5)
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .environment(\.layoutDirection, .rightToLeft)
+                        }
+                        Text(ReaderPage.paragraph([verse], size: size, highlight: nil)).lineSpacing(size * 0.3)
+                        footnotes([verse])
+                    }
+                    .padding(Theme.Spacing.m)
+                    .background(highlight?.contains(verse.n) == true ? Theme.accent.opacity(0.10) : .clear,
+                                in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                    .padding(.horizontal, -Theme.Spacing.m)
+                    .id("v\(chapter):\(verse.n)")
+                }
+            }
+            .textSelection(.enabled)
+        } else {
+            VStack(alignment: .leading, spacing: size * 0.8) {
+                ForEach(ReaderPage.paragraphs(list), id: \.first?.n) { group in
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        Text(ReaderPage.paragraph(group, size: size, highlight: highlight))
+                            .lineSpacing(size * 0.3)
+                            .fixedSize(horizontal: false, vertical: true)
+                        footnotes(group)
+                    }
+                    .id("v\(chapter):\(group.first?.n ?? 0)")
+                    .background(alignment: .topLeading) {
+                        ForEach(group.dropFirst(), id: \.n) { Color.clear.frame(width: 1, height: 1).id("v\(chapter):\($0.n)") }
+                    }
+                }
+            }
+            .textSelection(.enabled)
+        }
+    }
+
+    @ViewBuilder
+    private func footnotes(_ list: [Book.Verse]) -> some View {
+        let notes = list.compactMap { verse in verse.f.flatMap { $0.isEmpty ? nil : "\(verse.n). \($0)" } }
+        if !notes.isEmpty {
+            Text(verbatim: notes.joined(separator: "\n")).font(Theme.small).foregroundStyle(Theme.textMuted)
+                .padding(.leading, Theme.Spacing.m)
+                .overlay(alignment: .leading) { Rectangle().fill(Theme.hairline).frame(width: 2) }
+        }
+    }
+
+    /// A paragraph of verses: each number small and raised before its verse, a highlighted verse tinted.
+    static func paragraph(_ verses: [Book.Verse], size: CGFloat, highlight: ClosedRange<Int>?) -> AttributedString {
+        var text = AttributedString()
+        for (index, verse) in verses.enumerated() {
+            var number = AttributedString((index == 0 ? "" : "  ") + "\(verse.n)\u{2009}")
+            number.font = Theme.scaled(size * 0.66, weight: .semibold)
+            number.foregroundColor = Theme.textMuted
+            number.baselineOffset = size * 0.3
+            // Some published texts carry double spaces; one is enough on the page.
+            var body = AttributedString(verse.t.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " "))
+            body.font = Theme.scaled(size)
+            body.foregroundColor = Theme.text
+            if highlight?.contains(verse.n) == true { body.backgroundColor = Theme.accent.opacity(0.16) }
+            text += number + body
+        }
+        return text
+    }
+
+    /// Verses grouped into paragraphs of about 700 characters, never splitting a verse.
+    static func paragraphs(_ verses: [Book.Verse]) -> [[Book.Verse]] {
+        var result: [[Book.Verse]] = []
+        var current: [Book.Verse] = []
+        var length = 0
+        for verse in verses {
+            current.append(verse)
+            length += verse.t.count
+            if length >= 700 || current.count >= 6 {
+                result.append(current)
+                current = []
+                length = 0
+            }
+        }
+        if !current.isEmpty { result.append(current) }
+        return result
+    }
+
+    static func byChapter(_ items: [(chapter: Int, verse: Book.Verse)]) -> [(chapter: Int, verses: [Book.Verse])] {
+        var result: [(chapter: Int, verses: [Book.Verse])] = []
+        for item in items {
+            if result.last?.chapter == item.chapter { result[result.count - 1].verses.append(item.verse) } else { result.append((item.chapter, [item.verse])) }
+        }
+        return result
+    }
+
+    /// Reading time at about 180 words a minute.
+    static func minutes(_ verses: [Book.Verse]) -> Int {
+        let words = verses.reduce(0) { $0 + $1.t.split(whereSeparator: \.isWhitespace).count }
+        return max(1, Int((Double(words) / 180).rounded()))
+    }
+
+    /// The verse number in Arabic digits inside the end-of-verse marks, as printed in a mushaf: ﴿٢٥٥﴾.
+    static func arabicNumber(_ number: Int) -> String {
+        let digits = String(number).compactMap { digit -> Character? in
+            guard let value = digit.wholeNumberValue, let arabic = UnicodeScalar(0x0660 + value) else { return nil }
+            return Character(arabic)
+        }
+        return "\u{FD3F}\(String(digits))\u{FD3E}"
+    }
+}
+
+/// The plan's progress: a thin bar in the track colour, filled with the accent.
+private struct PlanProgress: View {
+    let done: Int
+    let days: Int
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.track)
+                Capsule().fill(Theme.accent)
+                    .frame(width: max(Theme.Spacing.xs, geometry.size.width * CGFloat(done) / CGFloat(max(days, 1))))
+            }
+        }
+        .frame(width: 240, height: Theme.Spacing.xs)
+        .accessibilityElement()
+        .accessibilityLabel(L("\(days) günün \(done) günü okundu", "\(done) of \(days) days read"))
+    }
+}
+
+/// An empty page: a symbol, a line, a hint, as the chat's welcome.
+private struct Prompt: View {
+    let symbol: String
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.l) {
+            Image(systemName: symbol).font(Theme.scaled(40)).foregroundStyle(Theme.textMuted)
+            Text(verbatim: title).font(Theme.scaled(Theme.chatText * 1.73, weight: .semibold)).foregroundStyle(Theme.text)
+            Text(verbatim: detail).font(Theme.body).foregroundStyle(Theme.textMuted).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, Theme.Spacing.xxl * 3)
+    }
+}
+
+private struct DownloadPrompt: View {
+    let id: BookID
+    let why: String
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.l) {
+            Prompt(symbol: "arrow.down.circle", title: id.title, detail: why)
+            BookDownloadButton(id: id)
+            Text(verbatim: id.credit).font(Theme.small).foregroundStyle(Theme.textMuted)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// "Download The Quran in Turkish (0.3 MB)", its progress and any problem: the same control in Settings and the window.
+struct BookDownloadButton: View {
+    let id: BookID
+    private let store = BookStore.shared
+
+    var body: some View {
+        switch store.state(id) {
+        case .installed:
+            Text(L("İndirildi", "Downloaded")).font(Theme.small).foregroundStyle(Theme.textMuted)
+        case .downloading:
+            HStack(spacing: Theme.Spacing.s) {
+                ProgressView().controlSize(.small)
+                Text(L("İndiriliyor…", "Downloading…")).font(Theme.small).foregroundStyle(Theme.textMuted)
+            }
+        case .none:
+            Button(L("\(id.title) indir (\(Format.bytes(UInt64(id.size))))", "Download \(id.title) (\(Format.bytes(UInt64(id.size))))")) {
+                store.download(id)
+            }
+        case .failed(let problem):
+            HStack(spacing: Theme.Spacing.s) {
+                Text(verbatim: problem).font(Theme.small).foregroundStyle(Theme.warning.mark)
+                Button(L("Tekrar dene", "Try again")) { store.download(id) }
+            }
+        }
+    }
+}

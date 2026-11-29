@@ -83,7 +83,7 @@ macOS 14 veya üstü gerekir; Apple Silicon ve Intel'de çalışır.
 ## Gizlilik
 
 Mac'inle ilgili her şey Mac'in içinde ölçülür; analitik ve hesap yoktur. İnternete yalnızca şunlar için çıkar:
-döviz kurları, Hyperliquid fiyatları (adres girersen yalnızca o adresle pozisyonların), hava durumu (yalnızca şehrin koordinatları), güncelleme kontrolü, açtığın AI sağlayıcılarının kendi sunucuları (izin verirsen sohbet, Nabız'ın salt okunur araçlarıyla bu Mac'ten
+döviz kurları, Hyperliquid fiyatları (adres girersen yalnızca o adresle pozisyonların), hava durumu (yalnızca şehrin koordinatları), güncelleme kontrolü, okuma için indirdiğin kitaplar (Nabız'ın kendi GitHub sayfasından, yalnızca İndir'e basınca), açtığın AI sağlayıcılarının kendi sunucuları (izin verirsen sohbet, Nabız'ın salt okunur araçlarıyla bu Mac'ten
 okuduğunu da oraya gönderir) ve senin
 istediğin işler (web araması, video indirme, hız testi). Apple'ın cihaz içi modeli Mac'ten hiç çıkmaz. Pano geçmişi
 ve AI sohbetleri diskte şifrelidir.

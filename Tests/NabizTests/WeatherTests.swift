@@ -99,7 +99,11 @@ struct WeatherTests {
         let order = PanelSection.ordered
         #expect(order.count == PanelSection.allCases.count)
         #expect(order.firstIndex(of: .weather) == order.firstIndex(of: .calendar).map { $0 + 1 })
-        #expect(order.first == .tools)
+        // Sections added at the very top in later versions (the quote of the day) may go above; the saved ones keep
+        // their order.
+        let savedOrder = Set("tools,system,advice,simulators,ports,projects,docker,displays,ai,calendar,memory,cpu,markets,currency"
+            .split(separator: ",").compactMap { PanelSection(rawValue: String($0)) })
+        #expect(order.first { savedOrder.contains($0) } == .tools)
         UserDefaults.standard.set("", forKey: Prefs.sectionOrder)
         #expect(PanelSection.ordered == PanelSection.allCases)
     }

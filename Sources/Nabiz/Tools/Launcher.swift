@@ -595,6 +595,38 @@ final class LauncherModel {
             }
         }
 
+        if query.count >= 3, Prefs.bool(Prefs.showQuote), let quote = DailyQuote.today(Prefs.string(Prefs.quoteSources)) {
+            let word = Fuzzy.fold(query)
+            let words = ["soz", "gunun sozu", "quote", "quote of the day", "alinti", "ayet", "verse"]
+            if words.contains(where: { $0.hasPrefix(word) }) {
+                var item = LauncherItem(id: "quote:today", icon: .symbol(quote.source.isScripture ? "book" : "quote.opening"),
+                                        title: quote.text, subtitle: quote.who, accessory: L("Günün sözü", "Quote of the day"),
+                                        primaryTitle: L("Kopyala", "Copy"), primary: { Monitor.panelActions.copy(quote.copyText) }, remember: false)
+                if quote.source.isScripture {
+                    item.secondaryTitle = L("Okuma penceresinde aç", "Open in the reading window")
+                    item.secondary = { ReaderWindow.show(.quote(quote)) }
+                }
+                sections.append(LauncherSection(id: "quote", title: L("Günün sözü", "Quote of the day"), items: [item]))
+            }
+        }
+
+        if query.count >= 3, let plan = ReadingStore.shared.plan, !plan.finished {
+            let word = Fuzzy.fold(query)
+            let words = ["oku", "okuma", "bugunku okuma", "read", "reading", "todays reading", "today's reading"]
+            if words.contains(where: { $0.hasPrefix(word) }) {
+                let reading = ReadingStore.shared
+                var item = LauncherItem(id: "reading:today", icon: .symbol("book.pages"),
+                                        title: L("Bugünkü okuma", "Today's reading"), subtitle: reading.label,
+                                        accessory: reading.progress, primaryTitle: L("Oku", "Read"),
+                                        primary: { ReaderWindow.show(.today) }, remember: false)
+                if !reading.readToday {
+                    item.secondaryTitle = L("Okudum", "Done reading")
+                    item.secondary = { reading.markRead() }
+                }
+                sections.append(LauncherSection(id: "reading", title: L("Okuma planı", "Reading plan"), items: [item]))
+            }
+        }
+
         if Prefs.bool(Prefs.aiAsk), let phrase = TranslateQuery.text(in: query) {
             let task = TranslateQuery.task(for: phrase)
             sections.append(LauncherSection(id: "translate", title: L("Çeviri", "Translate"), items: [

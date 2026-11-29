@@ -76,12 +76,25 @@ enum Prefs {
     static let showApps = "showApps"
     static let showCurrency = "showCurrency"
     static let showWeather = "showWeather"
+    /// The quote of the day at the top of the panel.
+    static let showQuote = "showQuote"
+    /// Where its quotes come from: "world" and any ticked religions, comma-separated.
+    static let quoteSources = "quoteSources"
     /// The panel's bottom line: the kinds of line turned off (comma-separated), whether it moves on by itself, how
     /// many seconds each line stays, and the world clock's time zones.
     static let footerOff = "footerOff"
     static let footerRotate = "footerRotate"
     static let footerSeconds = "footerSeconds"
     static let footerCities = "footerCities"
+    /// The reading plan (JSON of `ReadingPlan`); missing: none.
+    static let readingPlan = "readingPlan"
+    /// A notification at `readingRemindHour` on days you haven't read yet.
+    static let readingRemind = "readingRemind"
+    static let readingRemindHour = "readingRemindHour"
+    /// The Quran's Arabic above the translation, once it is downloaded.
+    static let readingOriginal = "readingOriginal"
+    /// The reading window's text size, 0 (smallest) to 5.
+    static let readingTextSize = "readingTextSize"
     /// The weather's city (JSON of `WeatherStore.Place`); empty: found from the time zone.
     static let weatherPlace = "weatherPlace"
     /// "system", "c" or "f".
@@ -368,7 +381,7 @@ enum Prefs {
             showAdvice: true, showSimulators: true, showPorts: true, showProjects: true, projectCount: 5, showDocker: true,
             devEditor: "", devAgent: "claude", notaryWatch: true, notaryProfile: "", devStaleDays: 30,
             "expanded.projects": true, "expanded.docker": true, showDisplays: true, brightnessKeys: false,
-            menuBarHider: false, menuBarHiderDelay: 10, showApps: true, showCurrency: true, showWeather: true, footerOff: "", footerRotate: true, footerSeconds: 6, footerCities: "", barWeather: false, weatherUnit: "system", weatherDetails: false, "expanded.weather": false, showTools: true, showAI: true,
+            menuBarHider: false, menuBarHiderDelay: 10, showApps: true, showCurrency: true, showWeather: true, showQuote: false, quoteSources: "world", footerOff: "", footerRotate: true, footerSeconds: 6, footerCities: "", readingRemind: false, readingRemindHour: 20, readingOriginal: false, readingTextSize: 2, barWeather: false, weatherUnit: "system", weatherDetails: false, "expanded.weather": false, showTools: true, showAI: true,
             "ai.claude": false, "ai.codex": false, "ai.gemini": false, "ai.grok": false,
             memoryAppCount: 5, cpuAppCount: 3,
             baseCurrency: defaultBaseCurrency, watchedCurrencies: "USD,EUR,GBP", aiBarAccount: AIFeatured.tightest,
@@ -414,12 +427,13 @@ enum Prefs {
 
 /// The panel's foldable sections, in the order they appear.
 enum PanelSection: String, CaseIterable, Identifiable {
-    case system, advice, simulators, ports, projects, docker, displays, ai, claudeCode, calendar, weather, memory, cpu, markets, positions, currency, tools
+    case quote, system, advice, simulators, ports, projects, docker, displays, ai, claudeCode, calendar, weather, memory, cpu, markets, positions, currency, tools
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .quote: L("Günün sözü", "Quote of the day")
         case .system: L("Sistem", "System")
         case .advice: L("Öneriler", "Suggestions")
         case .simulators: L("Simülatörler", "Simulators")
@@ -442,6 +456,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
 
     var showKey: String {
         switch self {
+        case .quote: Prefs.showQuote
         case .system: Prefs.showSystem
         case .advice: Prefs.showAdvice
         case .simulators: Prefs.showSimulators
@@ -464,6 +479,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .quote: "quote.opening"
         case .system: "gauge.with.dots.needle.50percent"
         case .advice: "lightbulb"
         case .simulators: "iphone"
@@ -485,6 +501,9 @@ enum PanelSection: String, CaseIterable, Identifiable {
     }
 
     var expandedKey: String { "expanded.\(rawValue)" }
+
+    /// The quote of the day is one line with no heading, so there's nothing to fold.
+    var foldable: Bool { self != .quote }
 
     /// In the order chosen in Settings → Panel; sections added in later versions go to the end.
     static var ordered: [PanelSection] {
@@ -523,6 +542,7 @@ enum MenuBarItem: String, CaseIterable, Identifiable {
     case cpu, ram, gpu, swap, network, disk, battery, ai, claudeCost, market, currency, weather
     /// Not a setting: shown automatically while a timer runs.
     case timer
+
     /// The items in the order the user dragged them into; anything not listed keeps its usual place after them.
     static func ordered(_ raw: String) -> [MenuBarItem] {
         var seen = Set<MenuBarItem>()
@@ -537,7 +557,6 @@ enum MenuBarItem: String, CaseIterable, Identifiable {
     static func cleanLabel(_ text: String) -> String {
         String(text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(6))
     }
-
 
     var id: String { rawValue }
 
