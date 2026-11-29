@@ -473,27 +473,73 @@ struct LauncherView: View {
             Button(L("Yapıştırmak için izin ver", "Allow pasting")) { Paster.requestTrust() }
                 .buttonStyle(TextButtonStyle(font: Theme.small, color: Theme.accent))
         } else {
-            Text(hint).foregroundStyle(Theme.textMuted).lineLimit(1)
+            hints
         }
-        Spacer()
+        Spacer(minLength: Theme.Spacing.s)
         if let item {
-            if model.mode == .clipboard, item.clip?.kind == .text || item.clip?.kind == .link, Paster.canPaste {
-                KeyHint(keys: "⇧↩", title: L("Düz metin", "Plain text"))
+            HStack(spacing: Theme.Spacing.l) {
+                if model.mode == .clipboard, item.clip?.kind == .text || item.clip?.kind == .link, Paster.canPaste {
+                    KeyHint(keys: "⇧↩", title: L("Düz metin", "Plain text"))
+                }
+                KeyHint(keys: "↩", title: item.primaryTitle, strong: true)
+                Rectangle().fill(Theme.hairline).frame(width: 1, height: Theme.Spacing.l)
+                KeyHint(keys: "⌘K", title: L("Eylemler", "Actions"), strong: model.paletteOpen)
             }
-            KeyHint(keys: "↩", title: item.primaryTitle, strong: true)
-            Rectangle().fill(Theme.hairline).frame(width: 1, height: Theme.Spacing.l)
-            KeyHint(keys: "⌘K", title: L("Eylemler", "Actions"), strong: model.paletteOpen)
+            .fixedSize()
         }
     }
 
-    private var hint: String {
+    /// What can be typed or pressed right now, each key in its box before what it does. Without room for the words,
+    /// the keys alone (named on hover).
+    @ViewBuilder private var hints: some View {
         if let argument = model.argument {
-            if case .script = argument.target, !argument.isLast { return L("⇥ sonraki · esc geri", "⇥ next · esc back") }
-            return L("⌫ geri · esc temizle", "⌫ back · esc clear")
+            HStack(spacing: Theme.Spacing.m) {
+                if case .script = argument.target, !argument.isLast {
+                    KeyLead(keys: "⇥", title: L("Sonraki", "Next"))
+                    KeyLead(keys: "esc", title: L("Geri", "Back"))
+                } else {
+                    KeyLead(keys: "⌫", title: L("Geri", "Back"))
+                    KeyLead(keys: "esc", title: L("Temizle", "Clear"))
+                }
+            }
+        } else if model.mode == .clipboard {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.m) {
+                    KeyLead(keys: "⇥", title: L("Tür değiştir", "Change type"))
+                    KeyLead(keys: "⌘1–9", title: L("Hızlı yapıştır", "Quick paste"))
+                }
+                KeyLead(keys: "⌘1–9", title: L("Hızlı yapıştır", "Quick paste"))
+                Color.clear.frame(width: 0)
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                prefixHints(titled: true)
+                prefixHints(titled: false)
+            }
         }
-        if model.mode == .clipboard { return L("⇥ tür · ⌘1–9 yapıştır · esc geri", "⇥ type · ⌘1–9 paste · esc back") }
-        return Prefs.bool(Prefs.aiAsk) ? L("= hesap · > komut · / dosya · : emoji · ? AI", "= maths · > commands · / files · : emoji · ? AI")
-            : L("= hesap · > komut · / dosya · : emoji", "= maths · > commands · / files · : emoji")
+    }
+
+    /// "=" maths, ">" commands, "/" files, ":" emoji, "?" AI: a click types the sign, the one in use stands out.
+    private func prefixHints(titled: Bool) -> some View {
+        let typed = model.text.trimmingCharacters(in: .whitespaces)
+        return HStack(spacing: titled ? Theme.Spacing.m : Theme.Spacing.s) {
+            ForEach(Self.prefixes, id: \.sign) { prefix in
+                Button { model.text = prefix.sign } label: {
+                    KeyLead(keys: prefix.sign, title: titled ? prefix.title : nil, strong: typed.hasPrefix(prefix.sign))
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help(prefix.help)
+            }
+        }
+    }
+
+    private static var prefixes: [(sign: String, title: String, help: String)] {
+        [("=", L("Hesap", "Maths"), L("Başa = yaz: yalnız hesap ve çeviri", "Type = first: maths and conversions only")),
+         (">", L("Komutlar", "Commands"), L("Başa > yaz: yalnız komutlar, türlerine göre", "Type > first: commands only, by kind")),
+         ("/", L("Dosyalar", "Files"), L("Başa / yaz: yalnız dosyalar", "Type / first: files only")),
+         (":", "Emoji", L("Başa : yaz: emoji ara", "Type : first: find an emoji"))]
+            + (Prefs.bool(Prefs.aiAsk) ? [("?", L("AI'a sor", "Ask AI"), L("Başa ? yaz: soruyu AI'a sor", "Type ? first: ask AI"))] : [])
     }
 }
 
@@ -576,6 +622,27 @@ private struct PaletteRow: View {
         .padding(.horizontal, Theme.Spacing.s)
         .frame(height: Theme.paletteRow)
         .background(selected ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+        .contentShape(Rectangle())
+    }
+}
+
+/// A key in its box, then what it does: for things to type or press, read left to right.
+private struct KeyLead: View {
+    let keys: String
+    var title: String?
+    var strong = false
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            Text(verbatim: keys)
+                .font(Theme.small).monospaced().foregroundStyle(strong ? Theme.text : Theme.textMuted)
+                .padding(.horizontal, Theme.Spacing.xs)
+                .background(strong ? Theme.hover : Theme.track, in: RoundedRectangle(cornerRadius: Theme.fieldRadius / 2, style: .continuous))
+            if let title {
+                Text(verbatim: title).font(strong ? Theme.smallStrong : Theme.small)
+                    .foregroundStyle(strong ? Theme.text : Theme.textMuted).lineLimit(1).fixedSize()
+            }
+        }
         .contentShape(Rectangle())
     }
 }
@@ -947,22 +1014,28 @@ extension Color {
     }
 }
 
-/// Types an example into the empty search, holds it, deletes it, then the next one. Still text with Reduce Motion.
+/// Types an example into the empty search, holds it with what it does, deletes it, then the next one. Still text
+/// with Reduce Motion.
 private struct LauncherTypingHint: View {
     let fallback: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let examples = [
-        "Safari", "12 * 8 + 4", "100 USD", "5 km", "#ff8800", "1700000000",
-        L("pano", "clipboard"), L("Ayarlar", "Settings"),
-    ]
-    private static let typeStep = 0.08, holdTime = 1.4, eraseStep = 0.035, gap = 0.4
+    private static let examples = LauncherExamples.typed
+    private static let typeStep = 0.08, holdTime = 2.0, eraseStep = 0.035, gap = 0.4
 
     var body: some View {
         if reduceMotion {
             label(fallback)
         } else {
             TimelineView(.periodic(from: .now, by: 0.035)) { context in
-                label(L("Dene: ", "Try: ") + Self.frame(at: context.date.timeIntervalSinceReferenceDate) + "▏")
+                let frame = Self.frame(at: context.date.timeIntervalSinceReferenceDate)
+                HStack(spacing: Theme.Spacing.m) {
+                    label(L("Dene: ", "Try: ") + frame.text + "▏")
+                    if let does = frame.does {
+                        Text(verbatim: "→ " + does).font(Theme.body).foregroundStyle(Theme.textMuted).lineLimit(1)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.2), value: frame.does)
             }
         }
     }
@@ -971,20 +1044,19 @@ private struct LauncherTypingHint: View {
         Text(verbatim: text).font(Theme.input).foregroundStyle(Theme.textMuted).lineLimit(1)
     }
 
-    /// The visible part of the example for a moment in time; one cycle per example.
-    private static func frame(at time: Double) -> String {
-        let cycles = examples.map { Double($0.count) * (typeStep + eraseStep) + holdTime + gap }
+    /// The visible part of the example for a moment in time, and what it does once typed in full; one cycle each.
+    private static func frame(at time: Double) -> (text: String, does: String?) {
+        let cycles = examples.map { Double($0.text.count) * (typeStep + eraseStep) + holdTime + gap }
         var t = time.truncatingRemainder(dividingBy: cycles.reduce(0, +))
-        for (word, cycle) in zip(examples, cycles) {
+        for (example, cycle) in zip(examples, cycles) {
             guard t >= cycle else {
-                let n = Double(word.count), typing = n * typeStep
-                let shown: Int = if t < typing { Int(t / typeStep) }
-                    else if t < typing + holdTime { word.count }
-                    else { max(0, word.count - Int((t - typing - holdTime) / eraseStep)) }
-                return String(word.prefix(shown))
+                let word = example.text, typing = Double(word.count) * typeStep
+                if t < typing { return (String(word.prefix(Int(t / typeStep))), nil) }
+                if t < typing + holdTime { return (word, example.does) }
+                return (String(word.prefix(max(0, word.count - Int((t - typing - holdTime) / eraseStep)))), nil)
             }
             t -= cycle
         }
-        return ""
+        return ("", nil)
     }
 }

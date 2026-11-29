@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A launcher that explains itself:** every command says in a few words what it does ("Speed up — closes what sits
+  idle", "File shelf — drop files here, drag them where they go later"), and its kind sits on the right (Time, Screen,
+  Sound, Window, System) instead of "Command" on every row. Typing ">" alone lists all commands under headings by kind.
+  The bottom line shows the signs you can start with — = maths, > commands, / files, : emoji, ? Ask AI — each in a
+  key box you can click. The empty field types out examples with what each does ("100 USD → converts currency"), and
+  "=" before any calculation lists what you can type. Clipboard images name the app they came from, and shut down
+  and restart say it's the Mac.
 - **Habits:** add things you want to do every day (exercise, a walk, 8 glasses of water, your own) and tick them in
   the panel: each row shows the last seven days as small squares and how many days in a row, with Done on hover
   (+1 for a goal above one). Click a row for the whole year in a grid of days like GitHub's, darker the more you

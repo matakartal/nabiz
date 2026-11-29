@@ -32,7 +32,8 @@ struct ClipItem: Codable, Identifiable, Equatable, Sendable {
             let names = (files ?? []).map { ($0 as NSString).lastPathComponent }
             return names.count > 1 ? L("\(names.count) dosya: ", "\(names.count) files: ") + names.joined(separator: ", ") : (names.first ?? "")
         case .image:
-            return L("Görsel", "Image")
+            // Pictures have no words of their own; where each came from tells them apart.
+            return [L("Görsel", "Image"), app].compactMap { $0 }.joined(separator: " · ")
         }
     }
 

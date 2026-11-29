@@ -492,7 +492,12 @@ final class LauncherModel {
             let rest = query.dropFirst().trimmingCharacters(in: .whitespaces)
             if rest.isEmpty {
                 let history = CalcHistory.entries.enumerated().map { historyItem($1, index: $0) }
-                return [LauncherSection(id: "history", title: L("Hesap geçmişi", "Calculation history"), items: history)].filter { !$0.items.isEmpty }
+                // Nothing calculated yet: what can be typed here, each a row that puts it in the field.
+                if history.isEmpty {
+                    return [LauncherSection(id: "examples", title: L("Şunları yazabilirsin", "Things you can type"),
+                                            items: LauncherExamples.maths.map(exampleItem))]
+                }
+                return [LauncherSection(id: "history", title: L("Hesap geçmişi", "Calculation history"), items: history)]
             }
             let results = Calculator.evaluateAll(rest)
             return [LauncherSection(id: "calc", title: L("Hesap", "Calculator"),
@@ -502,7 +507,9 @@ final class LauncherModel {
         // "> lock": commands only, like an editor's command palette.
         if query.hasPrefix(">") {
             let rest = query.dropFirst().trimmingCharacters(in: .whitespaces)
-            let list = rest.isEmpty ? commands : commands.compactMap { item -> (Int, LauncherItem)? in
+            // ">" alone: every command, under a heading for what kind it is.
+            if rest.isEmpty { return Self.grouped(commands) }
+            let list = commands.compactMap { item -> (Int, LauncherItem)? in
                 let best = [Fuzzy.score(rest, item.title), Fuzzy.keyword(rest, Self.keywords[item.id] ?? item.id)].compactMap { $0 }.max()
                 return best.map { ($0, item) }
             }.sorted { $0.0 > $1.0 }.map(\.1)
@@ -1177,6 +1184,21 @@ final class LauncherModel {
         }]
     }
 
+    /// Commands under a heading each (Nabız, AI, Time and focus…), in the order they are listed within a group.
+    nonisolated static func grouped(_ commands: [LauncherItem]) -> [LauncherSection] {
+        Dictionary(grouping: commands) { CommandGroup.of($0.id) }
+            .sorted { $0.key < $1.key }
+            .map { LauncherSection(id: "group-\($0.key.rawValue)", title: $0.key.title, items: $0.value) }
+    }
+
+    /// An example of what can be typed after "=": picking it puts it in the field to see the answer.
+    private func exampleItem(_ example: (text: String, does: String)) -> LauncherItem {
+        LauncherItem(id: "example:\(example.text)", icon: .symbol("equal.circle"), title: example.text, subtitle: example.does,
+                     primaryTitle: L("Dene", "Try"),
+                     primary: { [weak self] in self?.text = "=" + example.text },
+                     remember: false)
+    }
+
     // MARK: Commands
 
     /// Extra words each command answers to, in both languages, so "kilit" and "lock" both find "Lock screen".
@@ -1214,7 +1236,8 @@ final class LauncherModel {
 
     private func command(_ id: String, _ symbol: String, _ title: String, subtitle: String? = nil, accessory: String? = nil,
                          remember: Bool = true, keepOpen: Bool = false, _ action: @escaping @MainActor () -> Void) -> LauncherItem {
-        LauncherItem(id: "cmd:\(id)", icon: .symbol(symbol), title: title, subtitle: subtitle, accessory: accessory ?? L("Komut", "Command"),
+        LauncherItem(id: "cmd:\(id)", icon: .symbol(symbol), title: title, subtitle: subtitle ?? CommandHelp.text(for: "cmd:\(id)"),
+                     accessory: accessory ?? CommandGroup.of("cmd:\(id)").short,
                      primaryTitle: L("Çalıştır", "Run"),
                      primary: { [weak self] in
                          if !keepOpen { self?.close() }
@@ -1409,6 +1432,7 @@ final class LauncherModel {
         items += KeyboardLanguage.shared.launcherItems { [weak self] in self?.close() }
         for system in SystemCommand.allCases {
             items.append(LauncherItem(id: "sys:\(system.rawValue)", icon: .symbol(system.symbol), title: system.title,
+                                      subtitle: CommandHelp.text(for: "sys:\(system.rawValue)"),
                                       accessory: L("Sistem", "System"), primaryTitle: L("Çalıştır", "Run"),
                                       primary: { [weak self] in
                                           self?.close()
@@ -1417,6 +1441,7 @@ final class LauncherModel {
         }
         for action in WindowAction.allCases {
             items.append(LauncherItem(id: "win:\(action.rawValue)", icon: .symbol(action.symbol), title: action.title,
+                                      subtitle: CommandHelp.text(for: "win:"),
                                       accessory: action.shortcut ?? L("Pencere", "Window"), primaryTitle: L("Uygula", "Apply"),
                                       primary: { [weak self] in
                                           self?.close()
@@ -1425,7 +1450,7 @@ final class LauncherModel {
         }
         for layout in WindowLayouts.shared.layouts {
             items.append(LauncherItem(id: layout.commandID, icon: .symbol("macwindow"),
-                                      title: layout.appName.map { "\(layout.name) · \($0)" } ?? layout.name,
+                                      title: layout.appName.map { "\(layout.name) · \($0)" } ?? layout.name, subtitle: CommandHelp.text(for: "layout:"),
                                       accessory: L("Pencere", "Window"), primaryTitle: L("Uygula", "Apply"),
                                       primary: { [weak self] in
                                           self?.close()
@@ -1433,7 +1458,7 @@ final class LauncherModel {
                                       }))
         }
         for name in WindowLayouts.shared.sets {
-            items.append(LauncherItem(id: "layoutset:\(name)", icon: .symbol("rectangle.3.group"), title: L("Düzen: \(name)", "Set: \(name)"),
+            items.append(LauncherItem(id: "layoutset:\(name)", icon: .symbol("rectangle.3.group"), title: L("Düzen: \(name)", "Set: \(name)"), subtitle: CommandHelp.text(for: "layoutset:"),
                                       accessory: L("Pencere", "Window"), primaryTitle: L("Uygula", "Apply"),
                                       primary: { [weak self] in
                                           self?.close()
@@ -1449,7 +1474,7 @@ final class LauncherModel {
                                       }))
         }
         for name in Extensions.shared.shortcuts {
-            items.append(LauncherItem(id: "shortcut:\(name)", icon: .symbol("square.2.layers.3d"), title: name,
+            items.append(LauncherItem(id: "shortcut:\(name)", icon: .symbol("square.2.layers.3d"), title: name, subtitle: CommandHelp.text(for: "shortcut:"),
                                       accessory: L("Kestirme", "Shortcut"), primaryTitle: L("Çalıştır", "Run"),
                                       primary: { [weak self] in
                                           self?.close()

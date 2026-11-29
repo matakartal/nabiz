@@ -200,13 +200,13 @@ enum SystemCommand: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .lock: L("Ekranı kilitle", "Lock screen")
-        case .sleep: L("Mac'i uyut", "Sleep")
+        case .sleep: L("Mac'i uyut", "Sleep the Mac")
         case .displayOff: L("Ekranı kapat", "Turn display off")
         case .hideOthers: L("Diğer uygulamaları gizle", "Hide other apps")
         case .quitAll: L("Tüm uygulamalardan çık", "Quit all apps")
         case .emptyTrash: L("Çöp Sepeti'ni boşalt", "Empty Trash")
-        case .restart: L("Yeniden başlat", "Restart")
-        case .shutDown: L("Kapat", "Shut down")
+        case .restart: L("Mac'i yeniden başlat", "Restart the Mac")
+        case .shutDown: L("Mac'i kapat", "Shut down the Mac")
         case .logOut: L("Oturumu kapat", "Log out")
         }
     }
