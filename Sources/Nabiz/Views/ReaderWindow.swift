@@ -2,9 +2,9 @@
 import AppKit
 import SwiftUI
 
-/// The reading window, built like the AI chat: a sidebar (search, today's reading, the quote of the day, then the
-/// book's chapters) and the page on the right in the chat's column, type and spacing. A verse of the day opens with
-/// the verses around it; a chapter at its highlighted verses; today's reading ends with Done.
+/// Reading, a page of Komuta: a column of its own (search, today's reading, the quote of the day, then the book's
+/// chapters) and the page beside it in the chat's column, type and spacing. A verse of the day opens with the verses
+/// around it; a chapter at its highlighted verses; today's reading ends with Done.
 @MainActor
 enum ReaderWindow {
     enum Content: Equatable {
@@ -13,26 +13,12 @@ enum ReaderWindow {
         case today(BookID.Family)
     }
 
-    private static var window: NSWindow?
     static let state = ReaderState()
 
+    /// Opens Komuta on its reading page, at `content`.
     static func show(_ content: Content) {
         state.go(content)
-        if window == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: ReaderView(state: state)))
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            // The same window shell as the chat and Settings: one bar, the window buttons centred in it.
-            WindowChrome.apply(window)
-            window.isReleasedWhenClosed = false
-            window.minSize = NSSize(width: 720, height: 480)
-            window.setContentSize(NSSize(width: 980, height: 720))
-            window.setFrameAutosaveName("NabizReader")
-            if window.frame.origin == .zero { window.center() }
-            self.window = window
-        }
-        window?.title = L("Nabız · Okuma", "Nabız · Reading")
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        KomutaWindow.show(.reading)
     }
 }
 
@@ -44,11 +30,14 @@ final class ReaderState {
     private var back: [ReaderWindow.Content] = []
     private var forward: [ReaderWindow.Content] = []
     var query = ""
+    /// Something was opened on purpose; until then Komuta starts on today's reading of the plan you have.
+    private(set) var visited = false
 
     var canGoBack: Bool { !back.isEmpty }
     var canGoForward: Bool { !forward.isEmpty }
 
     func go(_ next: ReaderWindow.Content) {
+        visited = true
         guard next != content else { return }
         back.append(content)
         forward = []
@@ -68,39 +57,29 @@ final class ReaderState {
     }
 }
 
-struct ReaderView: View {
+/// The reading page inside Komuta: the reader's own column, a hairline, and the page. Komuta's sidebar and bar stay
+/// around it; the bar shows `ReaderBar`.
+struct ReaderContent: View {
     let state: ReaderState
-    @AppStorage("readerSidebarVisible") private var sidebarVisible = true
-    @AppStorage("readerSidebarWidth") private var sidebarWidth = 260.0
     @AppStorage(Prefs.readingOriginal) private var showOriginal = false
     @AppStorage(Prefs.readingTextSize) private var textSize = 2
     @AppStorage(Prefs.language) private var language = "system"
+    @AppStorage("panelStyle") private var style = "material"
     private let books = BookStore.shared
     private let reading = ReadingStore.shared
 
     var body: some View {
-        UnifiedSplitView(sidebarVisible: $sidebarVisible, sidebarWidth: $sidebarWidth) {
+        let family = Self.family(state)
+        HStack(spacing: 0) {
             ReaderSidebar(state: state, family: family)
-        } detail: {
+                .frame(width: Theme.readerColumn)
+                .background(style == "opaque" ? Theme.track : Theme.track.opacity(0.6))
+            Rectangle().fill(Theme.hairline).frame(width: 1)
             ReaderPage(state: state, family: family)
-        } sidebarBar: {
-            BarButton(symbol: "sidebar.left", help: L("Kenar çubuğu (⌃⌘S)", "Sidebar (⌃⌘S)")) { toggleSidebar() }
-            BarButton(symbol: "chevron.left", help: L("Geri (⌘[)", "Back (⌘[)")) { state.goBack() }
-                .disabled(!state.canGoBack).opacity(state.canGoBack ? 1 : 0.35)
-            BarButton(symbol: "chevron.right", help: L("İleri (⌘])", "Forward (⌘])")) { state.goForward() }
-                .disabled(!state.canGoForward).opacity(state.canGoForward ? 1 : 0.35)
-        } detailBar: {
-            ReaderTitleBar(state: state, family: family, textSize: $textSize, showOriginal: $showOriginal)
         }
-        .frame(minWidth: 720, minHeight: 480)
-        .background(MenuMaterial().ignoresSafeArea())
-        .appearanceRoot(opaqueFill: Theme.surface, backgroundKey: Prefs.chatBackground)
         .task(id: loadKey) { await load() }
         .background {
             Group {
-                Button("") { toggleSidebar() }.keyboardShortcut("s", modifiers: [.command, .control])
-                Button("") { state.goBack() }.keyboardShortcut("[", modifiers: .command)
-                Button("") { state.goForward() }.keyboardShortcut("]", modifiers: .command)
                 Button("") { textSize = min(textSize + 1, 5) }.keyboardShortcut("+", modifiers: .command)
                 Button("") { textSize = min(textSize + 1, 5) }.keyboardShortcut("=", modifiers: .command)
                 Button("") { textSize = max(textSize - 1, 0) }.keyboardShortcut("-", modifiers: .command)
@@ -112,20 +91,21 @@ struct ReaderView: View {
     }
 
     /// The book this content reads from (the Quran, the Tevrat or the İncil); otherwise the plan's.
-    private var family: BookID.Family? {
+    static func family(_ state: ReaderState) -> BookID.Family? {
         switch state.content {
-        case .quote(let quote): quote.ref?.family ?? reading.plan?.book
+        case .quote(let quote): quote.ref?.family ?? ReadingStore.shared.plan?.book
         case .chapter(let family, _, _): family
         case .today(let family): family
         }
     }
 
     private var loadKey: String {
-        "\(family?.rawValue ?? "")|\(family?.reading.rawValue ?? "")|\(books.states.description)|\(showOriginal)|\(language)|\(reading.plans.map(\.done))"
+        let family = Self.family(state)
+        return "\(family?.rawValue ?? "")|\(family?.reading.rawValue ?? "")|\(books.states.description)|\(showOriginal)|\(language)|\(reading.plans.map(\.done))"
     }
 
     private func load() async {
-        if let family {
+        if let family = Self.family(state) {
             _ = await books.load(family)
             if showOriginal, let source = family.original, books.isInstalled(source) { _ = await books.load(source) }
         }
@@ -137,9 +117,16 @@ struct ReaderView: View {
               book.chapters.indices.contains(index + offset) else { return }
         state.go(.chapter(id, index + offset, highlight: nil))
     }
+}
 
-    private func toggleSidebar() {
-        withAnimation(.easeInOut(duration: 0.22)) { sidebarVisible.toggle() }
+/// Komuta's bar on the reading page: where you are, and the Arabic, the text size and more.
+struct ReaderBar: View {
+    let state: ReaderState
+    @AppStorage(Prefs.readingOriginal) private var showOriginal = false
+    @AppStorage(Prefs.readingTextSize) private var textSize = 2
+
+    var body: some View {
+        ReaderTitleBar(state: state, family: ReaderContent.family(state), textSize: $textSize, showOriginal: $showOriginal)
     }
 }
 

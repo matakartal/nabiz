@@ -123,6 +123,8 @@ enum Theme {
     static let komutaTile: CGFloat = 150
     /// A row in a window's sidebar, as tall as the native sidebar list's (Settings).
     static let shellRow: CGFloat = 30
+    /// The reading page's own column (chapters) inside Komuta, beside Komuta's sidebar.
+    static let readerColumn: CGFloat = 250
     /// A day's square in the habits grid (GitHub-style), the gap between squares and their small rounding.
     static let dayCell: CGFloat = 11
     /// The panel row's strip of the last seven days: smaller squares, so it fits the value column.

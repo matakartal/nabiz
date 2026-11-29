@@ -2,125 +2,17 @@
 import AppKit
 import SwiftUI
 
-/// Every habit's year as a grid of days, like GitHub's contribution graph: a column a week, darker for more done.
-/// Clicking a square fills in a day you forgot (or clears one ticked by mistake).
+/// Habits, a page of Komuta: every habit's year as a grid of days, like GitHub's contribution graph, a column a week,
+/// darker for more done. Clicking a square fills in a day you forgot (or clears one ticked by mistake).
 @MainActor
 enum HabitsWindow {
-    private static var window: NSWindow?
-
-    static func show() {
-        if window == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: HabitsView()))
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.isMovableByWindowBackground = true
-            window.isReleasedWhenClosed = false
-            window.backgroundColor = .clear
-            window.isOpaque = false
-            window.minSize = NSSize(width: 420, height: 320)
-            window.setContentSize(NSSize(width: 860, height: 560))
-            window.setFrameAutosaveName("NabizHabits")
-            if window.frame.origin == .zero { window.center() }
-            self.window = window
-        }
-        window?.title = L("Nabız · Alışkanlıklar", "Nabız · Habits")
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
-    }
+    /// Opens Komuta on its habits page.
+    static func show() { KomutaWindow.show(.habits) }
 }
 
-struct HabitsView: View {
-    @AppStorage(Prefs.language) private var language = "system"
-    private let store = HabitStore.shared
-
+/// "Less ▢▢▢▢▢ Goal" under a habit done several times a day, where the shades mean something.
+struct HabitLegend: View {
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: Theme.Spacing.m) {
-                // Room for the window's close, minimise and zoom buttons.
-                Color.clear.frame(width: Theme.Spacing.xxl * 2)
-                Text(L("Alışkanlıklar", "Habits")).font(Theme.bodyStrong).foregroundStyle(Theme.text)
-                Spacer(minLength: Theme.Spacing.s)
-                Button(L("Düzenle…", "Edit…")) { SettingsWindow.show(.habits) }
-                    .buttonStyle(TextButtonStyle(font: Theme.body, color: Theme.textMuted))
-            }
-            .padding(.horizontal, Theme.Spacing.l)
-            .frame(height: Theme.Spacing.xxl + Theme.Spacing.m)
-            Rectangle().fill(Theme.hairline).frame(height: 1)
-            if store.habits.isEmpty {
-                empty
-            } else {
-                GeometryReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                            ForEach(store.habits) { HabitBlock(habit: $0, weeks: weeks(for: proxy.size.width)) }
-                        }
-                        .padding(Theme.Spacing.xl)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-        }
-        .frame(minWidth: 420, minHeight: 320)
-        .background(MenuMaterial().ignoresSafeArea())
-        .appearanceRoot(opaqueFill: Theme.surface)
-        .id(language)
-        .onAppear { store.refreshDay() }
-    }
-
-    /// As many weeks as fit, up to a year.
-    private func weeks(for width: CGFloat) -> Int {
-        let room = width - Theme.Spacing.xl * 2 - HabitGrid.labelColumn
-        return min(53, max(8, Int(room / (Theme.dayCell + Theme.dayGap))))
-    }
-
-    private var empty: some View {
-        VStack(spacing: Theme.Spacing.m) {
-            Spacer()
-            Image(systemName: "square.grid.3x3").font(Theme.title).foregroundStyle(Theme.textMuted)
-            Text(L("Henüz alışkanlık yok", "No habits yet")).font(Theme.bodyStrong).foregroundStyle(Theme.text)
-            Text(L("Her gün yapmak istediğin bir şey ekle; yaptığın günler burada yeşillenir.",
-                   "Add something you want to do every day; the days you do it fill in here."))
-                .font(Theme.small).foregroundStyle(Theme.textMuted).multilineTextAlignment(.center)
-            Button(L("Alışkanlık ekle…", "Add a habit…")) { SettingsWindow.show(.habits) }
-            Spacer()
-        }
-        .padding(Theme.Spacing.xl)
-        .frame(maxWidth: .infinity)
-    }
-}
-
-/// A habit's name, its streaks and its grid.
-private struct HabitBlock: View {
-    let habit: Habit
-    let weeks: Int
-
-    var body: some View {
-        let streak = HabitDays.streak(habit, today: HabitStore.shared.today), longest = HabitDays.longest(habit), total = HabitDays.total(habit)
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            HStack(spacing: Theme.Spacing.s) {
-                Image(systemName: habit.symbol).font(Theme.body).foregroundStyle(Theme.textMuted)
-                    .frame(width: Theme.menuIcon)
-                Text(verbatim: habit.title).font(Theme.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
-                if habit.goal > 1 {
-                    Text(L("günde \(habit.goal)", "\(habit.goal) a day")).font(Theme.small).foregroundStyle(Theme.textMuted)
-                }
-                Spacer(minLength: Theme.Spacing.s)
-                Text(L("Seri \(streak) · En uzun \(longest) · Toplam \(total) gün",
-                       "Streak \(streak) · Longest \(longest) · \(total) \(total == 1 ? "day" : "days") in all"))
-                    .font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted).lineLimit(1)
-            }
-            HabitGrid(habit: habit, weeks: weeks)
-            if habit.goal > 1 { legend }
-        }
-        // As wide as the grid, so the streaks end over its last column.
-        .fixedSize(horizontal: true, vertical: false)
-    }
-}
-
-private extension HabitBlock {
-    /// "Less ▢▢▢▢▢ More", for a habit done several times a day, where the shades mean something.
-    var legend: some View {
         HStack(spacing: Theme.dayGap) {
             Spacer(minLength: 0)
             Text(L("Az", "Less")).font(Theme.small).foregroundStyle(Theme.textMuted)

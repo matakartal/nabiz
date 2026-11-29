@@ -810,10 +810,12 @@ enum Snapshot {
             root = AnyView(KomutaView(state: state, monitor: monitor)
                 .frame(width: value(after: "--width").flatMap(Double.init) ?? 1100, height: value(after: "--height").flatMap(Double.init) ?? 760))
         } else if args.contains("--habits") {
-            // The habits window, with whatever habits are set (or passed with `-habits <data>`).
-            root = AnyView(HabitsView().frame(width: 860, height: 560))
+            // Komuta's habits page, with whatever habits are set (or passed with `-habits <data>`).
+            let state = KomutaState()
+            state.go(.habits)
+            root = AnyView(KomutaView(state: state, monitor: monitor).frame(width: 1100, height: 720))
         } else if let mode = value(after: "--reader") {
-            // `--reader today|quote|chapter|arabic`: the reading window on today's plan, a verse with its context, or a
+            // `--reader today|quote|chapter|arabic`: Komuta's reading page on today's plan, a verse with its context, or a
             // sura (with the Arabic), from the books already downloaded.
             let state = ReaderState()
             // `--reader incil` opens Matthew 5 with the peacemakers lit, from the İncil.
@@ -839,7 +841,10 @@ enum Snapshot {
                 state.query = words
                 _ = await BookStore.shared.load(family)
             }
-            root = AnyView(ReaderView(state: state).frame(width: 980, height: 720))
+            let komuta = KomutaState()
+            komuta.go(.reading)
+            root = AnyView(KomutaView(state: komuta, monitor: monitor, reader: state)
+                .frame(width: value(after: "--width").flatMap(Double.init) ?? 1240, height: value(after: "--height").flatMap(Double.init) ?? 760))
         } else if let text = value(after: "--launcher") {
             AppIndex.shared.refreshIfNeeded()
             try? await Task.sleep(for: .milliseconds(600))
@@ -911,8 +916,9 @@ enum Snapshot {
         }
         // `--chrome`: Settings in a real titled window, traffic lights and all, drawn off screen.
         // `--chrome`: Settings (or the AI window with `--ai-window`) in a real titled window, window buttons and all.
-        if (settings || args.contains("--ai-window") || args.contains("--shot") || args.contains("--rec-editor") || args.contains("--komuta")) && args.contains("--chrome") {
-            let content: AnyView = args.contains("--shot") || args.contains("--rec-editor") || args.contains("--komuta") ? root : args.contains("--ai-window") ? AnyView(AIChatView(state: AIChatWindow.state))
+        let komuta = args.contains("--komuta") || args.contains("--habits") || args.contains("--reader")
+        if (settings || args.contains("--ai-window") || args.contains("--shot") || args.contains("--rec-editor") || komuta) && args.contains("--chrome") {
+            let content: AnyView = args.contains("--shot") || args.contains("--rec-editor") || komuta ? root : args.contains("--ai-window") ? AnyView(AIChatView(state: AIChatWindow.state))
                 : AnyView(SettingsView(selection: selection, query: value(after: "--find") ?? ""))
             let controller = NSHostingController(rootView: content.environment(\.colorScheme, dark ? .dark : .light))
             let window = NSWindow(contentViewController: controller)

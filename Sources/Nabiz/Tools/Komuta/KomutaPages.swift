@@ -246,13 +246,19 @@ struct KomutaHabitsPage: View {
             } else {
                 KomutaCard(L("Bugün", "Today"), summary: "\(store.doneToday())/\(store.habits.count)") {
                     HabitsSection(actions: PanelActions())
+                    PanelRow(icon: .symbol("slider.horizontal.3"), title: L("Alışkanlıkları düzenle…", "Edit habits…"),
+                             titleColor: Theme.textMuted, action: { SettingsWindow.show(.habits) }) { _ in EmptyView() }
                 }
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     ForEach(store.habits) { habit in
-                        KomutaCard(habit.title, summary: streakLine(habit)) {
-                            HabitGrid(habit: habit, weeks: weeks)
-                                .padding(.horizontal, Theme.Spacing.m)
-                                .padding(.vertical, Theme.Spacing.s)
+                        KomutaCard(habit.goal > 1 ? "\(habit.title) · \(L("günde \(habit.goal)", "\(habit.goal) a day"))" : habit.title,
+                                   summary: streakLine(habit)) {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                                HabitGrid(habit: habit, weeks: weeks)
+                                if habit.goal > 1 { HabitLegend() }
+                            }
+                            .padding(.horizontal, Theme.Spacing.m)
+                            .padding(.vertical, Theme.Spacing.s)
                         }
                     }
                 }
@@ -270,32 +276,6 @@ struct KomutaHabitsPage: View {
     private func streakLine(_ habit: Habit) -> String {
         let streak = HabitDays.streak(habit, today: store.today), longest = HabitDays.longest(habit), total = HabitDays.total(habit)
         return L("Seri \(streak) · En uzun \(longest) · Toplam \(total) gün", "Streak \(streak) · Longest \(longest) · \(total) days in all")
-    }
-}
-
-struct KomutaReadingPage: View {
-    private let reading = ReadingStore.shared
-
-    var body: some View {
-        KomutaScroll {
-            ShellPageHeader(symbol: KomutaPage.reading.symbol, title: KomutaPage.reading.title, subtitle: KomutaPage.reading.subtitle)
-            if reading.plans.isEmpty {
-                KomutaEmpty(symbol: "books.vertical", title: L("Okuma planı yok", "No reading plan"),
-                            text: L("Bir kitabı 30 ile 365 gün arasına böl; her gün ne kadar okuyacağın burada görünür.",
-                                    "Split a book into 30 to 365 days; how much to read each day shows here."),
-                            button: L("Plan başlat…", "Start a plan…")) { SettingsWindow.show(.quote, anchor: "quote.books") }
-            } else {
-                KomutaCard(L("Bugünkü okuma", "Today's reading")) {
-                    ForEach(reading.plans, id: \.family) { plan in
-                        if let family = plan.book { KomutaReadingRow(family: family) }
-                    }
-                }
-                KomutaCard {
-                    PanelRow(icon: .symbol("book.pages"), title: L("Okuma penceresini aç", "Open the reading window"),
-                             action: { ReaderWindow.show(.today(reading.plan?.book ?? .quran)) }) { _ in EmptyView() }
-                }
-            }
-        }
     }
 }
 

@@ -181,6 +181,8 @@ final class KomutaState {
 struct KomutaView: View {
     let state: KomutaState
     let monitor: Monitor
+    /// The reading page's own place and history.
+    var reader: ReaderState = ReaderWindow.state
     @AppStorage("komutaSidebarVisible") private var sidebarVisible = true
     @AppStorage("komutaSidebarWidth") private var sidebarWidth = 240.0
     @AppStorage(Prefs.language) private var language = "system"
@@ -194,23 +196,28 @@ struct KomutaView: View {
                 .transition(.opacity)
         } sidebarBar: {
             BarButton(symbol: "sidebar.left", help: L("Kenar çubuğu (⌃⌘S)", "Sidebar (⌃⌘S)")) { toggleSidebar() }
-            BarButton(symbol: "chevron.left", help: L("Geri (⌘[)", "Back (⌘[)")) { state.goBack() }
-                .disabled(!state.canGoBack).opacity(state.canGoBack ? 1 : 0.35)
-            BarButton(symbol: "chevron.right", help: L("İleri (⌘])", "Forward (⌘])")) { state.goForward() }
-                .disabled(!state.canGoForward).opacity(state.canGoForward ? 1 : 0.35)
+            BarButton(symbol: "chevron.left", help: L("Geri (⌘[)", "Back (⌘[)")) { goBack() }
+                .disabled(!canGoBack).opacity(canGoBack ? 1 : 0.35)
+            BarButton(symbol: "chevron.right", help: L("İleri (⌘])", "Forward (⌘])")) { goForward() }
+                .disabled(!canGoForward).opacity(canGoForward ? 1 : 0.35)
         } detailBar: {
-            KomutaTitleBar(state: state, refresh: refresh)
+            if state.page == .reading {
+                ReaderBar(state: reader)
+            } else {
+                KomutaTitleBar(state: state, refresh: refresh)
+            }
         }
         .frame(minWidth: 820, minHeight: 560)
         .background(MenuMaterial().ignoresSafeArea())
         .appearanceRoot(opaqueFill: Theme.surface)
         .id(language)
         .task(id: monitor.komutaVisible) { await keepFresh() }
+        .onChange(of: state.page, initial: true) { openReadingIfNew() }
         .background {
             Group {
                 Button("") { toggleSidebar() }.keyboardShortcut("s", modifiers: [.command, .control])
-                Button("") { state.goBack() }.keyboardShortcut("[", modifiers: .command)
-                Button("") { state.goForward() }.keyboardShortcut("]", modifiers: .command)
+                Button("") { goBack() }.keyboardShortcut("[", modifiers: .command)
+                Button("") { goForward() }.keyboardShortcut("]", modifiers: .command)
                 Button("") { refresh() }.keyboardShortcut("r", modifiers: .command)
             }
             .hidden()
@@ -221,7 +228,7 @@ struct KomutaView: View {
         switch state.page {
         case .overview: KomutaOverview(state: state, monitor: monitor)
         case .habits: KomutaHabitsPage()
-        case .reading: KomutaReadingPage()
+        case .reading: ReaderContent(state: reader)
         case .calendar: KomutaCalendarPage()
         case .companies: KomutaCompaniesPage()
         case .health: KomutaHealthPage(monitor: monitor)
@@ -230,6 +237,25 @@ struct KomutaView: View {
         case .markets: KomutaMarketsPage()
         case .ai: KomutaAIPage()
         }
+    }
+
+    // Back and forward walk the reading page's own steps (chapter to chapter) while it is open, then Komuta's pages.
+    private var readingSteps: Bool { state.page == .reading }
+    private var canGoBack: Bool { (readingSteps && reader.canGoBack) || state.canGoBack }
+    private var canGoForward: Bool { (readingSteps && reader.canGoForward) || state.canGoForward }
+
+    private func goBack() {
+        if readingSteps && reader.canGoBack { reader.goBack() } else { state.goBack() }
+    }
+
+    private func goForward() {
+        if readingSteps && reader.canGoForward { reader.goForward() } else { state.goForward() }
+    }
+
+    /// The reading page opened from the sidebar the first time: today's reading of the plan you have.
+    private func openReadingIfNew() {
+        guard state.page == .reading, !reader.visited else { return }
+        reader.go(.today(ReadingStore.shared.plan?.book ?? .quran))
     }
 
     private func toggleSidebar() {
