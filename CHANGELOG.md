@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **A bottom line that takes turns:** the line at the bottom of the panel still starts with how long the Mac has
+  been on and its load (and suggests a restart after two weeks), then slides through the battery, the weather, what
+  Nabız did today (screenshots, copies, focus blocks), the week and day of the year, up to three world clocks, a tip
+  for a feature you haven't turned on yet, and markets, currency or AI limits when their section is off. Pointing at
+  it holds it; a click opens what it's about. A meeting about to start and a nearly empty battery stay put. Pick the
+  lines and the speed in Settings → Panel; with Reduce Motion it fades instead of sliding.
+
 ## 1.14.0
 
 - **Themes:** Settings → Appearance has eight ready-made themes (Nabız, Night, Calm, Terminal, Ocean, Warm, Easy

@@ -76,6 +76,12 @@ enum Prefs {
     static let showApps = "showApps"
     static let showCurrency = "showCurrency"
     static let showWeather = "showWeather"
+    /// The panel's bottom line: the kinds of line turned off (comma-separated), whether it moves on by itself, how
+    /// many seconds each line stays, and the world clock's time zones.
+    static let footerOff = "footerOff"
+    static let footerRotate = "footerRotate"
+    static let footerSeconds = "footerSeconds"
+    static let footerCities = "footerCities"
     /// The weather's city (JSON of `WeatherStore.Place`); empty: found from the time zone.
     static let weatherPlace = "weatherPlace"
     /// "system", "c" or "f".
@@ -362,7 +368,7 @@ enum Prefs {
             showAdvice: true, showSimulators: true, showPorts: true, showProjects: true, projectCount: 5, showDocker: true,
             devEditor: "", devAgent: "claude", notaryWatch: true, notaryProfile: "", devStaleDays: 30,
             "expanded.projects": true, "expanded.docker": true, showDisplays: true, brightnessKeys: false,
-            menuBarHider: false, menuBarHiderDelay: 10, showApps: true, showCurrency: true, showWeather: true, barWeather: false, weatherUnit: "system", weatherDetails: false, "expanded.weather": false, showTools: true, showAI: true,
+            menuBarHider: false, menuBarHiderDelay: 10, showApps: true, showCurrency: true, showWeather: true, footerOff: "", footerRotate: true, footerSeconds: 6, footerCities: "", barWeather: false, weatherUnit: "system", weatherDetails: false, "expanded.weather": false, showTools: true, showAI: true,
             "ai.claude": false, "ai.codex": false, "ai.gemini": false, "ai.grok": false,
             memoryAppCount: 5, cpuAppCount: 3,
             baseCurrency: defaultBaseCurrency, watchedCurrencies: "USD,EUR,GBP", aiBarAccount: AIFeatured.tightest,

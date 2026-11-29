@@ -625,6 +625,7 @@ struct PanelPage: View {
             } footer: {
                 Footnote(L("Kapattığın araçlar paneldeki ızgaradan kalkar.", "Tools you turn off leave the panel's grid."))
             }
+            FooterSettingsSection()
             SettingsSection("panel.apps", title: L("Uygulama listesi", "App list")) {
                 ValueStepper(L("Bellekte", "By memory"), L("ilk \(memoryCount)", "top \(memoryCount)"), value: $memoryCount, in: 1...10)
                 ValueStepper(L("İşlemcide", "By CPU"), L("ilk \(cpuCount)", "top \(cpuCount)"), value: $cpuCount, in: 1...10)

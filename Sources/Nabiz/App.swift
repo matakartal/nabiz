@@ -222,7 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Market prices: every 4 s when shown (panel or menu bar), every 30 s for price alerts alone.
             let meter = monitor.panelVisible && MarketStore.shared.meterID != nil
             if meter { MarketStore.shared.refreshDay() }
-            if (monitor.panelVisible && Prefs.bool(Prefs.showMarkets)) || meter || Prefs.bool(Prefs.barMarket) {
+            if (monitor.panelVisible && (Prefs.bool(Prefs.showMarkets) || FooterTicker.wantsMarkets)) || meter || Prefs.bool(Prefs.barMarket) {
                 MarketStore.shared.refreshWatched(maxAge: 4)
             } else if !PriceAlerts.shared.markets.isEmpty {
                 MarketStore.shared.refreshWatched(maxAge: 30)

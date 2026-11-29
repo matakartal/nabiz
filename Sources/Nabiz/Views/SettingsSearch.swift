@@ -239,6 +239,11 @@ enum SettingsIndex {
         .init(.panel, "panel.sections", "Claude Code oturumları", "Claude Code sessions",
               "claude code oturum session terminal ajan agent çalışıyor working izin permission bekliyor waiting"),
         .init(.panel, "panel.tools", "Panel araçları", "Panel tools", "tool"),
+        .init(.panel, "panel.footer", "Panelin alt satırı", "The panel's bottom line", "alt satır footer bottom line şerit ticker döner rotate açık uptime yük load"),
+        .init(.panel, "panel.footer", "Alt satırda pil ve hava", "Battery and weather in the bottom line", "pil battery hava weather"),
+        .init(.panel, "panel.footer", "İpuçları", "Tips", "ipucu tip özellik feature öneri"),
+        .init(.panel, "panel.footer", "Dünya saati", "World clock", "saat clock şehir city saat dilimi time zone new york londra london tokyo"),
+        .init(.panel, "panel.footer", "Hafta numarası", "Week number", "hafta week gün day yıl year tarih date"),
         .init(.panel, "panel.apps", "Çok kaynak kullanan uygulamalar", "Busiest apps list", "işlem process top bellek cpu"),
         // Suggestions
         .init(.advice, "advice.show", "Panelde önerileri göster", "Show suggestions in the panel", "öneri tavsiye advice"),

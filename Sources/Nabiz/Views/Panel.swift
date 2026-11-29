@@ -1470,7 +1470,7 @@ private struct StatusPill: View {
     }
 }
 
-/// Uptime and load on the left; Settings and Quit as small buttons on the right.
+/// A line of readings taking turns on the left (uptime and load first); Help, Settings and Quit on the right.
 private struct PanelFooter: View {
     let monitor: Monitor
     let actions: PanelActions
@@ -1495,9 +1495,9 @@ private struct PanelFooter: View {
                 .disabled(Updater.shared.installing)
                 .help(L("Yenilikleri gösterir; sonra indirir, kurar ve Nabız'ı yeniden açar.", "Shows what's new, then downloads, installs and reopens Nabız."))
             } else {
-                Text(verbatim: detail).font(Theme.small).foregroundStyle(Theme.textMuted).lineLimit(1)
+                PanelTicker(monitor: monitor)
             }
-            Spacer()
+            Spacer(minLength: Theme.Spacing.xs)
             FooterButton(symbol: "questionmark.circle", help: L("Neler yapabilir?", "What can it do?")) {
                 actions.close()
                 HelpWindow.show()
@@ -1510,12 +1510,6 @@ private struct PanelFooter: View {
         }
         .padding(.leading, Theme.menuInset)
         .padding(.trailing, Theme.menuInset - Theme.Spacing.xs)
-    }
-
-    private var detail: String {
-        guard let system = monitor.system else { return "" }
-        let uptime = system.bootDate.map(Format.uptime(since:)) ?? ""
-        return [uptime, L("yük", "load") + " " + Format.load(system.load)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
