@@ -255,14 +255,14 @@ struct KomutaOverview: View {
         }
     }
 
-    /// Each AI account's main limit in one line; the page has the rest.
+    /// Each AI account's main limit in one line; a click opens the chat's limits, which have the rest.
     private var aiCard: some View {
         KomutaCard(L("Yapay zekâ", "AI")) {
             ForEach(limits.statuses) { status in
                 let limit = status.limits.first(where: \.primary) ?? status.limits.first
                 PanelRow(icon: .symbol("sparkles"), title: status.provider.name,
                          subtitle: [limits.label(status), limit?.label].compactMap { $0 }.joined(separator: " · "),
-                         action: { state.go(.ai) }) { _ in
+                         action: { AIChatWindow.showLimits() }) { _ in
                     if let limit {
                         Value(Format.percent(limit.used), color: limit.used >= 0.8 ? Theme.warning.mark : Theme.textMuted)
                     }
@@ -445,21 +445,6 @@ struct KomutaMarketsPage: View {
                 case "markets": KomutaCard(L("Piyasalar", "Markets")) { MarketsSection(ids: ids, actions: actions) }
                 case "rates": KomutaCard(L("Döviz", "Exchange rates")) { CurrencySection(codes: codes, base: base, actions: actions) }
                 default: KomutaCard(L("Pozisyonlar", "Positions")) { PositionsSection(actions: actions) }
-                }
-            }
-        }
-    }
-}
-
-struct KomutaAIPage: View {
-    var body: some View {
-        KomutaScroll {
-            ShellPageHeader(symbol: KomutaPage.ai.symbol, title: KomutaPage.ai.title, subtitle: KomutaPage.ai.subtitle)
-            KomutaMasonry(items: ClaudeSessionStore.shared.sessions.isEmpty ? ["limits"] : ["limits", "claude"], most: 2) { card in
-                if card == "limits" {
-                    KomutaCard(L("Abonelikler", "Subscriptions")) { AISection(actions: PanelActions()) }
-                } else {
-                    KomutaCard("Claude Code") { ClaudeSessionSection() }
                 }
             }
         }

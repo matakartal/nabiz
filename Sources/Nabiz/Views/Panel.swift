@@ -1044,6 +1044,8 @@ private struct WhatsNewSection: View {
 
 struct AISection: View {
     let actions: PanelActions
+    /// The chat and quick question rows on top; left out where the chat already is.
+    var showsWaysIn = true
     @AppStorage("ai.claude") private var claude = false
     @AppStorage("ai.codex") private var codex = false
     @AppStorage("ai.gemini") private var gemini = false
@@ -1053,13 +1055,15 @@ struct AISection: View {
 
     var body: some View {
         // The way in to the AI itself first; the subscription limits under it.
-        PanelRow(icon: .symbol("sparkles"), title: L("Sohbet", "Chat"), action: {
-            actions.close()
-            AIChatWindow.show()
-        }) { _ in Value(Prefs.bool(Prefs.aiChatHotkey) ? HotKey.label(.aiChat) : "") }
-        .help(L("Claude, Codex, Gemini, Grok ya da Apple'ın modeliyle sohbet penceresi.",
-                "The chat window: Claude, Codex, Gemini, Grok or Apple's model."))
-        if askOn {
+        if showsWaysIn {
+            PanelRow(icon: .symbol("sparkles"), title: L("Sohbet", "Chat"), action: {
+                actions.close()
+                AIChatWindow.show()
+            }) { _ in Value(Prefs.bool(Prefs.aiChatHotkey) ? HotKey.label(.aiChat) : "") }
+            .help(L("Claude, Codex, Gemini, Grok ya da Apple'ın modeliyle sohbet penceresi.",
+                    "The chat window: Claude, Codex, Gemini, Grok or Apple's model."))
+        }
+        if askOn && showsWaysIn {
             PanelRow(icon: .symbol("questionmark.bubble"), title: L("Hızlı sor", "Quick question"), action: {
                 actions.close()
                 LauncherPanel.shared.show(.ai)

@@ -10,6 +10,8 @@
 - **Habits, reading, history and the AI chat move into Komuta:** each is a page now instead of a window of its own.
   Reading and the chat keep their list (chapters, chats) in a column beside the page; the panel, the launcher, the
   chat shortcut and notifications open the right page.
+- **AI limits beside the chat:** a gauge at the chat's top right shows your fullest limit (orange from 80%); a click
+  or ⌥⌘U opens every account's limits and Claude Code's day over the chat, so they no longer need a page of their own.
 - **Notes and to-dos in Komuta:** Notes is a page with your notes in a column beside the open note (search, a new
   note with ⌘N, ⌥⌘L hides the column), and To-dos gathers every checklist line of every note in one place: tick one
   there and it's ticked in its note, add one and it goes to a "To-dos" note, clear the done ones in one click. The

@@ -35,6 +35,14 @@ enum AIChatWindow {
         state.focusComposer += 1
     }
 
+    /// The chat page with its limits open, where the overview's AI rows lead.
+    static func showLimits() {
+        prepare()
+        KomutaWindow.show(.chat)
+        // The bar's button has to be on screen before its popover can open from it.
+        DispatchQueue.main.async { state.limitsOpen = true }
+    }
+
     /// The engines and the saved chats, read before the chat page shows (also when it is opened from Komuta's sidebar).
     static func prepare() {
         AIEngines.shared.refreshIfNeeded()
@@ -202,6 +210,8 @@ final class AIChatState {
     var sideChats: [UUID: AIConversation] = [:]
     var sideOpen = false
     var sideDraft = ""
+    /// The AI accounts' limits, open from the bar over the chat.
+    var limitsOpen = false
 
     var side: AIConversation? { selection.flatMap { sideChats[$0] } }
 
@@ -573,6 +583,7 @@ struct AIChatContent: View {
                 Button("") { state.findStep(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])
                 Button("") { state.copyLastAnswer() }.keyboardShortcut("c", modifiers: [.command, .shift])
                 Button("") { state.toggleSide() }.keyboardShortcut("s", modifiers: [.command, .option])
+                Button("") { state.limitsOpen.toggle() }.keyboardShortcut("u", modifiers: [.command, .option])
                 Button("") { state.focusSearch += 1 }.keyboardShortcut("k", modifiers: .command)
                 Button("") { state.quoteSelection() }.keyboardShortcut("'", modifiers: [.command, .shift])
                 ForEach(1..<10) { number in
@@ -689,6 +700,8 @@ struct AIChatTitleBar: View {
                     BarMenu(symbol: "ellipsis", help: L("Daha fazla", "More")) { AIChatActions(conversation: conversation, state: state) }
                 }
             }
+            // Last and always there, so it stays in one place whether a chat is open or not.
+            AILimitsButton(state: state)
         }
     }
 
