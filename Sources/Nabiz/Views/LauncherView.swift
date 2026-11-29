@@ -303,6 +303,8 @@ struct LauncherView: View {
                         Button { model.nextClipFilter(to: filter) } label: {
                             Text(verbatim: filter.title)
                                 .font(Theme.small)
+                                .lineLimit(1)
+                                .fixedSize()
                                 .foregroundStyle(model.clipFilter == filter ? Theme.text : Theme.textMuted)
                                 .padding(.horizontal, Theme.Spacing.s)
                                 .padding(.vertical, Theme.Spacing.xs)
@@ -313,7 +315,9 @@ struct LauncherView: View {
                         .focusable(false)
                     }
                 }
+                .layoutPriority(1)
                 Text(verbatim: "\(clipboard.items.count)").font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
+                    .lineLimit(1).fixedSize()
             }
         }
         .padding(.horizontal, Theme.Spacing.l)
@@ -376,6 +380,7 @@ struct LauncherView: View {
                             .padding(.horizontal, Theme.Spacing.l)
                             .padding(.top, Theme.Spacing.s)
                             .padding(.bottom, Theme.Spacing.xs)
+                            .id("section-" + section.id)
                         ForEach(section.items) { item in
                             Button {
                                 model.selectedID = item.id
@@ -400,7 +405,12 @@ struct LauncherView: View {
             .scrollIndicators(.never)
             .onChange(of: selectedID) { _, id in
                 guard let id else { return }
-                proxy.scrollTo(id)
+                // The first row of a section brings its title along, so the title is never left half cut.
+                if let section = sections.first(where: { $0.items.first?.id == id }) {
+                    proxy.scrollTo("section-" + section.id)
+                } else {
+                    proxy.scrollTo(id)
+                }
             }
         }
     }
