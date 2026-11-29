@@ -451,6 +451,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(keyed(item(L("Paneli aç", "Open Panel")) { [weak self] in self?.togglePanel() }, .panel, on: Prefs.bool(Prefs.panelHotkey)))
         menu.addItem(keyed(item(L("Başlatıcı", "Launcher")) { LauncherPanel.shared.show() }, .launcher, on: Prefs.bool(Prefs.hotkey)))
         menu.addItem(keyed(item(L("AI sohbet", "AI Chat")) { AIChatWindow.show() }, .aiChat, on: Prefs.bool(Prefs.aiChatHotkey)))
+        menu.addItem(item("Komuta") { KomutaWindow.show() })
         if Prefs.bool(Prefs.aiAsk) {
             menu.addItem(keyed(item(L("AI'a sor", "Ask AI")) { LauncherPanel.shared.show(.ai) }, .ai, on: Prefs.bool(Prefs.aiHotkey)))
         }
@@ -799,6 +800,14 @@ enum Snapshot {
                 state.updateFind()
             }
             root = AnyView(AIChatView(state: state).frame(width: 920, height: 660))
+        } else if let page = value(after: "--komuta") {
+            // `--komuta overview|habits|health|…`: Komuta on that page, with this Mac's readings.
+            let state = KomutaState()
+            state.go(KomutaPage(rawValue: page) ?? .overview)
+            await ReadingStore.shared.refresh()
+            AILimitsStore.shared.refreshIfNeeded()
+            try? await Task.sleep(for: .milliseconds(800))
+            root = AnyView(KomutaView(state: state, monitor: monitor).frame(width: 1100, height: 760))
         } else if args.contains("--habits") {
             // The habits window, with whatever habits are set (or passed with `-habits <data>`).
             root = AnyView(HabitsView().frame(width: 860, height: 560))
@@ -901,8 +910,8 @@ enum Snapshot {
         }
         // `--chrome`: Settings in a real titled window, traffic lights and all, drawn off screen.
         // `--chrome`: Settings (or the AI window with `--ai-window`) in a real titled window, window buttons and all.
-        if (settings || args.contains("--ai-window") || args.contains("--shot") || args.contains("--rec-editor")) && args.contains("--chrome") {
-            let content: AnyView = args.contains("--shot") || args.contains("--rec-editor") ? root : args.contains("--ai-window") ? AnyView(AIChatView(state: AIChatWindow.state))
+        if (settings || args.contains("--ai-window") || args.contains("--shot") || args.contains("--rec-editor") || args.contains("--komuta")) && args.contains("--chrome") {
+            let content: AnyView = args.contains("--shot") || args.contains("--rec-editor") || args.contains("--komuta") ? root : args.contains("--ai-window") ? AnyView(AIChatView(state: AIChatWindow.state))
                 : AnyView(SettingsView(selection: selection, query: value(after: "--find") ?? ""))
             let controller = NSHostingController(rootView: content.environment(\.colorScheme, dark ? .dark : .light))
             let window = NSWindow(contentViewController: controller)

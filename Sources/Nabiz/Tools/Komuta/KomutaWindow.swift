@@ -1,0 +1,388 @@
+// Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
+import AppKit
+import SwiftUI
+
+/// Komuta: the day, the Mac and the money in one window, on the shell Settings, the AI chat and Okuma share.
+@MainActor
+enum KomutaWindow {
+    private static var window: NSWindow?
+    private static var observers: [NSObjectProtocol] = []
+    static let state = KomutaState()
+
+    static func show(_ page: KomutaPage? = nil) {
+        if let page { state.go(page) }
+        guard let monitor = SettingsWindow.monitor else { return }
+        if window == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: KomutaView(state: state, monitor: monitor)))
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            WindowChrome.apply(window)
+            window.isReleasedWhenClosed = false
+            window.minSize = NSSize(width: 820, height: 560)
+            window.setContentSize(NSSize(width: 1100, height: 760))
+            window.setFrameAutosaveName("NabizKomuta")
+            if window.frame.origin == .zero { window.center() }
+            watch(window, monitor: monitor)
+            self.window = window
+        }
+        window?.title = "Komuta"
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+        monitor.komutaVisible = true
+    }
+
+    /// The readings keep the panel's pace only while the window can be seen: hidden behind others, in the Dock or
+    /// closed, Nabız goes back to its background rate.
+    private static func watch(_ window: NSWindow, monitor: Monitor) {
+        let names = [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
+                     NSWindow.didDeminiaturizeNotification, NSWindow.willCloseNotification]
+        observers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak window, weak monitor] _ in
+                MainActor.assumeIsolated {
+                    guard let window, let monitor else { return }
+                    let closing = name == NSWindow.willCloseNotification
+                    let visible = !closing && window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+                    if monitor.komutaVisible != visible { monitor.komutaVisible = visible }
+                }
+            }
+        }
+    }
+}
+
+/// The sidebar's groups, each under a small heading.
+enum KomutaGroup: String, CaseIterable, Identifiable {
+    case life, companies, mac, money, ai
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .life: L("Hayat", "Life")
+        case .companies: L("Şirketler", "Companies")
+        case .mac: "Mac"
+        case .money: L("Para", "Money")
+        case .ai: L("Yapay zekâ", "AI")
+        }
+    }
+
+    var pages: [KomutaPage] { KomutaPage.allCases.filter { $0.group == self } }
+}
+
+/// One page of Komuta, in the sidebar's order.
+enum KomutaPage: String, CaseIterable, Identifiable, Hashable {
+    case overview, habits, reading, calendar, companies, health, apps, developer, markets, ai
+
+    var id: String { rawValue }
+
+    var group: KomutaGroup? {
+        switch self {
+        case .overview: nil
+        case .habits, .reading, .calendar: .life
+        case .companies: .companies
+        case .health, .apps, .developer: .mac
+        case .markets: .money
+        case .ai: .ai
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .overview: L("Genel bakış", "Overview")
+        case .habits: L("Alışkanlıklar", "Habits")
+        case .reading: L("Okuma", "Reading")
+        case .calendar: L("Takvim", "Calendar")
+        case .companies: L("Şirketler", "Companies")
+        case .health: L("Sağlık", "Health")
+        case .apps: L("Uygulamalar", "Apps")
+        case .developer: L("Geliştirici", "Developer")
+        case .markets: L("Piyasalar", "Markets")
+        case .ai: L("Limitler ve kullanım", "Limits and usage")
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .overview: ""
+        case .habits: L("Bugün ne yaptın, son bir yılın ızgarası.", "What you did today, and a year of days.")
+        case .reading: L("Bugünkü okumaların ve planların.", "Today's readings and your plans.")
+        case .calendar: L("Önümüzdeki yedi gün.", "The next seven days.")
+        case .companies: L("Şirketlerin ve ürünlerin, belgeleriyle.", "Your companies and products, with their documents.")
+        case .health: L("İşlemci, bellek, disk, pil ve öneriler.", "Processor, memory, disk, battery and suggestions.")
+        case .apps: L("En çok bellek ve işlemci kullananlar.", "What uses the most memory and processor.")
+        case .developer: L("Projeler, Docker, simülatörler ve sunucular.", "Projects, Docker, simulators and servers.")
+        case .markets: L("İzlediğin piyasalar, pozisyonlar ve döviz.", "Markets you watch, positions and exchange rates.")
+        case .ai: L("Abonelik limitleri ve Claude Code.", "Subscription limits and Claude Code.")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .overview: "square.grid.2x2"
+        case .habits: "checkmark.circle"
+        case .reading: "book"
+        case .calendar: "calendar"
+        case .companies: "building.2"
+        case .health: "waveform.path.ecg"
+        case .apps: "macwindow"
+        case .developer: "hammer"
+        case .markets: "chart.line.uptrend.xyaxis"
+        case .ai: "sparkles"
+        }
+    }
+
+    /// More words the sidebar's search finds the page by.
+    var keywords: String {
+        switch self {
+        case .overview: L("bugün özet dikkat ana sayfa", "today summary attention home")
+        case .habits: L("seri hedef gün ızgara", "streak goal day grid")
+        case .reading: L("kitap kuran incil tevrat plan", "book quran bible plan")
+        case .calendar: L("etkinlik toplantı ajanda", "event meeting agenda")
+        case .companies: L("şirket ürün belge künye app store github", "company product document app store github")
+        case .health: L("işlemci bellek disk pil güvenlik öneri cpu ram", "processor memory disk battery security suggestion cpu ram")
+        case .apps: L("uygulama süreç bellek işlemci kapat", "app process memory cpu quit")
+        case .developer: L("proje git docker simülatör sunucu port", "project git docker simulator server port")
+        case .markets: L("piyasa kripto hisse döviz kur pozisyon", "market crypto stock currency rate position")
+        case .ai: L("claude codex gemini grok limit kullanım", "claude codex gemini grok limit usage")
+        }
+    }
+}
+
+/// What the window shows, with back and forward like the chat and Okuma.
+@MainActor
+@Observable
+final class KomutaState {
+    private(set) var page: KomutaPage = .overview
+    private var back: [KomutaPage] = []
+    private var forward: [KomutaPage] = []
+    var query = ""
+
+    var canGoBack: Bool { !back.isEmpty }
+    var canGoForward: Bool { !forward.isEmpty }
+
+    func go(_ next: KomutaPage) {
+        guard next != page else { return }
+        back.append(page)
+        forward = []
+        page = next
+    }
+
+    func goBack() {
+        guard let previous = back.popLast() else { return }
+        forward.append(page)
+        page = previous
+    }
+
+    func goForward() {
+        guard let next = forward.popLast() else { return }
+        back.append(page)
+        page = next
+    }
+}
+
+struct KomutaView: View {
+    let state: KomutaState
+    let monitor: Monitor
+    @AppStorage("komutaSidebarVisible") private var sidebarVisible = true
+    @AppStorage("komutaSidebarWidth") private var sidebarWidth = 240.0
+    @AppStorage(Prefs.language) private var language = "system"
+
+    var body: some View {
+        UnifiedSplitView(sidebarVisible: $sidebarVisible, sidebarWidth: $sidebarWidth) {
+            KomutaSidebar(state: state, monitor: monitor)
+        } detail: {
+            page
+                .id(state.page)
+                .transition(.opacity)
+        } sidebarBar: {
+            BarButton(symbol: "sidebar.left", help: L("Kenar çubuğu (⌃⌘S)", "Sidebar (⌃⌘S)")) { toggleSidebar() }
+            BarButton(symbol: "chevron.left", help: L("Geri (⌘[)", "Back (⌘[)")) { state.goBack() }
+                .disabled(!state.canGoBack).opacity(state.canGoBack ? 1 : 0.35)
+            BarButton(symbol: "chevron.right", help: L("İleri (⌘])", "Forward (⌘])")) { state.goForward() }
+                .disabled(!state.canGoForward).opacity(state.canGoForward ? 1 : 0.35)
+        } detailBar: {
+            KomutaTitleBar(state: state, refresh: refresh)
+        }
+        .frame(minWidth: 820, minHeight: 560)
+        .background(MenuMaterial().ignoresSafeArea())
+        .appearanceRoot(opaqueFill: Theme.surface)
+        .id(language)
+        .task(id: monitor.komutaVisible) { await keepFresh() }
+        .background {
+            Group {
+                Button("") { toggleSidebar() }.keyboardShortcut("s", modifiers: [.command, .control])
+                Button("") { state.goBack() }.keyboardShortcut("[", modifiers: .command)
+                Button("") { state.goForward() }.keyboardShortcut("]", modifiers: .command)
+                Button("") { refresh() }.keyboardShortcut("r", modifiers: .command)
+            }
+            .hidden()
+        }
+    }
+
+    @ViewBuilder private var page: some View {
+        switch state.page {
+        case .overview: KomutaOverview(state: state, monitor: monitor)
+        case .habits: KomutaHabitsPage()
+        case .reading: KomutaReadingPage()
+        case .calendar: KomutaCalendarPage()
+        case .companies: KomutaCompaniesPage()
+        case .health: KomutaHealthPage(monitor: monitor)
+        case .apps: KomutaAppsPage(monitor: monitor)
+        case .developer: KomutaDeveloperPage(monitor: monitor)
+        case .markets: KomutaMarketsPage()
+        case .ai: KomutaAIPage()
+        }
+    }
+
+    private func toggleSidebar() {
+        withAnimation(.easeOut(duration: 0.2)) { sidebarVisible.toggle() }
+    }
+
+    /// Everything the pages show, asked again now (⌘R).
+    private func refresh() {
+        Task { await monitor.refreshForPanel() }
+        AILimitsStore.shared.refreshIfNeeded(force: true)
+        MarketStore.shared.refreshWatched(maxAge: 0)
+        ProjectStore.shared.refresh(force: true)
+        DockerStore.shared.refresh()
+        HabitStore.shared.refreshDay()
+        Task { await ReadingStore.shared.refresh() }
+    }
+
+    /// While the window can be seen: what the panel asks for when it opens, then the prices every few seconds. The
+    /// monitor itself already samples at the panel's pace (`watching`).
+    private func keepFresh() async {
+        guard monitor.komutaVisible else { return }
+        AILimitsStore.shared.refreshIfNeeded()
+        WeatherStore.shared.refreshIfNeeded()
+        HabitStore.shared.refreshDay()
+        await ReadingStore.shared.refresh()
+        if Prefs.bool(Prefs.showPositions) { PositionStore.shared.refresh(maxAge: 10, fullScanAge: 60) }
+        while !Task.isCancelled && monitor.komutaVisible {
+            MarketStore.shared.refreshWatched(maxAge: 5)
+            try? await Task.sleep(for: .seconds(5))
+        }
+    }
+}
+
+/// "Mac / Health" on the left of the bar, like Okuma's breadcrumb; refresh and more on the right.
+private struct KomutaTitleBar: View {
+    let state: KomutaState
+    let refresh: () -> Void
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            if let group = state.page.group {
+                Text(verbatim: group.title).font(Theme.body).foregroundStyle(Theme.textMuted).lineLimit(1)
+                Text(verbatim: "/").font(Theme.body).foregroundStyle(Theme.textMuted.opacity(0.6))
+            }
+            Text(verbatim: state.page.title).font(Theme.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
+                .contentTransition(.opacity)
+            Spacer(minLength: 0)
+            HStack(spacing: BarButton.spacing) {
+                BarButton(symbol: "arrow.clockwise", help: L("Yenile (⌘R)", "Refresh (⌘R)"), action: refresh)
+                BarMenu(symbol: "ellipsis", help: L("Daha fazla", "More")) {
+                    Button(L("Paneldeki bölümler…", "Panel sections…"), systemImage: "list.bullet.rectangle") { SettingsWindow.show(.panel) }
+                    Button(L("Ayarlar…", "Settings…"), systemImage: "gearshape") { SettingsWindow.show(nil) }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Sidebar
+
+/// Laid out like Settings' sidebar: the search, then one list with small headings, each row a 22 pt icon tile and the
+/// name, with a short value on the right where there is one worth knowing.
+private struct KomutaSidebar: View {
+    @Bindable var state: KomutaState
+    let monitor: Monitor
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SidebarSearchField(text: $state.query, onMove: move) { if let first = hits.first { open(first) } }
+                .padding(.horizontal, Theme.sidebarInset)
+                .padding(.top, Theme.Spacing.s)
+                .padding(.bottom, Theme.Spacing.s)
+            List(selection: Binding(get: { state.page }, set: { if let page = $0 { state.go(page) } })) {
+                if searching {
+                    if hits.isEmpty {
+                        Text(L("Sonuç yok", "No results")).font(Theme.body).foregroundStyle(Theme.textMuted)
+                            .selectionDisabled()
+                    }
+                    ForEach(hits) { row($0) }
+                } else {
+                    row(.overview)
+                    ForEach(KomutaGroup.allCases) { group in
+                        Section {
+                            ForEach(group.pages) { row($0) }
+                        } header: {
+                            Text(verbatim: group.title).font(Theme.smallStrong).foregroundStyle(Theme.textMuted)
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            .scrollIndicators(.never)
+            .scrollContentBackground(.hidden)
+        }
+    }
+
+    private var searching: Bool { !state.query.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private var hits: [KomutaPage] {
+        let words = state.query.trimmingCharacters(in: .whitespaces)
+        guard !words.isEmpty else { return [] }
+        return KomutaPage.allCases.filter {
+            $0.title.localizedStandardContains(words) || $0.keywords.localizedStandardContains(words)
+                || ($0.group?.title.localizedStandardContains(words) ?? false)
+        }
+    }
+
+    private func open(_ page: KomutaPage) { state.go(page) }
+
+    /// ↑↓ in the search field walk the results.
+    private func move(_ step: Int) {
+        let list = searching ? hits : KomutaPage.allCases
+        guard !list.isEmpty else { return }
+        let index = list.firstIndex(of: state.page).map { $0 + step } ?? (step > 0 ? 0 : list.count - 1)
+        open(list[min(max(index, 0), list.count - 1)])
+    }
+
+    private func row(_ page: KomutaPage) -> some View {
+        let badge = badge(page)
+        return ShellSidebarRow(symbol: page.symbol, title: page.title, trailing: badge?.text, trailingColor: badge?.color ?? Theme.textMuted)
+            .tag(page)
+    }
+
+    /// The short value beside a page's name: what needs you, or how far today got.
+    private func badge(_ page: KomutaPage) -> (text: String, color: Color)? {
+        switch page {
+        case .overview:
+            let count = KomutaAttention.items(monitor).count
+            return count > 0 ? ("\(count)", Theme.warning.mark) : nil
+        case .habits:
+            let store = HabitStore.shared
+            guard !store.habits.isEmpty else { return nil }
+            let done = store.doneToday()
+            return ("\(done)/\(store.habits.count)", done == store.habits.count ? Theme.accent : Theme.textMuted)
+        case .reading:
+            let reading = ReadingStore.shared
+            guard let plan = reading.active.first else { return nil }
+            return ("\(min(plan.done + 1, plan.days))/\(plan.days)", reading.readToday ? Theme.accent : Theme.textMuted)
+        case .calendar:
+            let agenda = CalendarAgenda.shared
+            guard agenda.authorized, !agenda.upcoming.isEmpty else { return nil }
+            return ("\(agenda.upcoming.count)", Theme.textMuted)
+        case .health:
+            guard let disk = monitor.system?.diskFree else { return nil }
+            return (Format.bytes(disk), Theme.textMuted)
+        case .developer:
+            let waiting = ProjectStore.shared.projects.filter { $0.ahead > 0 }.count
+            return waiting > 0 ? ("\(waiting)", Theme.warning.mark) : nil
+        case .ai:
+            guard let featured = AILimitsStore.shared.featured else { return nil }
+            return (Format.percent(featured.limit.used), featured.limit.used >= 0.8 ? Theme.warning.mark : Theme.textMuted)
+        case .companies, .apps, .markets:
+            return nil
+        }
+    }
+}

@@ -1,0 +1,431 @@
+// Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
+import SwiftUI
+
+// MARK: - Overview
+
+/// The first page: a greeting, four numbers, what needs you, then life, companies and the Mac side by side.
+struct KomutaOverview: View {
+    let state: KomutaState
+    let monitor: Monitor
+    @AppStorage(Prefs.calendarEnabled) private var calendarOn = false
+    private let habits = HabitStore.shared
+    private let reading = ReadingStore.shared
+    private let agenda = CalendarAgenda.shared
+    private let actions = PanelActions()
+
+    var body: some View {
+        let attention = KomutaAttention.items(monitor)
+        KomutaScroll {
+            ShellPageHeader(symbol: KomutaPage.overview.symbol, title: greeting, subtitle: subtitle(attention.count))
+            HStack(spacing: Theme.Spacing.s) {
+                macTile(attention)
+                habitsTile
+                calendarTile
+                readingTile
+            }
+            if !attention.isEmpty {
+                KomutaCard(L("Dikkat isteyenler", "Needs you"), summary: "\(attention.count)", summaryColor: Theme.warning.mark) {
+                    AdviceSection(monitor: monitor, advice: attention)
+                }
+            }
+            KomutaColumns(most: 3) {
+                lifeCard
+                companiesCard
+                macCard
+            }
+        }
+    }
+
+    private var greeting: String {
+        switch Calendar.current.component(.hour, from: Date()) {
+        case 5..<12: L("Günaydın", "Good morning")
+        case 12..<18: L("İyi günler", "Good afternoon")
+        case 18..<23: L("İyi akşamlar", "Good evening")
+        default: L("İyi geceler", "Good night")
+        }
+    }
+
+    private func subtitle(_ count: Int) -> String {
+        let date = Date().formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Format.locale))
+        let need = count == 0 ? L("her şey yolunda", "all is well")
+            : L("\(count) şey dikkat istiyor", "\(count) \(count == 1 ? "thing needs" : "things need") you")
+        return "\(date) · \(need)"
+    }
+
+    // MARK: Tiles
+
+    private func macTile(_ attention: [Advice]) -> some View {
+        let worst = attention.map(\.level).max()
+        let (word, color): (String, Color) = switch worst {
+        case .danger?: (L("Dikkat", "Alert"), Theme.danger)
+        case .warning?: (L("Göz at", "Have a look"), Theme.warning.mark)
+        default: (L("Yolunda", "All good"), Theme.accent)
+        }
+        let detail = monitor.system.map {
+            L("İşlemci \(Format.percent($0.cpu)) · Bellek \(Format.percent($0.memoryFraction))",
+              "CPU \(Format.percent($0.cpu)) · Memory \(Format.percent($0.memoryFraction))")
+        } ?? ""
+        return StatTile(label: "Mac", value: word, detail: detail, valueColor: color) { state.go(.health) }
+    }
+
+    private var habitsTile: some View {
+        let done = habits.doneToday(), count = habits.habits.count
+        let best = habits.habits.map { HabitDays.streak($0, today: habits.today) }.max() ?? 0
+        return StatTile(label: L("Alışkanlıklar", "Habits"),
+                        value: count == 0 ? "—" : "\(done) / \(count)",
+                        detail: count == 0 ? L("henüz yok", "none yet") : best > 0 ? L("en uzun seri \(best) gün", "best streak \(best) days") : "",
+                        valueColor: count > 0 && done == count ? Theme.accent : Theme.text) { state.go(.habits) }
+    }
+
+    private var calendarTile: some View {
+        let events = agenda.upcoming.filter { Calendar.current.isDateInToday($0.start) || $0.isNow }
+        let next = events.first
+        let value = !calendarOn || !agenda.authorized ? L("Kapalı", "Off")
+            : events.isEmpty ? L("Boş", "Free") : L("\(events.count) etkinlik", "\(events.count) \(events.count == 1 ? "event" : "events")")
+        let detail = !calendarOn ? L("Ayarlar'dan açılır", "Turn on in Settings")
+            : !agenda.authorized ? L("Takvim izni gerekli", "Needs calendar access")
+            : next.map { $0.allDay ? $0.title : "\($0.start.formatted(date: .omitted, time: .shortened)) \($0.title)" } ?? ""
+        return StatTile(label: L("Takvim · bugün", "Calendar · today"), value: value, detail: detail) { state.go(.calendar) }
+    }
+
+    private var readingTile: some View {
+        let plan = reading.active.first
+        let value = plan.map { "\(min($0.done + 1, $0.days)) / \($0.days)" } ?? "—"
+        let detail = plan == nil ? L("plan yok", "no plan") : reading.readToday ? L("bugün okundu", "read today")
+            : plan?.book.map { reading.label($0) } ?? ""
+        return StatTile(label: L("Okuma", "Reading"), value: value, detail: detail,
+                        valueColor: plan != nil && reading.readToday ? Theme.accent : Theme.text) { state.go(.reading) }
+    }
+
+    // MARK: Columns
+
+    private var lifeCard: some View {
+        KomutaCard(L("Hayat", "Life")) {
+            if habits.habits.isEmpty && reading.active.isEmpty {
+                PanelRow(icon: .symbol("plus.circle"), title: L("Alışkanlık ekle…", "Add a habit…"),
+                         action: { SettingsWindow.show(.habits) }) { _ in EmptyView() }
+            }
+            HabitsSection(actions: actions)
+            ForEach(reading.active, id: \.family) { plan in
+                if let family = plan.book {
+                    KomutaReadingRow(family: family)
+                }
+            }
+            if calendarOn, let next = agenda.upcoming.first {
+                PanelRow(icon: .dot(next.color), title: next.title,
+                         action: { next.meetingURL != nil ? agenda.join(next) : agenda.openInCalendar() }) { _ in
+                    Value(CalendarAgenda.timeText(next), color: next.isNow ? Theme.accent : Theme.textMuted)
+                }
+            }
+        }
+    }
+
+    private var companiesCard: some View {
+        KomutaCard(L("Şirketler", "Companies")) {
+            PanelRow(icon: .symbol("building.2"), title: L("Şirket ekle…", "Add a company…"), subtitle: L("sıradaki adım", "coming next"),
+                     titleColor: Theme.textMuted, action: { state.go(.companies) }) { _ in EmptyView() }
+        }
+    }
+
+    private var macCard: some View {
+        KomutaCard("Mac") {
+            if let system = monitor.system {
+                PanelRow(icon: .symbol("cpu"), title: L("İşlemci", "Processor"), action: { state.go(.apps) }) { _ in
+                    Value(Format.percent(system.cpu))
+                }
+                PanelRow(icon: .symbol("memorychip"), title: L("Bellek", "Memory"), action: { state.go(.apps) }) { _ in
+                    Value(Format.usage(system.memoryUsed, of: system.memoryTotal))
+                }
+                if let free = system.diskFree {
+                    PanelRow(icon: .symbol("internaldrive"), title: "Disk", action: { state.go(.health) }) { _ in
+                        Value(L("\(Format.bytes(free)) boş", "\(Format.bytes(free)) free"))
+                    }
+                }
+            }
+            if let battery = monitor.battery {
+                PanelRow(icon: .symbol(battery.charging ? "battery.100.bolt" : "battery.75"), title: L("Pil", "Battery"),
+                         action: { state.go(.health) }) { _ in
+                    Value(Format.percent(Double(battery.percent) / 100), color: battery.percent <= 15 && !battery.plugged ? Theme.warning.mark : Theme.textMuted)
+                }
+            }
+            if let containers = monitor.dockerContainers {
+                PanelRow(icon: .symbol("shippingbox"), title: "Docker", action: { state.go(.developer) }) { _ in
+                    Value(L("\(containers) çalışıyor", "\(containers) running"))
+                }
+            }
+            if let featured = AILimitsStore.shared.featured {
+                PanelRow(icon: .symbol("sparkles"), title: featured.status.provider.name, subtitle: featured.limit.label,
+                         action: { state.go(.ai) }) { _ in
+                    Value(Format.percent(featured.limit.used), color: featured.limit.used >= 0.8 ? Theme.warning.mark : Theme.textMuted)
+                }
+            }
+        }
+    }
+}
+
+/// A reading plan in one line: today's portion, the day it's on; Read and Done on hover.
+private struct KomutaReadingRow: View {
+    let family: BookID.Family
+    private let reading = ReadingStore.shared
+
+    var body: some View {
+        let read = reading.readToday(family)
+        PanelRow(icon: .symbol("book"), title: family.title, subtitle: reading.label(family), hoverable: true,
+                 action: { ReaderWindow.show(.today(family)) }) { hovering in
+            if hovering {
+                HStack(spacing: Theme.Spacing.m) {
+                    InlineButton(L("Oku", "Read")) { ReaderWindow.show(.today(family)) }
+                    if !read { InlineButton(L("Okudum", "Done")) { reading.markRead(family) } }
+                }
+            } else {
+                Value(reading.progress(family), color: read ? Theme.accent : Theme.textMuted)
+            }
+        }
+    }
+}
+
+// MARK: - Life
+
+struct KomutaHabitsPage: View {
+    private let store = HabitStore.shared
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        KomutaScroll {
+            ShellPageHeader(symbol: KomutaPage.habits.symbol, title: KomutaPage.habits.title, subtitle: KomutaPage.habits.subtitle)
+            if store.habits.isEmpty {
+                KomutaEmpty(symbol: "square.grid.3x3", title: L("Henüz alışkanlık yok", "No habits yet"),
+                            text: L("Her gün yapmak istediğin bir şey ekle; yaptığın günler burada dolar.",
+                                    "Add something you want to do every day; the days you do it fill in here."),
+                            button: L("Alışkanlık ekle…", "Add a habit…")) { SettingsWindow.show(.habits) }
+            } else {
+                KomutaCard(L("Bugün", "Today"), summary: "\(store.doneToday())/\(store.habits.count)") {
+                    HabitsSection(actions: PanelActions())
+                }
+                VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                    ForEach(store.habits) { habit in
+                        KomutaCard(habit.title, summary: streakLine(habit)) {
+                            HabitGrid(habit: habit, weeks: weeks)
+                                .padding(.horizontal, Theme.Spacing.m)
+                                .padding(.vertical, Theme.Spacing.s)
+                        }
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            }
+        }
+    }
+
+    /// As many weeks as fit in the card, up to a year.
+    private var weeks: Int {
+        let room = width - Theme.Spacing.m * 2 - HabitGrid.labelColumn
+        return min(53, max(8, Int(room / (Theme.dayCell + Theme.dayGap))))
+    }
+
+    private func streakLine(_ habit: Habit) -> String {
+        let streak = HabitDays.streak(habit, today: store.today), longest = HabitDays.longest(habit), total = HabitDays.total(habit)
+        return L("Seri \(streak) · En uzun \(longest) · Toplam \(total) gün", "Streak \(streak) · Longest \(longest) · \(total) days in all")
+    }
+}
+
+struct KomutaReadingPage: View {
+    private let reading = ReadingStore.shared
+
+    var body: some View {
+        KomutaScroll {
+            ShellPageHeader(symbol: KomutaPage.reading.symbol, title: KomutaPage.reading.title, subtitle: KomutaPage.reading.subtitle)
+            if reading.plans.isEmpty {
+                KomutaEmpty(symbol: "books.vertical", title: L("Okuma planı yok", "No reading plan"),
+                            text: L("Bir kitabı 30 ile 365 gün arasına böl; her gün ne kadar okuyacağın burada görünür.",
+                                    "Split a book into 30 to 365 days; how much to read each day shows here."),
+                            button: L("Plan başlat…", "Start a plan…")) { SettingsWindow.show(.quote, anchor: "quote.books") }
+            } else {
+                KomutaCard(L("Bugünkü okuma", "Today's reading")) {
+                    ForEach(reading.plans, id: \.family) { plan in
+                        if let family = plan.book { KomutaReadingRow(family: family) }
+                    }
+                }
+                KomutaCard {
+                    PanelRow(icon: .symbol("book.pages"), title: L("Okuma penceresini aç", "Open the reading window"),
+                             action: { ReaderWindow.show(.today(reading.plan?.book ?? .quran)) }) { _ in EmptyView() }
+                }
+            }
+        }
+    }
+}
+
+struct KomutaCalendarPage: View {
+    @AppStorage(Prefs.calendarEnabled) private var calendarOn = false
+    private let agenda = CalendarAgenda.shared
+
+    var body: some View {
+        KomutaScroll {
+            ShellPageHeader(symbol: KomutaPage.calendar.symbol, title: KomutaPage.calendar.title, subtitle: KomutaPage.calendar.subtitle)
+            if !calendarOn || !agenda.authorized {
+                KomutaEmpty(symbol: "calendar", title: L("Takvim kapalı", "Calendar is off"),
+                            text: L("Takvimini açınca bugünkü ve yaklaşan etkinliklerin burada ve genel bakışta görünür.",
+                                    "Turn on the calendar to see today's and upcoming events here and in the overview."),
+                            button: L("Takvimi aç…", "Turn on the calendar…")) { SettingsWindow.show(.calendar) }
+            } else {
+                let days = Dictionary(grouping: agenda.events(days: 7)) { Calendar.current.startOfDay(for: $0.start) }
+                if days.isEmpty {
+                    KomutaEmpty(symbol: "calendar", title: L("Önümüzdeki hafta boş", "The week ahead is free"),
+                                text: L("Yedi gün içinde etkinlik yok.", "No events in the next seven days."))
+                }
+                ForEach(days.keys.sorted(), id: \.self) { day in
+                    KomutaCard(dayTitle(day)) {
+                        ForEach(days[day] ?? []) { event in
+                            PanelRow(icon: .dot(event.color), title: event.title, subtitle: event.calendar,
+                                     action: { event.meetingURL != nil ? agenda.join(event) : agenda.openInCalendar() }) { hovering in
+                                if hovering && event.meetingURL != nil {
+                                    Value(L("Katıl", "Join"), color: Palette.green.mark)
+                                } else {
+                                    Value(event.allDay ? L("Tüm gün", "All day") : event.start.formatted(date: .omitted, time: .shortened),
+                                          color: event.isNow ? Theme.accent : Theme.textMuted)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func dayTitle(_ day: Date) -> String {
+        if Calendar.current.isDateInToday(day) { return L("Bugün", "Today") }
+        if Calendar.current.isDateInTomorrow(day) { return L("Yarın", "Tomorrow") }
+        return day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Format.locale))
+    }
+}
+
+// MARK: - Companies
+
+struct KomutaCompaniesPage: View {
+    var body: some View {
+        KomutaScroll {
+            ShellPageHeader(symbol: KomutaPage.companies.symbol, title: KomutaPage.companies.title, subtitle: KomutaPage.companies.subtitle)
+            KomutaEmpty(symbol: "building.2", title: L("Sıradaki adım", "Coming next"),
+                        text: L("Şirket ve altındaki ürünler; künye, kişiler, toplantı ve kararlar, belgeler, App Store Connect ve GitHub burada olacak.",
+                                "Companies and their products; details, people, meetings and decisions, documents, App Store Connect and GitHub will live here."))
+        }
+    }
+}
+
+// MARK: - Mac
+
+struct KomutaHealthPage: View {
+    let monitor: Monitor
+
+    var body: some View {
+        let advice = monitor.advice
+        KomutaScroll {
+            ShellPageHeader(symbol: KomutaPage.health.symbol, title: KomutaPage.health.title, subtitle: uptime)
+            KomutaCard { MetersView(monitor: monitor) }
+            KomutaColumns(most: 2) {
+                KomutaCard(L("Durum", "Status")) { StatusSection(monitor: monitor) }
+                if !advice.isEmpty {
+                    KomutaCard(L("Öneriler", "Suggestions"), summary: "\(advice.count)", summaryColor: Theme.warning.mark) {
+                        AdviceSection(monitor: monitor, advice: advice)
+                    }
+                }
+            }
+        }
+    }
+
+    private var uptime: String {
+        guard let boot = monitor.system?.bootDate else { return KomutaPage.health.subtitle }
+        return L("\(Format.uptime(since: boot)) açık", "Up \(Format.uptime(since: boot))")
+    }
+}
+
+struct KomutaAppsPage: View {
+    let monitor: Monitor
+
+    var body: some View {
+        KomutaScroll {
+            ShellPageHeader(symbol: KomutaPage.apps.symbol, title: KomutaPage.apps.title, subtitle: KomutaPage.apps.subtitle)
+            KomutaColumns(most: 2) {
+                KomutaCard(L("En çok bellek", "Top memory")) {
+                    ForEach(monitor.top(by: .memory, count: 10)) { AppRow(group: $0, value: Format.bytes($0.memory), monitor: monitor) }
+                }
+                KomutaCard(L("En çok işlemci", "Top CPU")) {
+                    ForEach(monitor.top(by: .cpu, count: 10)) { AppRow(group: $0, value: Format.percent($0.cpu), monitor: monitor) }
+                }
+            }
+        }
+    }
+}
+
+struct KomutaDeveloperPage: View {
+    let monitor: Monitor
+    private let projects = ProjectStore.shared
+    private let docker = DockerStore.shared
+
+    var body: some View {
+        KomutaScroll {
+            ShellPageHeader(symbol: KomutaPage.developer.symbol, title: KomutaPage.developer.title, subtitle: KomutaPage.developer.subtitle)
+            KomutaColumns(most: 2) {
+                if !projects.projects.isEmpty {
+                    KomutaCard(L("Projeler", "Projects"), summary: unpushed.text, summaryColor: unpushed.color) { ProjectSection() }
+                }
+                if !docker.groups.isEmpty {
+                    KomutaCard("Docker", summary: docker.summary) { DockerSection() }
+                }
+                if !ClaudeSessionStore.shared.sessions.isEmpty {
+                    KomutaCard("Claude Code") { ClaudeSessionSection() }
+                }
+            }
+            if projects.projects.isEmpty && docker.groups.isEmpty && ClaudeSessionStore.shared.sessions.isEmpty {
+                KomutaEmpty(symbol: "hammer", title: L("Görünecek bir şey yok", "Nothing to show"),
+                            text: L("Kod klasörlerin, Docker ve Claude Code oturumları burada görünür.",
+                                    "Your code folders, Docker and Claude Code sessions show here."))
+            }
+        }
+    }
+
+    private var unpushed: (text: String, color: Color) {
+        let count = projects.projects.filter { $0.ahead > 0 }.count
+        return count > 0 ? (L("\(count) gönderilmedi", "\(count) not pushed"), Theme.warning.mark) : ("", Theme.textMuted)
+    }
+}
+
+// MARK: - Money and AI
+
+struct KomutaMarketsPage: View {
+    @AppStorage(Prefs.watchedMarkets) private var watchedMarkets = ""
+    @AppStorage(Prefs.hyperliquidAddress) private var address = ""
+    @AppStorage(Prefs.baseCurrency) private var base = Prefs.defaultBaseCurrency
+    @AppStorage(Prefs.watchedCurrencies) private var watched = "USD,EUR,GBP"
+    private let actions = PanelActions()
+
+    var body: some View {
+        let ids = watchedMarkets.split(separator: ",").map(String.init)
+        let codes = watched.split(separator: ",").map(String.init).filter { $0 != base }
+        KomutaScroll {
+            ShellPageHeader(symbol: KomutaPage.markets.symbol, title: KomutaPage.markets.title, subtitle: KomutaPage.markets.subtitle)
+            KomutaColumns(most: 2) {
+                KomutaCard(L("Piyasalar", "Markets")) { MarketsSection(ids: ids, actions: actions) }
+                if !codes.isEmpty {
+                    KomutaCard(L("Döviz", "Exchange rates")) { CurrencySection(codes: codes, base: base, actions: actions) }
+                }
+                if !address.isEmpty {
+                    KomutaCard(L("Pozisyonlar", "Positions")) { PositionsSection(actions: actions) }
+                }
+            }
+        }
+    }
+}
+
+struct KomutaAIPage: View {
+    var body: some View {
+        KomutaScroll {
+            ShellPageHeader(symbol: KomutaPage.ai.symbol, title: KomutaPage.ai.title, subtitle: KomutaPage.ai.subtitle)
+            KomutaColumns(most: 2) {
+                KomutaCard(L("Abonelikler", "Subscriptions")) { AISection(actions: PanelActions()) }
+                if !ClaudeSessionStore.shared.sessions.isEmpty {
+                    KomutaCard("Claude Code") { ClaudeSessionSection() }
+                }
+            }
+        }
+    }
+}

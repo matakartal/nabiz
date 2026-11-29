@@ -356,15 +356,8 @@ struct SidebarRow: View {
     let page: SettingsPage
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            Image(systemName: page.symbol)
-                .font(Theme.small)
-                .foregroundStyle(.white)
-                .frame(width: Theme.settingsIcon, height: Theme.settingsIcon)
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
-            Text(page.title).font(Theme.body).lineLimit(1).minimumScaleFactor(0.85)
-        }
-        .tag(SettingsTarget(page: page, anchor: nil))
+        ShellSidebarRow(symbol: page.symbol, title: page.title)
+            .tag(SettingsTarget(page: page, anchor: nil))
     }
 }
 
@@ -562,19 +555,8 @@ struct PageHeader: View {
     let page: SettingsPage
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            Image(systemName: page.symbol)
-                .font(Theme.title)
-                .foregroundStyle(.white)
-                .frame(width: Theme.settingsHeaderIcon, height: Theme.settingsHeaderIcon)
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs / 2) {
-                Text(verbatim: page.title).font(Theme.title).foregroundStyle(Theme.text)
-                Text(verbatim: page.subtitle).font(Theme.small).foregroundStyle(Theme.textMuted)
-            }
-            Spacer()
-        }
-        .padding(.bottom, Theme.Spacing.s)
-        .textCase(nil)
+        ShellPageHeader(symbol: page.symbol, title: page.title, subtitle: page.subtitle)
+            .padding(.bottom, Theme.Spacing.s)
+            .textCase(nil)
     }
 }

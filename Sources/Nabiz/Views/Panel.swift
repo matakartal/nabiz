@@ -255,7 +255,7 @@ struct PanelContent: View {
 
 // MARK: - Sections
 
-private struct StatusSection: View {
+struct StatusSection: View {
     let monitor: Monitor
 
     var body: some View {
@@ -374,7 +374,7 @@ private struct StatusSection: View {
     }
 }
 
-private struct AdviceSection: View {
+struct AdviceSection: View {
     let monitor: Monitor
     let advice: [Advice]
     @Environment(\.flash) private var flash
@@ -557,7 +557,7 @@ private struct BrightnessRow: View {
 }
 
 /// An app row: the value normally, its actions while hovered.
-private struct AppRow: View {
+struct AppRow: View {
     let group: ProcessGroup
     let value: String
     let monitor: Monitor
@@ -612,7 +612,7 @@ private struct AppRow: View {
     }
 }
 
-private struct CurrencySection: View {
+struct CurrencySection: View {
     let codes: [String]
     let base: String
     let actions: PanelActions
@@ -696,7 +696,7 @@ private struct WeatherSection: View {
 }
 
 /// What's left today: each event's time on the right; a meeting with a call link joins it on click.
-private struct CalendarSection: View {
+struct CalendarSection: View {
     private let agenda = CalendarAgenda.shared
 
     var body: some View {
@@ -721,7 +721,7 @@ private struct CalendarSection: View {
 }
 
 /// Watched Hyperliquid markets: 24-hour change and price; a click opens the market on Hyperliquid.
-private struct MarketsSection: View {
+struct MarketsSection: View {
     let ids: [String]
     let actions: PanelActions
     private let store = MarketStore.shared
@@ -1042,7 +1042,7 @@ private struct WhatsNewSection: View {
     }
 }
 
-private struct AISection: View {
+struct AISection: View {
     let actions: PanelActions
     @AppStorage("ai.claude") private var claude = false
     @AppStorage("ai.codex") private var codex = false
@@ -1511,6 +1511,10 @@ private struct PanelFooter: View {
                 PanelTicker(monitor: monitor)
             }
             Spacer(minLength: Theme.Spacing.xs)
+            FooterButton(symbol: "square.grid.2x2", help: L("Komuta: günün, Mac'in ve işlerin tek pencerede", "Komuta: your day, your Mac and your work in one window")) {
+                actions.close()
+                KomutaWindow.show()
+            }
             FooterButton(symbol: "questionmark.circle", help: L("Neler yapabilir?", "What can it do?")) {
                 actions.close()
                 HelpWindow.show()
