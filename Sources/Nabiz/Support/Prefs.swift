@@ -289,6 +289,8 @@ enum Prefs {
     static let aiChatHotkey = "aiChatHotkey"
     /// Claude keeps its own copy of each chat (in ~/.claude), so only new messages are sent.
     static let aiClaudeSessions = "aiClaudeSessions"
+    /// Chats not used for this many days go to the archive on their own (0: never).
+    static let aiAutoArchiveDays = "aiAutoArchiveDays"
     /// A notification when an answer arrives while you're elsewhere.
     static let aiNotify = "aiNotify"
     /// A grey "what you might say next" in the empty message box (Apple's on-device model).
@@ -342,7 +344,7 @@ enum Prefs {
             downloadQuality: "best", downloadFolder: "",
             appearanceMode: "system", fontDesign: "standard", density: "normal", meterStyle: "thin",
             barSymbol: "gauge.with.dots.needle.33percent", customAccent: "#1DB954", sectionOrder: "",
-            aiAsk: true, aiEngine: "onDevice", aiHistory: true, aiHotkey: true, aiChatHotkey: true, aiClaudeSessions: true, aiNotify: true, aiSuggest: true, aiWebSearch: true, aiReadsMac: false, aiInstructions: "", showInDock: false, seenVersion: "",
+            aiAsk: true, aiEngine: "onDevice", aiHistory: true, aiHotkey: true, aiChatHotkey: true, aiClaudeSessions: true, aiAutoArchiveDays: 7, aiNotify: true, aiSuggest: true, aiWebSearch: true, aiReadsMac: false, aiInstructions: "", showInDock: false, seenVersion: "",
         ])
         defaults.register(defaults: [showClaudeSessions: true, claudeSessionNotify: true, claudeUsage: true, "expanded.claudeCode": true, barClaudeCost: false])
         defaults.register(defaults: [showPositions: true, "expanded.positions": true, hyperliquidAddress: "", liquidationAlerts: true])

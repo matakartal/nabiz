@@ -86,6 +86,7 @@ struct AIChatPage: View {
     @AppStorage(Prefs.aiHistory) private var history = true
     @AppStorage(Prefs.aiChatHotkey) private var chatHotkey = true
     @AppStorage(Prefs.aiClaudeSessions) private var claudeSessions = true
+    @AppStorage(Prefs.aiAutoArchiveDays) private var autoArchiveDays = 7
     @AppStorage(Prefs.aiNotify) private var notify = true
     @AppStorage(Prefs.aiSuggest) private var suggest = true
     @AppStorage(Prefs.aiInstructions) private var instructions = ""
@@ -148,6 +149,16 @@ struct AIChatPage: View {
                     history = on
                     if !on { chats.deleteAll() }
                 }))
+                Picker(L("Kullanılmayanı arşivle", "Archive unused chats"), selection: Binding(get: { autoArchiveDays }, set: { days in
+                    autoArchiveDays = days
+                    chats.archiveUnused()
+                })) {
+                    Text(L("Hiçbir zaman", "Never")).tag(0)
+                    ForEach([7, 14, 30, 90], id: \.self) { days in
+                        Text(L("\(days) gün sonra", "After \(days) days")).tag(days)
+                    }
+                }
+                .disabled(!history)
                 LabeledContent(L("Bugün kullanılan", "Used today")) {
                     Text(verbatim: chats.spentToday.line).monospacedDigit()
                 }
@@ -161,8 +172,8 @@ struct AIChatPage: View {
                         .disabled(chats.conversations.isEmpty)
                 }
             } footer: {
-                Footnote(L("Sohbetler bu Mac'te, pano geçmişiyle aynı anahtarla şifreli tutulur. Kapatırsan hepsi silinir.",
-                           "Chats are kept on this Mac, encrypted with the same key as the clipboard history. Turning this off deletes them."))
+                Footnote(L("Sohbetler bu Mac'te, pano geçmişiyle aynı anahtarla şifreli tutulur. Kapatırsan hepsi silinir. O kadar gün yazılmayan sohbet, hangi AI'la olursa olsun Arşiv'e geçer; sabitlenenler, klasördekiler ve okunmamış cevabı olanlar kalır. Arşivdeki bir sohbete yazınca listeye geri döner.",
+                           "Chats are kept on this Mac, encrypted with the same key as the clipboard history. Turning this off deletes them. A chat no one has written in for that many days moves to the Archive, whichever AI it's with; pinned ones, foldered ones and ones with an unread answer stay. Writing in an archived chat brings it back."))
             }
             .onAppear { chats.loadIfNeeded() }
             .confirmationDialog(L("Tüm sohbetler silinsin mi?", "Delete all chats?"), isPresented: $confirmClear) {

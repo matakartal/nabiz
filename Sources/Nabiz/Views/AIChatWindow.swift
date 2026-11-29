@@ -25,6 +25,7 @@ enum AIChatWindow {
     static func show(_ conversation: AIConversation? = nil) {
         AIEngines.shared.refreshIfNeeded()
         AIChatStore.shared.loadIfNeeded()
+        AIChatStore.shared.archiveUnused()
         if let conversation {
             AIChatStore.shared.touch(conversation)
             state.select(conversation)

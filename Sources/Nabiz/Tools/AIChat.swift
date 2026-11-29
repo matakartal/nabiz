@@ -383,6 +383,8 @@ final class AIConversation: Identifiable {
         let id = reply.id
         isRunning = true
         updated = Date()
+        // Writing in an archived chat means it's in use again: back in the list.
+        archived = false
         if !isSide { AIChatStore.shared.touch(self) }
         let started = Date()
         task = Task { [weak self] in
@@ -817,9 +819,11 @@ final class AIChatStore {
             if let saved = try? JSONDecoder().decode(Saved.self, from: data) {
                 folders = saved.folders + folders
                 conversations = saved.chats.map(AIConversation.init(record:)) + conversations
+                archiveUnused()
                 return
             } else if let records = try? JSONDecoder().decode([AIConversation.Record].self, from: data) {
                 conversations = records.map(AIConversation.init(record:)) + conversations
+                archiveUnused()
                 return
             }
         }
@@ -863,6 +867,24 @@ final class AIChatStore {
     static func oldestRemovable(_ chats: [AIConversation]) -> Int? {
         let removable: (AIConversation) -> Bool = { !$0.pinned && $0.folder == nil && !$0.isRunning }
         return chats.lastIndex { $0.archived && removable($0) } ?? chats.lastIndex(where: removable)
+    }
+
+    /// Chats not used for `aiAutoArchiveDays` days (Settings → AI → Chat) go to the archive, whichever AI they're
+    /// with; never a pinned one, one in a folder, one still writing or one open in front of you. Runs when the chats
+    /// load and each time the chat window opens; using an archived chat again brings it back.
+    func archiveUnused(now: Date = Date()) {
+        let days = Prefs.int(Prefs.aiAutoArchiveDays)
+        let moved = Self.unused(conversations, days: days, now: now).filter { !isShowing($0.id) }
+        guard !moved.isEmpty else { return }
+        moved.forEach { $0.archived = true }
+        scheduleSave()
+    }
+
+    /// The chats that have gone `days` days without use and can be archived (none when `days` is 0 or less).
+    static func unused(_ chats: [AIConversation], days: Int, now: Date = Date()) -> [AIConversation] {
+        guard days > 0, let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: now) else { return [] }
+        return chats.filter { !$0.archived && !$0.pinned && $0.folder == nil && !$0.isRunning && !$0.unread
+            && !$0.messages.isEmpty && $0.updated < cutoff }
     }
 
     /// What today's answers used, across every chat (archived ones too).

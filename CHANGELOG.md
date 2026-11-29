@@ -50,6 +50,8 @@
 - **AI apps and the screen:** screenshots and recordings over MCP need the Screen switch, never show password apps or
   Nabız's own panel, and a recording counts down on screen first, so you can refuse it with ⎋.
 - **VoiceOver and Reduce Motion** across the screenshot and recording editors, the timeline and the recording bar.
+- **Old chats tidy themselves:** AI chats you haven't used for 30 days (7, 14, 90 or never in Settings → AI → Chat) go
+  to the archive; pinned chats, chats in a folder and unread ones stay. Writing in an archived chat brings it back.
 
 ## 1.12.0
 

@@ -288,6 +288,23 @@ struct AIAssistantTests {
         #expect(AIChatStore.limit >= 1_000)
     }
 
+    @MainActor @Test func onlyPlainChatsUnusedForTheDaysAreArchived() {
+        let now = Date()
+        func make(daysAgo: Int, pinned: Bool = false, folder: UUID? = nil, archived: Bool = false, unread: Bool = false,
+                  empty: Bool = false) -> AIConversation {
+            let when = Calendar.current.date(byAdding: .day, value: -daysAgo, to: now)!
+            return AIConversation(record: .init(id: UUID(), title: "t", messages: empty ? [] : [AIMessage(role: .user, text: "hi")],
+                                                engine: .claude, model: "m", created: when, updated: when, pinned: pinned,
+                                                archived: archived, folder: folder, unread: unread))
+        }
+        let old = make(daysAgo: 40)
+        let chats = [make(daysAgo: 2), old, make(daysAgo: 40, pinned: true), make(daysAgo: 40, folder: UUID()),
+                     make(daysAgo: 40, archived: true), make(daysAgo: 40, unread: true), make(daysAgo: 40, empty: true)]
+        #expect(AIChatStore.unused(chats, days: 30, now: now).map(\.id) == [old.id])
+        #expect(AIChatStore.unused(chats, days: 0, now: now).isEmpty)
+        #expect(AIChatStore.unused(chats, days: 90, now: now).isEmpty)
+    }
+
     @Test func sideChatAndCompactPromptsHaveNoGaps() {
         let chat = AIConversation(engine: .claude)
         chat.sideContext = "main"
