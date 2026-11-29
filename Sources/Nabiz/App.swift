@@ -178,6 +178,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CrashReporter.shared.start()
         // Habits follow the reading plan from launch on, even on a day the panel is never opened.
         _ = HabitStore.shared
+        // Today's readings are worked out once at launch, so the panel shows them the first time it opens.
+        Task { await ReadingStore.shared.refresh() }
         ShotExport.cleanCache()
         ShotLog.write("launch, screen access: \(ScreenAccess.granted)")
         ScreenAccess.checkAfterLaunch()
@@ -805,7 +807,7 @@ enum Snapshot {
             // sura (with the Arabic), from the books already downloaded.
             let state = ReaderState()
             // `--reader incil` opens Matthew 5 with the peacemakers lit, from the İncil.
-            let family: BookID.Family = mode == "incil" ? .incil : .quran
+            let family: BookID.Family = mode == "incil" ? .incil : mode == "tevrat" ? .tevrat : .quran
             _ = await BookStore.shared.load(family)
             if mode == "arabic" {
                 // Only for this snapshot: the argument domain isn't saved.
@@ -818,9 +820,15 @@ enum Snapshot {
             case "quote": if let quote = DailyQuote.all.first(where: { $0.ref?.family == .quran }) { state.go(.quote(quote)) }
             case "chapter", "arabic": state.go(.chapter(family, 1, highlight: 255...255))
             case "incil": state.go(.chapter(family, 4, highlight: 9...9))
+            case "tevrat": state.go(.today(.tevrat))
             default: state.go(.today(ReadingStore.shared.plan?.book ?? .quran))
             }
             await ReadingStore.shared.refresh()
+            // `--find "words"`: the sidebar searching them (chapter names and verses).
+            if let words = value(after: "--find") {
+                state.query = words
+                _ = await BookStore.shared.load(family)
+            }
             root = AnyView(ReaderView(state: state).frame(width: 980, height: 720))
         } else if let text = value(after: "--launcher") {
             AppIndex.shared.refreshIfNeeded()

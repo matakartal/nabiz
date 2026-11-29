@@ -152,6 +152,7 @@ private struct ReaderTitleBar: View {
     @Binding var textSize: Int
     @Binding var showOriginal: Bool
     private let books = BookStore.shared
+    private let reading = ReadingStore.shared
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
@@ -192,6 +193,23 @@ private struct ReaderTitleBar: View {
                     if case .quote(let quote) = state.content, let link = quote.link {
                         Button(L("Tarayıcıda aç", "Open in browser"), systemImage: "safari") { NSWorkspace.shared.open(link) }
                     }
+                    if let family, books.isInstalled(family.reading) {
+                        if let plan = reading.plan(family), !plan.finished {
+                            Button(L("\(family.title): bugünkü okuma", "\(family.title): today's reading"), systemImage: "book.pages") {
+                                state.go(.today(family))
+                            }
+                        } else {
+                            Menu(L("\(family.title) için okuma planı başlat", "Start a reading plan for \(family.title)")) {
+                                ForEach(ReadingStore.lengths, id: \.self) { days in
+                                    Button(L("\(days) günde", "In \(days) days")) {
+                                        reading.start(family, days: days)
+                                        state.go(.today(family))
+                                    }
+                                }
+                            }
+                        }
+                        Divider()
+                    }
                     Button(L("Kitaplar ve okuma planı…", "Books and reading plan…"), systemImage: "books.vertical") {
                         SettingsWindow.show(.quote, anchor: "quote.books")
                     }
@@ -216,8 +234,11 @@ private struct ReaderSidebar: View {
 
     /// What a sidebar row opens.
     enum Row: Hashable {
-        case today(BookID.Family), quote, chapter(Int)
+        case today(BookID.Family), quote, chapter(Int), verse(Int, Int)
     }
+
+    /// Verses matching the search in the open book, found off the main thread a moment after typing stops.
+    @State private var verseHits: [VerseHit] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -260,6 +281,7 @@ private struct ReaderSidebar: View {
         case .today(let family): state.go(.today(family))
         case .quote: if let quote = DailyQuote.today(sources) { state.go(.quote(quote)) }
         case .chapter(let index): if let family { state.go(.chapter(family, index, highlight: nil)) }
+        case .verse(let chapter, let verse): if let family { state.go(.chapter(family, chapter, highlight: verse...verse)) }
         case nil: break
         }
     }
@@ -268,9 +290,21 @@ private struct ReaderSidebar: View {
         List(selection: Binding(get: { selected }, set: { open($0) })) {
             if searching {
                 if let book {
+                    if !matches.isEmpty {
+                        Section {
+                            ForEach(matches, id: \.self) { chapterRow(book, $0) }
+                        } header: { header(book.chapters.first?.ref == nil ? L("Sureler", "Suras") : L("Bölümler", "Chapters")) }
+                    }
                     Section {
-                        ForEach(matches, id: \.self) { chapterRow(book, $0) }
-                    } header: { header(L("\(matches.count) sonuç", "\(matches.count) results")) }
+                        if verseHits.isEmpty {
+                            Text(matches.isEmpty ? L("Sonuç yok", "No results") : L("Ayetlerde yok", "Not in the verses"))
+                                .font(Theme.small).foregroundStyle(Theme.textMuted)
+                                .selectionDisabled()
+                        }
+                        ForEach(verseHits, id: \.self) { hit in verseRow(book, hit) }
+                    } header: {
+                        header(verseHits.count >= 60 ? L("Ayetler · ilk 60", "Verses · first 60") : L("Ayetler · \(verseHits.count)", "Verses · \(verseHits.count)"))
+                    }
                 }
             } else {
                 if !reading.plans.isEmpty || DailyQuote.today(sources) != nil {
@@ -311,6 +345,30 @@ private struct ReaderSidebar: View {
         .listStyle(.sidebar)
         .scrollIndicators(.never)
         .scrollContentBackground(.hidden)
+        .task(id: "\(state.query)|\(family?.rawValue ?? "")|\(book != nil)") {
+            let query = state.query
+            guard let book, query.trimmingCharacters(in: .whitespaces).count >= 3 else { verseHits = []; return }
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled else { return }
+            let found = await Task.detached(priority: .userInitiated) { book.search(query) }.value
+            if !Task.isCancelled { verseHits = found }
+        }
+    }
+
+    /// A verse found by search: where it is, and the start of its text.
+    private func verseRow(_ book: Book, _ hit: VerseHit) -> some View {
+        let chapter = book.chapters[hit.chapter]
+        let place = chapter.ref == nil ? "\(chapter.name) \(hit.verse)" : "\(chapter.name):\(hit.verse)"
+        return HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+            Image(systemName: "text.quote").font(Theme.small).foregroundStyle(Theme.textMuted)
+                .frame(width: Theme.settingsIcon)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: place).font(Theme.body).lineLimit(1)
+                Text(verbatim: hit.text).font(Theme.small).foregroundStyle(Theme.textMuted)
+                    .lineLimit(2) // nabiz-ui: ignore a search result's snippet in the window sidebar, not a panel row
+            }
+        }
+        .tag(Row.verse(hit.chapter, hit.verse))
     }
 
     private var currentChapter: Int? {
@@ -370,7 +428,7 @@ private struct ReaderSidebar: View {
             HStack(spacing: Theme.Spacing.xs) {
                 Menu {
                     ForEach(BookID.Family.allCases.filter { books.isInstalled($0.reading) }) { book in
-                        Button(book.title) { state.go(.chapter(book, 0, highlight: nil)) }
+                        Button(book.title) { state.go(.chapter(book, ReaderPlace.chapter(book), highlight: nil)) }
                     }
                     Divider()
                     Button(L("Kitapları yönet…", "Manage books…"), systemImage: "books.vertical") {
@@ -427,6 +485,8 @@ private struct ReaderPage: View {
     @AppStorage(Prefs.readingTextSize) private var textSize = 2
     private let books = BookStore.shared
     private let reading = ReadingStore.shared
+    /// Books whose next reading you chose to start right after finishing today's.
+    @State private var readingAhead: Set<BookID.Family> = []
 
     /// Where a grouped Settings form puts its text: the group's 20 pt inset plus `Theme.formInset` inside it.
     static let inset: CGFloat = 20 + Theme.formInset
@@ -526,6 +586,7 @@ private struct ReaderPage: View {
             heading(chapter.name, detail: chapterDetail(book, chapter))
             verses(chapter.verses, chapter: index, highlight: highlight)
                 .onAppear {
+                    ReaderPlace.remember(id, index)
                     guard let first = highlight?.lowerBound else { return }
                     Task { @MainActor in proxy.scrollTo("v\(index):\(first)", anchor: UnitPoint(x: 0.5, y: 0.2)) }
                 }
@@ -555,9 +616,25 @@ private struct ReaderPage: View {
         if let plan = reading.plan(current) {
             let id = current.reading
             if plan.finished {
-                Prompt(symbol: "checkmark.seal", title: L("Planı bitirdin", "You've finished the plan"),
-                       detail: L("\(current.title), \(plan.days) günde. Yenisini Ayarlar → Günün sözü'nden başlat.",
-                                 "\(current.title), in \(plan.days) days. Start a new one in Settings → Quote of the Day."))
+                Prompt(symbol: "checkmark.seal", title: L("\(current.title) bitti", "\(current.title), finished"),
+                       detail: L("\(plan.days) günlük planı tamamladın. İstersen yeniden başla.",
+                                 "You've completed the \(plan.days)-day plan. Start again if you like."))
+                startChips(current)
+            } else if reading.readToday(current) && !readingAhead.contains(current) {
+                Prompt(symbol: "checkmark.circle", title: L("Bugünkü okuma tamam", "Today's reading is done"),
+                       detail: reading.label(current).isEmpty ? reading.progress(current)
+                           : L("Yarın: \(reading.label(current))", "Tomorrow: \(reading.label(current))"))
+                HStack(spacing: Theme.Spacing.s) {
+                    ChipButton(chip: StarterChip(title: L("Yarınkini şimdi oku", "Read tomorrow's now"), symbol: "arrow.right") {
+                        readingAhead.insert(current)
+                    })
+                    let others = reading.active.compactMap(\.book).filter { $0 != current && !reading.readToday($0) }
+                    ForEach(others) { other in
+                        ChipButton(chip: StarterChip(title: other.title, symbol: "book.pages") { state.go(.today(other)) })
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, Theme.Spacing.l)
             } else if !books.isInstalled(id) {
                 DownloadPrompt(id: id, why: L("Okuma planın için kitabı indir.", "Download the book for your reading plan."))
             } else if let book, let portion = reading.portion(current) {
@@ -580,15 +657,38 @@ private struct ReaderPage: View {
                 }
                 ChipButton(chip: StarterChip(title: reading.readToday(current) ? L("Bunu da okudum", "Done with this one too")
                                                                               : L("Bugünkünü okudum", "I've read today's"),
-                                             symbol: "checkmark") { reading.markRead(current) })
+                                             symbol: "checkmark") {
+                    readingAhead.remove(current)
+                    reading.markRead(current)
+                })
                     .padding(.top, Theme.Spacing.xl + 4)
             } else {
                 ProgressView().controlSize(.small)
             }
         } else {
-            Prompt(symbol: "book.pages", title: L("\(current.title) için plan yok", "No plan for \(current.title)"),
-                   detail: L("Ayarlar → Günün sözü'nden süre seçip başlat.", "Pick a length in Settings → Quote of the Day."))
+            Prompt(symbol: "book.pages", title: L("\(current.title) için okuma planı", "A reading plan for \(current.title)"),
+                   detail: L("Kitap seçtiğin gün sayısına bölünür; her gün bir parça okursun.",
+                             "The book is split into the days you pick; you read one part a day."))
+            if books.isInstalled(current.reading) {
+                startChips(current)
+            } else {
+                BookDownloadButton(id: current.reading).frame(maxWidth: .infinity).padding(.top, Theme.Spacing.l)
+            }
         }
+    }
+
+    /// "30 days · 90 days · 365 days…": starts a plan for this book.
+    private func startChips(_ family: BookID.Family) -> some View {
+        HStack(spacing: Theme.Spacing.s) {
+            ForEach(ReadingStore.lengths, id: \.self) { days in
+                ChipButton(chip: StarterChip(title: L("\(days) gün", "\(days) days"), symbol: "calendar") {
+                    readingAhead.remove(family)
+                    reading.start(family, days: days)
+                })
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, Theme.Spacing.l)
     }
 
     // MARK: Pieces
@@ -765,6 +865,8 @@ private struct DownloadPrompt: View {
 /// "Download The Quran in Turkish (0.3 MB)", its progress and any problem: the same control in Settings and the window.
 struct BookDownloadButton: View {
     let id: BookID
+    /// Just "Download", where the book's name and size are already beside it.
+    var compact = false
     private let store = BookStore.shared
 
     var body: some View {
@@ -777,7 +879,8 @@ struct BookDownloadButton: View {
                 Text(L("İndiriliyor…", "Downloading…")).font(Theme.small).foregroundStyle(Theme.textMuted)
             }
         case .none:
-            Button(L("\(id.title) indir (\(Format.bytes(UInt64(id.size))))", "Download \(id.title) (\(Format.bytes(UInt64(id.size))))")) {
+            Button(compact ? L("İndir", "Download")
+                           : L("\(id.title) indir (\(Format.bytes(UInt64(id.size))))", "Download \(id.title) (\(Format.bytes(UInt64(id.size))))")) {
                 store.download(id)
             }
         case .failed(let problem):

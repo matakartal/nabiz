@@ -104,6 +104,28 @@ struct ReadingPlanTests {
         #expect(!both.readToday)
     }
 
+    @Test func searchFindsVersesWithEveryWordIgnoringAccents() throws {
+        let quran = try book([("Bakara", ["Sabır ve namazla yardım dileyin.", "Allah sabredenlerle beraberdir.", "Başka bir ayet."]),
+                              ("Âl-i İmrân", ["Sabrederseniz ve sakınırsanız."])])
+        #expect(quran.search("sabir").map(\.verse) == [1])
+        #expect(quran.search("SABR").map { "\($0.chapter):\($0.verse)" } == ["0:2", "1:1"])
+        #expect(quran.search("sabır yardım").count == 1)
+        #expect(quran.search("a").isEmpty, "one letter finds nothing")
+        #expect(quran.search("ayet", limit: 1).count == 1)
+    }
+
+    @Test func eachBookRemembersItsChapter() {
+        let saved = UserDefaults.standard.string(forKey: Prefs.readerLastChapter)
+        defer { UserDefaults.standard.set(saved, forKey: Prefs.readerLastChapter) }
+        UserDefaults.standard.removeObject(forKey: Prefs.readerLastChapter)
+        #expect(ReaderPlace.chapter(.incil) == 0)
+        ReaderPlace.remember(.incil, 4)
+        ReaderPlace.remember(.quran, 17)
+        #expect(ReaderPlace.chapter(.incil) == 4)
+        #expect(ReaderPlace.chapter(.quran) == 17)
+        #expect(ReaderPlace.chapter(.tevrat) == 0)
+    }
+
     @Test func theBibleReadsAsTevratAndIncil() throws {
         #expect(BookID.Family.bible("GEN") == .tevrat)
         #expect(BookID.Family.bible("PSA") == .tevrat)

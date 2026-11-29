@@ -72,7 +72,7 @@ private struct BookRow: View {
             if store.isInstalled(id) {
                 Button(L("Sil", "Remove")) { store.remove(id) }
             } else {
-                BookDownloadButton(id: id)
+                BookDownloadButton(id: id, compact: true)
             }
         } label: {
             VStack(alignment: .leading, spacing: 0) {

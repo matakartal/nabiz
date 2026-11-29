@@ -158,6 +158,54 @@ struct Book: Decodable, Sendable {
     }
 }
 
+/// A verse found by searching a book's text.
+struct VerseHit: Hashable, Sendable {
+    let chapter: Int
+    let verse: Int
+    let text: String
+}
+
+extension Book {
+    /// Verses holding every word typed (without accents or case), in book order, at most `limit`.
+    func search(_ query: String, limit: Int = 60) -> [VerseHit] {
+        let words = Fuzzy.fold(query).split(separator: " ").map(String.init).filter { $0.count >= 2 }
+        guard !words.isEmpty else { return [] }
+        var hits: [VerseHit] = []
+        for (index, chapter) in chapters.enumerated() {
+            for verse in chapter.verses {
+                let text = Fuzzy.fold(verse.t)
+                if words.allSatisfy({ text.contains($0) }) {
+                    hits.append(VerseHit(chapter: index, verse: verse.n, text: verse.t))
+                    if hits.count >= limit { return hits }
+                }
+            }
+        }
+        return hits
+    }
+}
+
+/// The chapter last open in each book, so a book opens where you left it.
+enum ReaderPlace {
+    static func chapter(_ family: BookID.Family) -> Int {
+        stored()[family.rawValue] ?? 0
+    }
+
+    static func remember(_ family: BookID.Family, _ chapter: Int) {
+        var all = stored()
+        all[family.rawValue] = chapter
+        UserDefaults.standard.set(all.map { "\($0.key):\($0.value)" }.sorted().joined(separator: ","), forKey: Prefs.readerLastChapter)
+    }
+
+    private static func stored() -> [String: Int] {
+        var result: [String: Int] = [:]
+        for pair in Prefs.string(Prefs.readerLastChapter).split(separator: ",") {
+            let parts = pair.split(separator: ":")
+            if parts.count == 2, let index = Int(parts[1]) { result[String(parts[0])] = index }
+        }
+        return result
+    }
+}
+
 /// Where a quote sits in a downloadable book.
 struct BookRef: Equatable, Sendable {
     let family: BookID.Family

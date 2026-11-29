@@ -18,7 +18,7 @@ struct QuoteSection: View {
 
     var body: some View {
         let quote = showQuote ? DailyQuote.today(sources) : nil
-        let plans = reading.active.compactMap(\.book).filter { BookStore.shared.isInstalled($0.reading) }
+        let plans = reading.active.compactMap(\.book)
         if quote != nil || !plans.isEmpty {
             PanelDivider()
         }
@@ -39,7 +39,21 @@ struct QuoteSection: View {
     }
 
     /// One line per book you're reading: "İncil  Matta 5–7          Day 12 of 30"; opens it, Done on hover.
+    @ViewBuilder
     private func readingRow(_ family: BookID.Family) -> some View {
+        if BookStore.shared.isInstalled(family.reading) {
+            installedRow(family)
+        } else {
+            // The plan is there but its book isn't (removed, or a backup from another Mac): say so, and lead to it.
+            PanelRow(icon: .symbol("book.pages"), title: family.title, subtitle: L("kitabı indir", "download the book"),
+                     action: {
+                         actions.close()
+                         SettingsWindow.show(.quote, anchor: "quote.books")
+                     }) { _ in Value(reading.progress(family)) }
+        }
+    }
+
+    private func installedRow(_ family: BookID.Family) -> some View {
         PanelRow(icon: .symbol("book.pages"), title: family.title, subtitle: reading.label(family),
                  action: {
                      actions.close()
