@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.15.1
+
+- The launcher's section titles fold their section shut with a click and open it again with another: a chevron
+  shows which way, a folded section shows how many rows it holds, the launcher remembers what you folded, and the
+  arrow keys skip folded rows.
+- An AI account whose provider says "too many requests" (HTTP 429) keeps showing its last limits, waits as long as
+  the provider asks (1 to 30 minutes, longer each time) before asking again, and says it will try again shortly
+  instead of "Could not read (HTTP 429)".
+- A window screenshot with its shadow keeps the window at its real size, with the same shadow on every side and the
+  window in the middle, instead of shrinking it, leaving an empty strip on the right and more space below.
+
 ## 1.15.0
 
 - **A launcher that explains itself:** every command says in a few words what it does ("Speed up — closes what sits
