@@ -807,7 +807,8 @@ enum Snapshot {
             await ReadingStore.shared.refresh()
             AILimitsStore.shared.refreshIfNeeded()
             try? await Task.sleep(for: .milliseconds(800))
-            root = AnyView(KomutaView(state: state, monitor: monitor).frame(width: 1100, height: 760))
+            root = AnyView(KomutaView(state: state, monitor: monitor)
+                .frame(width: value(after: "--width").flatMap(Double.init) ?? 1100, height: value(after: "--height").flatMap(Double.init) ?? 760))
         } else if args.contains("--habits") {
             // The habits window, with whatever habits are set (or passed with `-habits <data>`).
             root = AnyView(HabitsView().frame(width: 860, height: 560))

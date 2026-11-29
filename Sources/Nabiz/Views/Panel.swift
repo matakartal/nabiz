@@ -1706,40 +1706,16 @@ private func openSettings(_ pane: String) {
 /// CPU, RAM and GPU with the last two minutes each, on the same grid as the rows.
 struct MetersView: View {
     let monitor: Monitor
+    /// The app's name and the suggestions pill above the meters; Komuta has its own page title instead.
+    var header = true
     @AppStorage(Prefs.meterMarket) private var meterMarket = true
     @AppStorage(Prefs.meterMarketID) private var meterMarketID = "BTC"
     private var meterID: String? { meterMarket && !meterMarketID.isEmpty ? meterMarketID : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            HStack(spacing: Theme.Spacing.s) {
-                AppIconView(size: Theme.headerIcon)
-                Text(verbatim: "Nabız").font(Theme.bodyStrong).foregroundStyle(Theme.text)
-                Spacer()
-                StatusPill(monitor: monitor)
-                    .onTapGesture {
-                        UserDefaults.standard.set(true, forKey: Prefs.showAdvice)
-                        PanelSection.advice.setExpanded(true)
-                    }
-                    .help(L("Önerileri göster", "Show suggestions"))
-            }
-            HStack(spacing: meterID == nil ? Theme.Spacing.m : Theme.Spacing.s) {
-                if let system = monitor.system {
-                    Meter(label: "CPU", value: system.cpu, history: monitor.history.cpu,
-                          fill: system.cpu > 0.85 ? Theme.warning.fill : Theme.accent,
-                          detail: L("\(system.cores) çekirdek", "\(system.cores) cores"))
-                    Meter(label: "RAM", value: system.memoryFraction, history: monitor.history.memory, fill: ramFill(system.pressure),
-                          detail: Format.usage(system.memoryUsed, of: system.memoryTotal))
-                    Meter(label: "GPU", value: system.gpu ?? 0, history: monitor.history.gpu,
-                          fill: (system.gpu ?? 0) > 0.85 ? Theme.warning.fill : Theme.accent,
-                          detail: system.gpu == nil ? "—" : L("Grafik", "Graphics"))
-                    if let id = meterID, let market = MarketStore.shared.markets[id] {
-                        MarketMeter(market: market, closes: MarketStore.shared.dayCloses[id] ?? [])
-                    }
-                } else {
-                    Text(L("Ölçülüyor…", "Measuring…")).font(Theme.small).foregroundStyle(Theme.textMuted)
-                }
-            }
+            if header { headerRow }
+            meters
         }
         .padding(.horizontal, Theme.menuInset)
         .padding(.top, Theme.Spacing.s)
@@ -1749,6 +1725,40 @@ struct MetersView: View {
             HistoryWindow.show()
         }
         .help(L("Tıkla: son 1 saat, 24 saat ve 7 gün", "Click: the last hour, day and week"))
+    }
+
+    private var headerRow: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            AppIconView(size: Theme.headerIcon)
+            Text(verbatim: "Nabız").font(Theme.bodyStrong).foregroundStyle(Theme.text)
+            Spacer()
+            StatusPill(monitor: monitor)
+                .onTapGesture {
+                    UserDefaults.standard.set(true, forKey: Prefs.showAdvice)
+                    PanelSection.advice.setExpanded(true)
+                }
+                .help(L("Önerileri göster", "Show suggestions"))
+        }
+    }
+
+    private var meters: some View {
+        HStack(spacing: meterID == nil ? Theme.Spacing.m : Theme.Spacing.s) {
+            if let system = monitor.system {
+                Meter(label: "CPU", value: system.cpu, history: monitor.history.cpu,
+                      fill: system.cpu > 0.85 ? Theme.warning.fill : Theme.accent,
+                      detail: L("\(system.cores) çekirdek", "\(system.cores) cores"))
+                Meter(label: "RAM", value: system.memoryFraction, history: monitor.history.memory, fill: ramFill(system.pressure),
+                      detail: Format.usage(system.memoryUsed, of: system.memoryTotal))
+                Meter(label: "GPU", value: system.gpu ?? 0, history: monitor.history.gpu,
+                      fill: (system.gpu ?? 0) > 0.85 ? Theme.warning.fill : Theme.accent,
+                      detail: system.gpu == nil ? "—" : L("Grafik", "Graphics"))
+                if let id = meterID, let market = MarketStore.shared.markets[id] {
+                    MarketMeter(market: market, closes: MarketStore.shared.dayCloses[id] ?? [])
+                }
+            } else {
+                Text(L("Ölçülüyor…", "Measuring…")).font(Theme.small).foregroundStyle(Theme.textMuted)
+            }
+        }
     }
 
     private func ramFill(_ pressure: Pressure) -> Color {

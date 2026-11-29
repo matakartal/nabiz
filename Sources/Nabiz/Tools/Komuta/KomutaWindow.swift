@@ -302,27 +302,31 @@ private struct KomutaSidebar: View {
                 .padding(.horizontal, Theme.sidebarInset)
                 .padding(.top, Theme.Spacing.s)
                 .padding(.bottom, Theme.Spacing.s)
-            List(selection: Binding(get: { state.page }, set: { if let page = $0 { state.go(page) } })) {
-                if searching {
-                    if hits.isEmpty {
-                        Text(L("Sonuç yok", "No results")).font(Theme.body).foregroundStyle(Theme.textMuted)
-                            .selectionDisabled()
-                    }
-                    ForEach(hits) { row($0) }
-                } else {
-                    row(.overview)
-                    ForEach(KomutaGroup.allCases) { group in
-                        Section {
-                            ForEach(group.pages) { row($0) }
-                        } header: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if searching {
+                        if hits.isEmpty {
+                            Text(L("Sonuç yok", "No results")).font(Theme.body).foregroundStyle(Theme.textMuted)
+                                .padding(.horizontal, Theme.menuHighlightInset)
+                                .frame(height: Theme.shellRow)
+                        }
+                        ForEach(hits) { row($0) }
+                    } else {
+                        row(.overview)
+                        ForEach(KomutaGroup.allCases) { group in
                             Text(verbatim: group.title).font(Theme.smallStrong).foregroundStyle(Theme.textMuted)
+                                .padding(.leading, Theme.Spacing.xs)
+                                .padding(.top, Theme.Spacing.m)
+                                .padding(.bottom, Theme.Spacing.xs)
+                                .accessibilityAddTraits(.isHeader)
+                            ForEach(group.pages) { row($0) }
                         }
                     }
                 }
+                .padding(.horizontal, Theme.sidebarInset)
+                .padding(.bottom, Theme.Spacing.m)
             }
-            .listStyle(.sidebar)
             .scrollIndicators(.never)
-            .scrollContentBackground(.hidden)
         }
     }
 
@@ -349,8 +353,8 @@ private struct KomutaSidebar: View {
 
     private func row(_ page: KomutaPage) -> some View {
         let badge = badge(page)
-        return ShellSidebarRow(symbol: page.symbol, title: page.title, trailing: badge?.text, trailingColor: badge?.color ?? Theme.textMuted)
-            .tag(page)
+        return KomutaSidebarButton(symbol: page.symbol, title: page.title, selected: state.page == page,
+                                   trailing: badge?.text, trailingColor: badge?.color ?? Theme.textMuted) { open(page) }
     }
 
     /// The short value beside a page's name: what needs you, or how far today got.

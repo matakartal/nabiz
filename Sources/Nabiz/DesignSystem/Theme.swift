@@ -114,12 +114,15 @@ enum Theme {
     static let settingsHeaderIcon: CGFloat = 40
     /// One chart in the History window.
     static let historyChart: CGFloat = 80
-    /// Komuta's pages: the reading page's insets (20 from the line plus the form's own), and no wider than reads well.
+    /// Komuta's pages: the reading page's insets (20 from the line plus the form's own).
     static let komutaInset: CGFloat = 30
     static let komutaTop: CGFloat = 20
-    static let komutaWidth: CGFloat = 1000
-    /// The narrowest a column of cards may get before the overview drops to fewer columns.
-    static let komutaColumn: CGFloat = 230
+    /// The narrowest a column of cards may get: a wider window gets more columns, a narrower one fewer.
+    static let komutaColumn: CGFloat = 300
+    /// The narrowest an overview number may get before four in a row become two.
+    static let komutaTile: CGFloat = 150
+    /// A row in a window's sidebar, as tall as the native sidebar list's (Settings).
+    static let shellRow: CGFloat = 30
     /// A day's square in the habits grid (GitHub-style), the gap between squares and their small rounding.
     static let dayCell: CGFloat = 11
     /// The panel row's strip of the last seven days: smaller squares, so it fits the value column.

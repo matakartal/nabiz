@@ -1,7 +1,8 @@
 // Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
 import SwiftUI
 
-/// A Komuta page: scrolls, with Okuma's insets, left-aligned and no wider than reads well.
+/// A Komuta page: scrolls, with Okuma's insets, and uses the whole width; the cards inside decide how many columns
+/// that width holds.
 struct KomutaScroll<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
@@ -11,7 +12,6 @@ struct KomutaScroll<Content: View>: View {
                 .padding(.horizontal, Theme.komutaInset)
                 .padding(.top, Theme.komutaTop)
                 .padding(.bottom, Theme.Spacing.xxl)
-                .frame(maxWidth: Theme.komutaWidth, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.never)
@@ -86,20 +86,69 @@ struct StatTile: View {
     }
 }
 
-/// Cards side by side while each keeps `Theme.komutaColumn`; fewer columns, then one, as the window narrows.
-struct KomutaColumns<Content: View>: View {
-    let most: Int
-    @ViewBuilder var content: () -> Content
+/// Cards in as many columns as fit at `Theme.komutaColumn` each (up to `most`, and never more than there are cards),
+/// each card going to the next column in turn: a wide window fills across, a narrow one stacks them.
+struct KomutaMasonry<Item: Hashable, Content: View>: View {
+    let items: [Item]
+    var most = 4
+    @ViewBuilder let content: (Item) -> Content
     @State private var width: CGFloat = 0
 
     var body: some View {
         let fit = Int((width + Theme.Spacing.s) / (Theme.komutaColumn + Theme.Spacing.s))
-        let count = max(1, min(most, fit))
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Spacing.s, alignment: .top), count: count),
-                  alignment: .leading, spacing: Theme.Spacing.l) {
+        let count = max(1, min(most, fit, items.count))
+        HStack(alignment: .top, spacing: Theme.Spacing.s) {
+            ForEach(0..<count, id: \.self) { column in
+                VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+                    ForEach(items.indices.filter { $0 % count == column }.map { items[$0] }, id: \.self) { content($0) }
+                }
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
+/// The overview's numbers: four in a row, two by two when the window is narrow.
+struct KomutaTiles<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        let count = width >= Theme.komutaTile * 4 + Theme.Spacing.s * 3 ? 4 : 2
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Spacing.s), count: count), spacing: Theme.Spacing.s) {
             content()
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
+/// A sidebar row as a button on Settings' grid. The selection is the neutral hover fill (DESIGN §5), not the system
+/// accent a native list paints it in.
+struct KomutaSidebarButton: View {
+    let symbol: String
+    let title: String
+    let selected: Bool
+    var trailing: String?
+    var trailingColor: Color = Theme.textMuted
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            ShellSidebarRow(symbol: symbol, title: title, trailing: trailing, trailingColor: trailingColor)
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, Theme.menuHighlightInset)
+                .frame(height: Theme.shellRow)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(selected ? Theme.hover : hovering ? Theme.track : .clear,
+                            in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
