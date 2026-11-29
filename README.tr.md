@@ -40,6 +40,8 @@ Sen yazıyorsun, ajanlar kuruyor, Mac'in sessizce doluyor. Nabız bu çalışma 
   dolunca neyin doldurduğunu söyler ve en çok yer açan adımı tek tuşla yapar. Geçmiş, harici ekran parlaklığı,
   takvim, Hyperliquid piyasaları, herkese açık bir adresten salt okunur Hyperliquid pozisyonları (likidasyona yaklaşınca
   uyarı) ve döviz kurları da burada. Üstte CPU, RAM ve GPU'nun yanında bir piyasanın son 24 saati (varsayılan BTC). İstersen Dock'ta da görünür.
+- **Alışkanlıklar:** her gün tik attığın işler; panelde son yedi gün, ayrı pencerede GitHub'daki gibi yılın tamamı.
+  Seri, günlük hedef (8 bardak su gibi) ve istersen hatırlatma. Okuma planı da bir alışkanlık olabilir.
 - **Hava durumu:** şehrinde şu an, yaklaşan yağmur, gün doğumu/batımı ve önümüzdeki günler. Konum izni istemez;
   sıcaklık istersen menü çubuğunda da durur.
 - **Cihaz içi AI:** varsayılan olarak Apple'ın modeli çalışır: ücretsiz, hesap istemez, hiçbir şey Mac'ten çıkmaz,

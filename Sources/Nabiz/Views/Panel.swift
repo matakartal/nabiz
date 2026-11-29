@@ -91,6 +91,7 @@ struct PanelContent: View {
     @AppStorage(Prefs.calendarEnabled) private var calendarOn = false
     @AppStorage(Prefs.showWeather) private var showWeather = true
     @AppStorage(Prefs.showQuote) private var showQuote = false
+    @AppStorage(Prefs.showHabits) private var showHabits = true
 
     var body: some View {
         let advice = monitor.advice
@@ -122,6 +123,13 @@ struct PanelContent: View {
         switch section {
         case .quote:
             QuoteSection(actions: actions, showQuote: showQuote)
+        case .habits:
+            if showHabits && !HabitStore.shared.habits.isEmpty {
+                let summary = HabitsSection.summary(HabitStore.shared)
+                CollapsibleSection(.habits, summary: summary.text, summaryColor: summary.color) {
+                    HabitsSection(actions: actions)
+                }
+            }
         case .system:
             if showSystem, let system = monitor.system {
                 CollapsibleSection(.system, summary: Summary.system(system), summaryColor: Summary.pressureColor(system.pressure)) {

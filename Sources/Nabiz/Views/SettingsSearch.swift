@@ -360,6 +360,9 @@ enum SettingsIndex {
         .init(.quote, "quote.books", "Kitapları indir", "Download books", "kitap book kuran quran incil bible tevrat torah kutsal holy meal translation çeviri arapça arabic indir download"),
         .init(.quote, "quote.reading", "Okuma planı", "Reading plan", "okuma reading plan hatim günlük daily hatırlat remind bir yılda in a year"),
         .init(.quote, "quote.sources", "Sözlerin kaynakları", "Where quotes come from", "din religion ayet verse kuran quran incil bible tevrat torah budizm buddhism hinduizm hinduism gita taoizm taoism sihizm sikhism ünlü famous filozof philosopher"),
+        .init(.habits, "habits.main", "Alışkanlıkları panelde göster", "Show habits in the panel", "alışkanlık habit takip tracker ızgara grid github seri streak her gün daily"),
+        .init(.habits, "habits.list", "Alışkanlık ekle", "Add a habit", "yeni new spor exercise su water yürüyüş walk meditasyon meditate kitap book günde a day hedef goal sil delete"),
+        .init(.habits, "habits.remind", "Alışkanlık hatırlatması", "Habit reminder", "hatırlat remind bildirim notification saat time"),
         .init(.calendar, "calendar.main", "Toplantıdan önce bildir", "Notify before a meeting", "hatırlatma reminder zoom meet teams"),
         .init(.calendar, "calendar.calendars", "Gösterilen takvimler", "Calendars shown", "gizle hide"),
         // Markets
@@ -402,6 +405,7 @@ extension SettingsPage {
         case .schedules: "görev task zamanla schedule saat time gün day"
         case .calendar: "takvim calendar toplantı meeting etkinlik event katıl join zoom meet teams"
         case .weather: "hava weather sıcaklık temperature yağmur rain derece forecast tahmin"
+        case .habits: "alışkanlık habit takip tracker ızgara grid github seri streak her gün daily hedef goal"
         case .quote: "söz quote alıntı saying ayet verse din religion kuran quran incil bible tevrat torah dua okuma reading kitap book hatim"
         case .markets: "piyasa market hyperliquid btc kripto crypto hisse stock fiyat price alarm alert"
         case .currency: "döviz currency kur rate usd eur try para money"

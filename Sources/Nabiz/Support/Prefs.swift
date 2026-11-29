@@ -91,6 +91,12 @@ enum Prefs {
     /// A notification at `readingRemindHour` on days you haven't read yet.
     static let readingRemind = "readingRemind"
     static let readingRemindHour = "readingRemindHour"
+    /// The habits section in the panel, and the habits themselves (JSON: names, icons, days done).
+    static let showHabits = "showHabits"
+    static let habits = "habits"
+    /// A notification at `habitRemindHour` on days a habit is still left.
+    static let habitRemind = "habitRemind"
+    static let habitRemindHour = "habitRemindHour"
     /// The Quran's Arabic above the translation, once it is downloaded.
     static let readingOriginal = "readingOriginal"
     /// The reading window's text size, 0 (smallest) to 5.
@@ -381,7 +387,7 @@ enum Prefs {
             showAdvice: true, showSimulators: true, showPorts: true, showProjects: true, projectCount: 5, showDocker: true,
             devEditor: "", devAgent: "claude", notaryWatch: true, notaryProfile: "", devStaleDays: 30,
             "expanded.projects": true, "expanded.docker": true, showDisplays: true, brightnessKeys: false,
-            menuBarHider: false, menuBarHiderDelay: 10, showApps: true, showCurrency: true, showWeather: true, showQuote: false, quoteSources: "world", footerOff: "", footerRotate: true, footerSeconds: 6, footerCities: "", readingRemind: false, readingRemindHour: 20, readingOriginal: false, readingTextSize: 2, barWeather: false, weatherUnit: "system", weatherDetails: false, "expanded.weather": false, showTools: true, showAI: true,
+            menuBarHider: false, menuBarHiderDelay: 10, showApps: true, showCurrency: true, showWeather: true, showQuote: false, quoteSources: "world", footerOff: "", footerRotate: true, footerSeconds: 6, footerCities: "", readingRemind: false, readingRemindHour: 20, showHabits: true, habitRemind: false, habitRemindHour: 21, readingOriginal: false, readingTextSize: 2, barWeather: false, weatherUnit: "system", weatherDetails: false, "expanded.weather": false, showTools: true, showAI: true,
             "ai.claude": false, "ai.codex": false, "ai.gemini": false, "ai.grok": false,
             memoryAppCount: 5, cpuAppCount: 3,
             baseCurrency: defaultBaseCurrency, watchedCurrencies: "USD,EUR,GBP", aiBarAccount: AIFeatured.tightest,
@@ -427,13 +433,14 @@ enum Prefs {
 
 /// The panel's foldable sections, in the order they appear.
 enum PanelSection: String, CaseIterable, Identifiable {
-    case quote, system, advice, simulators, ports, projects, docker, displays, ai, claudeCode, calendar, weather, memory, cpu, markets, positions, currency, tools
+    case quote, habits, system, advice, simulators, ports, projects, docker, displays, ai, claudeCode, calendar, weather, memory, cpu, markets, positions, currency, tools
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .quote: L("Günün sözü", "Quote of the day")
+        case .habits: L("Alışkanlıklar", "Habits")
         case .system: L("Sistem", "System")
         case .advice: L("Öneriler", "Suggestions")
         case .simulators: L("Simülatörler", "Simulators")
@@ -457,6 +464,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
     var showKey: String {
         switch self {
         case .quote: Prefs.showQuote
+        case .habits: Prefs.showHabits
         case .system: Prefs.showSystem
         case .advice: Prefs.showAdvice
         case .simulators: Prefs.showSimulators
@@ -480,6 +488,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .quote: "quote.opening"
+        case .habits: "square.grid.3x3.fill"
         case .system: "gauge.with.dots.needle.50percent"
         case .advice: "lightbulb"
         case .simulators: "iphone"

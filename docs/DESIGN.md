@@ -68,6 +68,8 @@ The source of truth is the code: tokens in `Sources/Nabiz/DesignSystem/Theme.swi
 - Spacing only `4 · 8 · 12 · 16 · 24 · 32` (`Theme.Spacing.xs … xxl`).
 - Radii only **10** (`radius`: windows, panel, big tiles) and **6** (`fieldRadius`: highlights, fields, buttons);
   capsules for pills and chips. Always `style: .continuous`.
+- One exception: the habits grid's day squares (`dayCell`, `dayCellSmall`) are rounded by **2** (`dayRadius`) and
+  set **3** apart (`dayGap`), like GitHub's contribution graph, so a year of days stays a grid and not a field of dots.
 - No cards in the panel, no drop shadows on content, no borders except a 1 pt `hairline`.
 
 ## 8. Material and windows

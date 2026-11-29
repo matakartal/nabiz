@@ -176,6 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         CrashReporter.shared.start()
+        // Habits follow the reading plan from launch on, even on a day the panel is never opened.
+        _ = HabitStore.shared
         ShotExport.cleanCache()
         ShotLog.write("launch, screen access: \(ScreenAccess.granted)")
         ScreenAccess.checkAfterLaunch()
@@ -795,6 +797,9 @@ enum Snapshot {
                 state.updateFind()
             }
             root = AnyView(AIChatView(state: state).frame(width: 920, height: 660))
+        } else if args.contains("--habits") {
+            // The habits window, with whatever habits are set (or passed with `-habits <data>`).
+            root = AnyView(HabitsView().frame(width: 860, height: 560))
         } else if let mode = value(after: "--reader") {
             // `--reader today|quote|chapter|arabic`: the reading window on today's plan, a verse with its context, or a
             // sura (with the Arabic), from the books already downloaded.

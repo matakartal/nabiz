@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Habits:** add things you want to do every day (exercise, a walk, 8 glasses of water, your own) and tick them in
+  the panel: each row shows the last seven days as small squares and how many days in a row, with Done on hover
+  (+1 for a goal above one). Click a row for the whole year in a grid of days like GitHub's, darker the more you
+  did; click a square to fill in a day you forgot. The reading plan can be one of them, and Done in either ticks the
+  other. A streak of 7, 30 or 100 days gets a word in the menu bar, and a new day starts clean at midnight even
+  with the panel open. An optional reminder at your hour names what's still left. "habit" in the launcher; Settings → Habits.
+  Everything stays on the Mac.
 - **Quote of the day:** one line at the top of the panel, a new one each day, from famous people (Socrates,
   Confucius, Rumi, Yunus Emre, Curie, Einstein…) and any religions you pick — Buddhism, Christianity, Hinduism,
   Islam, Judaism, Sikhism, Taoism — taking turns day by day. Click a saying to see all of it; a verse opens in a

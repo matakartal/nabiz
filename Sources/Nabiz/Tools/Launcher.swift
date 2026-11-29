@@ -627,6 +627,27 @@ final class LauncherModel {
             }
         }
 
+        if query.count >= 3, !HabitStore.shared.habits.isEmpty {
+            let word = Fuzzy.fold(query)
+            let words = ["aliskanlik", "aliskanliklar", "habit", "habits", "yaptim", "seri", "streak"]
+            if words.contains(where: { $0.hasPrefix(word) }) {
+                let store = HabitStore.shared
+                store.refreshDay()
+                let items = store.habits.map { habit in
+                    var item = LauncherItem(id: "habit:\(habit.id.uuidString)", icon: .symbol(habit.symbol), title: habit.title,
+                                            subtitle: L("\(HabitDays.streak(habit, today: store.today)) gün üst üste", "\(HabitDays.streak(habit, today: store.today)) days in a row"),
+                                            accessory: habit.done(on: store.today) ? L("bugün yapıldı", "done today") : "\(habit.count(on: store.today))/\(habit.goal)",
+                                            primaryTitle: L("Izgarayı aç", "Open the grid"), primary: { HabitsWindow.show() }, remember: false)
+                    if !habit.done(on: store.today) {
+                        item.secondaryTitle = habit.goal > 1 ? "+1" : L("Yaptım", "Done")
+                        item.secondary = { store.tick(habit.id) }
+                    }
+                    return item
+                }
+                sections.append(LauncherSection(id: "habits", title: L("Alışkanlıklar", "Habits"), items: items))
+            }
+        }
+
         if Prefs.bool(Prefs.aiAsk), let phrase = TranslateQuery.text(in: query) {
             let task = TranslateQuery.task(for: phrase)
             sections.append(LauncherSection(id: "translate", title: L("Çeviri", "Translate"), items: [

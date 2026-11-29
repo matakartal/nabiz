@@ -193,6 +193,8 @@ struct HelpView: View {
                                            "Quote of the day: a quote a day at the top of the panel, from famous people and the religions you pick (Settings → Quote of the Day)."))
                     tip("book.pages", L("Kur'an'ı ya da Kutsal Kitap'ı indir, 30–365 günlük bir okuma planı başlat; panelde \"Bugünkü okuma\", başlatıcıda \"oku\" (Ayarlar → Günün sözü).",
                                         "Download the Quran or the Bible and start a 30–365 day reading plan; \"Today's reading\" in the panel, \"read\" in the launcher (Settings → Quote of the Day)."))
+                    tip("square.grid.3x3.fill", L("Alışkanlıklar: her gün yaptıklarına panelde tik at, satıra tıklayınca GitHub'daki gibi yılın ızgarası açılır (Ayarlar → Alışkanlıklar).",
+                                                  "Habits: tick what you did today in the panel; click a row for the year's grid, like GitHub's (Settings → Habits)."))
                     tip("calendar", L("Takvimi aç: bugünkü toplantılar panelde, tek tıkla katıl (Ayarlar → Takvim).",
                                       "Turn on the calendar: today's meetings in the panel, one click to join (Settings → Calendar)."))
                     tip("rectangle.split.2x1", L("Kendi pencere düzenlerini kur ve kısayol ver (Ayarlar → Pencereler).",

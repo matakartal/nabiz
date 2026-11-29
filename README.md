@@ -79,6 +79,8 @@ You prompt, agents build, and your Mac quietly fills up. Nabız keeps up with ho
 - **Top apps**, a week of **history**, **external display brightness**, **calendar** with one-click join,
   **Hyperliquid markets**, read-only **Hyperliquid positions** from a public address (with a near-liquidation
   warning) and **exchange rates**.
+- **Habits** you tick each day, with the last week beside each one and a year of days in a grid like GitHub's
+  contribution graph; streaks, a goal per day (8 glasses of water) and an optional reminder. A reading plan can be one.
 - Sections fold to a one-line summary; hide crowded menu bar icons; optionally show in the Dock.
 
 </td>

@@ -114,6 +114,12 @@ enum Theme {
     static let settingsHeaderIcon: CGFloat = 40
     /// One chart in the History window.
     static let historyChart: CGFloat = 80
+    /// A day's square in the habits grid (GitHub-style), the gap between squares and their small rounding.
+    static let dayCell: CGFloat = 11
+    /// The panel row's strip of the last seven days: smaller squares, so it fits the value column.
+    static let dayCellSmall: CGFloat = 8
+    static let dayGap: CGFloat = 3
+    static let dayRadius: CGFloat = 2
     /// The launcher: a Spotlight-wide field over a list, with a key hint footer.
     static let launcherWidth: CGFloat = 680
     static let launcherHeight: CGFloat = 440
