@@ -99,13 +99,18 @@ enum ShotRedact {
     @MainActor
     static func hideSensitive(in doc: ShotDocument) async -> Int {
         let image = doc.image
-        let boxes = await Task.detached(priority: .userInitiated) { boxes(in: image) }.value
-        guard !boxes.isEmpty else { return 0 }
+        // Self.boxes: the local constant would otherwise shadow the function inside its own closure.
+        let found: [CGRect] = await Task.detached(priority: .userInitiated) { Self.boxes(in: image) }.value
+        guard !found.isEmpty else { return 0 }
         let size = doc.bounds.size
-        let marks = boxes.map { box -> ShotItem in
+        let marks = found.map { (box: CGRect) -> ShotItem in
             // Vision's boxes are 0…1 from the bottom-left; marks are points from the top-left, with a little room.
-            let rect = CGRect(x: box.minX * size.width, y: (1 - box.maxY) * size.height,
-                              width: box.width * size.width, height: box.height * size.height).insetBy(dx: -2, dy: -2)
+            // Spelled out in steps so older compilers type-check it in time.
+            let x: CGFloat = box.minX * size.width
+            let y: CGFloat = (1 - box.maxY) * size.height
+            let width: CGFloat = box.width * size.width
+            let height: CGFloat = box.height * size.height
+            let rect = CGRect(x: x, y: y, width: width, height: height).insetBy(dx: -2, dy: -2)
             return ShotItem(kind: .blur, start: rect.origin, end: CGPoint(x: rect.maxX, y: rect.maxY), ink: ShotInk.palette[6], size: .medium, style: 2)
         }
         doc.checkpoint()
