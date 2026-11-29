@@ -5,7 +5,7 @@ import Foundation
 /// Change `id` whenever the list changes, so people who closed the old one see the new one.
 @MainActor
 enum WhatsNew {
-    static let id = "1.13-windows"
+    static let id = "1.14-themes"
 
     struct Item: Identifiable {
         let id: String
@@ -23,22 +23,22 @@ enum WhatsNew {
 
     static var items: [Item] {
         [
-            Item(id: "windows", symbol: "rectangle.split.2x2", title: L("Pencereler üst üste kurulur", "Window layouts that build up"),
-                 detail: L("⌃⌥← sonra ⌃⌥↑ sol üst çeyrek; aynı ok ½ → ⅔ → ⅓; ⌃⌥G ekrandaki her pencereyi dizer.",
-                           "⌃⌥← then ⌃⌥↑ is the top left quarter; the same arrow goes ½ → ⅔ → ⅓; ⌃⌥G arranges every window."),
-                 keys: "") { SettingsWindow.show(.windows) },
-            Item(id: "hyper", symbol: "capslock", title: L("Caps Lock bir Hyper tuşu", "Caps Lock as a Hyper key"),
-                 detail: L("Basılıyken ⌃⌥⇧⌘, tek dokunuşta Escape; iki dokunuşla klavye dili değişir.",
-                           "⌃⌥⇧⌘ while held, Escape when tapped; a double tap switches the keyboard language."),
-                 keys: "") { SettingsWindow.show(.shortcuts) },
-            Item(id: "selection", symbol: "text.cursor", title: L("Seçili metnin üstünde bir çubuk", "A bar over selected text"),
-                 detail: L("Kopyala, ara, çevir, AI'a sor ya da bir nota ekle; her uygulamada.",
-                           "Copy, search, translate, ask AI or add it to a note, in any app."),
-                 keys: "") { SettingsWindow.show(.clipboard) },
-            Item(id: "shelf", symbol: "tray", title: L("Dosya rafı", "File shelf"),
-                 detail: L("Dosya sürüklerken imleci salla; raf açılır, dosyaları tutar.",
-                           "Shake the pointer while dragging files; a shelf opens to hold them."),
-                 keys: "") { SettingsWindow.show(.extensions) },
+            Item(id: "themes", symbol: "paintpalette", title: L("Temalar ve kendi simgen", "Themes and an icon of your own"),
+                 detail: L("Sekiz hazır tema, kendi temanı kaydet ve paylaş; simge vurgu rengini alır, rengi duvar kağıdından da seçebilirsin.",
+                           "Eight ready-made themes, save and share your own; the icon takes the accent, which can come from the wallpaper."),
+                 keys: "") { SettingsWindow.show(.appearance) },
+            Item(id: "schedule", symbol: "circle.lefthalf.filled", title: L("Gündüz ve gece teması", "Day and night themes"),
+                 detail: L("Tema saatle ya da macOS açık/koyu olunca kendiliğinden değişir; odakta başka bir tema.",
+                           "The theme switches by the clock or with macOS light/dark, and another one while you focus."),
+                 keys: "") { SettingsWindow.show(.appearance) },
+            Item(id: "screenshots", symbol: "camera.viewfinder", title: L("Daha güçlü ekran görüntüsü", "Better screenshots"),
+                 detail: L("Alanı ince ayarla, kayan sayfayı tek resimde yakala, hassas bilgiyi tek tıkla gizle.",
+                           "Fine-tune the area, capture a scrolling page in one picture, hide sensitive info in one click."),
+                 keys: "") { SettingsWindow.show(.screenshot) },
+            Item(id: "speedup", symbol: "hare", title: L("Hızlandır", "Speed up"),
+                 detail: L("Saatlerdir kullanmadığın ve çok bellek tutan uygulamaları tek dokunuşla kapatır; listendekilere dokunmaz.",
+                           "One tap closes apps idle for hours that hold a lot of memory, never ones on your list."),
+                 keys: "") { SettingsWindow.show(.advice) },
         ]
     }
 }

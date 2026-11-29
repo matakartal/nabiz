@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.13.0
+## 1.14.0
 
 - **Themes:** Settings → Appearance has eight ready-made themes (Nabız, Night, Calm, Terminal, Ocean, Warm, Easy
   reading, Wallpaper) that change the colour, background, text, rows and icon together. Save your own look, share it
@@ -18,32 +18,6 @@
   and the AI chat, notes and launcher their own background. A live preview at the top of the page shows every change.
 - **Menu bar order and labels:** put the menu bar's values in any order and give them labels of your own (up to six
   letters), in Settings → Menu Bar.
-
-- **Window layouts grow up:** with window shortcuts on (Settings → Windows), the arrows build on each other —
-  ⌃⌥← then ⌃⌥↑ puts the window in the top left quarter, on a quarter the arrows step to the one beside it, and the
-  same arrow again makes it ½, ⅔ or ⅓ wide. ⌃⌥1–4 go straight to a quarter, ⌃⌥⌫ (or ⌃⌥↩ again on a full-screen
-  window) puts it back where it was, and ⌃⌥⌘← → move it to the other display, keeping its half or quarter.
-- **Arrange several windows at once:** ⌃⌥G lays out every window on the screen side by side, in quarters or in
-  rows, front window first; the launcher also has "Two windows side by side", "Arrange three windows" and "Four
-  windows in quarters". A gap between windows can be set, and the launcher adds two thirds, larger and smaller.
-- **Hyper key:** Caps Lock can become ⌃⌥⇧⌘ while held (✦), a combination no app uses, so shortcuts you give apps and
-  commands in the launcher (⌘K) never clash; tapped alone it's Escape. Settings → Shortcuts, off by default; quitting
-  Nabız gives Caps Lock back.
-- **Selection bar:** select text with the mouse in any app and a small bar appears over it — copy, search the web,
-  open the link, the answer to a sum, translate, ask AI, or change its case in place. Never in password fields.
-  Settings → Clipboard, off by default.
-- **Double-tap for the keyboard language:** tap right ⌘, right ⌥ or Caps Lock (with the Hyper key) twice on its own
-  to go back and forth between your two keyboards, Turkish Q ↔ ABC (Settings → Shortcuts → Keyboard language, off by
-  default). Shortcuts with that key work as before.
-- **Keyboard language per app** (off by default): switch to an app and the keyboard goes back to the one you last used there (ABC in
-  Xcode, Turkish Q in Messages), or to one you pinned for it, with a small label by the cursor saying which. A
-  password field's ABC is never learned, and nothing you type is read. "Keyboard: …" and "Switch keyboard" are in the
-  launcher. Settings → Shortcuts, off by default.
-- **Add to a note:** the selection bar can add the selected text to a "Clippings" note in one click, quoted, with the
-  app and the page's address or the window's title and the time; the note you have open stays as it is.
-- **File shelf:** shake the pointer while dragging files and a shelf opens under it; drop them, find where they go,
-  then drag them all or one by one out of it. The files stay where they are. Settings → Extensions, or "shelf" in the
-  launcher.
 - **Screenshots, more control:** after dragging an area it stays up to fine-tune — handles, arrows (⇧ for 10 px),
   the size in pixels — and ↩ takes it (or turn on "Capture as soon as I let go"). Lock it to 1:1, 4:3, 16:9, 9:16 or
   a fixed size, take the previous area again (P, or its own shortcut), and give window, whole screen, previous area
@@ -75,6 +49,34 @@
   quitting. Web pages' helper processes count towards their browser, as in Activity Monitor. It also offers
   simulators nobody looked at for half an hour, a dev server's forgotten second copy and an idle Docker, lists what
   stays open and why (on screen, playing sound, running a coding agent…), and Reopen brings back what it closed.
+
+## 1.13.0
+
+- **Window layouts grow up:** with window shortcuts on (Settings → Windows), the arrows build on each other —
+  ⌃⌥← then ⌃⌥↑ puts the window in the top left quarter, on a quarter the arrows step to the one beside it, and the
+  same arrow again makes it ½, ⅔ or ⅓ wide. ⌃⌥1–4 go straight to a quarter, ⌃⌥⌫ (or ⌃⌥↩ again on a full-screen
+  window) puts it back where it was, and ⌃⌥⌘← → move it to the other display, keeping its half or quarter.
+- **Arrange several windows at once:** ⌃⌥G lays out every window on the screen side by side, in quarters or in
+  rows, front window first; the launcher also has "Two windows side by side", "Arrange three windows" and "Four
+  windows in quarters". A gap between windows can be set, and the launcher adds two thirds, larger and smaller.
+- **Hyper key:** Caps Lock can become ⌃⌥⇧⌘ while held (✦), a combination no app uses, so shortcuts you give apps and
+  commands in the launcher (⌘K) never clash; tapped alone it's Escape. Settings → Shortcuts, off by default; quitting
+  Nabız gives Caps Lock back.
+- **Selection bar:** select text with the mouse in any app and a small bar appears over it — copy, search the web,
+  open the link, the answer to a sum, translate, ask AI, or change its case in place. Never in password fields.
+  Settings → Clipboard, off by default.
+- **Double-tap for the keyboard language:** tap right ⌘, right ⌥ or Caps Lock (with the Hyper key) twice on its own
+  to go back and forth between your two keyboards, Turkish Q ↔ ABC (Settings → Shortcuts → Keyboard language, off by
+  default). Shortcuts with that key work as before.
+- **Keyboard language per app** (off by default): switch to an app and the keyboard goes back to the one you last used there (ABC in
+  Xcode, Turkish Q in Messages), or to one you pinned for it, with a small label by the cursor saying which. A
+  password field's ABC is never learned, and nothing you type is read. "Keyboard: …" and "Switch keyboard" are in the
+  launcher. Settings → Shortcuts, off by default.
+- **Add to a note:** the selection bar can add the selected text to a "Clippings" note in one click, quoted, with the
+  app and the page's address or the window's title and the time; the note you have open stays as it is.
+- **File shelf:** shake the pointer while dragging files and a shelf opens under it; drop them, find where they go,
+  then drag them all or one by one out of it. The files stay where they are. Settings → Extensions, or "shelf" in the
+  launcher.
 
 ## 1.12.0
 
