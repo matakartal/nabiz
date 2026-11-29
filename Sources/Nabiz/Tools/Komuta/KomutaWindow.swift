@@ -628,7 +628,7 @@ private struct KomutaSidebar: View {
     private func row(_ page: KomutaPage, indent: CGFloat = 0) -> some View {
         let badge = badge(page)
         return KomutaSidebarButton(symbol: page.symbol, title: page.title, selected: state.page == page,
-                                   trailing: badge?.text, trailingColor: badge?.color ?? Theme.textMuted, indent: indent, logo: page.logo) { open(page) }
+                                   trailing: badge?.text, trailingColor: badge?.color ?? Theme.textMuted, indent: indent) { open(page) }
     }
 
     /// The short value beside a page's name: what needs you, or how far today got.
