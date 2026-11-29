@@ -649,6 +649,7 @@ final class LauncherModel {
                                             if item.id.hasPrefix("shortcut:") { return "shortcut kestirme" }
                                             if item.id.hasPrefix("aicmd:") { return "ai yapay zeka komut command prompt" }
                                             if item.id.hasPrefix("layout") { return "pencere window layout yerleşim düzen set" }
+                                            if item.id.hasPrefix("kbd:") { return "klavye keyboard dil language giriş input kaynak source \(item.accessory ?? "")" }
                                             if item.id.hasPrefix("win:") { return WindowAction(rawValue: String(item.id.dropFirst(4)))?.keywords ?? "" }
                                             if item.id.hasPrefix("audio:") { return "ses çıkış output sound speaker hoparlör kulaklık headphones" }
                                             if item.id.hasPrefix("bt:") { return "bluetooth bt bağlan connect disconnect kes kulaklık" }
@@ -1314,6 +1315,7 @@ final class LauncherModel {
         if KeepAwake.shared.isOn {
             items.append(command("keepAwake-off", "cup.and.saucer", L("Uyanık kalmayı kapat", "Stop keeping awake")) { KeepAwake.shared.stop() })
         }
+        items += KeyboardLanguage.shared.launcherItems { [weak self] in self?.close() }
         for system in SystemCommand.allCases {
             items.append(LauncherItem(id: "sys:\(system.rawValue)", icon: .symbol(system.symbol), title: system.title,
                                       accessory: L("Sistem", "System"), primaryTitle: L("Çalıştır", "Run"),

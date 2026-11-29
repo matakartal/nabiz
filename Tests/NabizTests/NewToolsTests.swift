@@ -25,6 +25,8 @@ struct NewToolsTests {
         #expect(read.map(\.src) == [30064771296, 30064771129])
         #expect(read.map(\.dst) == [30064771300, 30064771113])
         #expect(HyperKey.mappings(fromHidutil: "(null)").isEmpty)
+        // hidutil prints the same mappings once per keyboard device.
+        #expect(HyperKey.mappings(fromHidutil: hidutilOutput + "\n" + hidutilOutput).count == 2)
     }
 
     @Test("Turning it on replaces only what Caps Lock did; off takes out only ours")
@@ -54,13 +56,39 @@ struct NewToolsTests {
         #expect(SelectionActions.answer("42") == nil)
         #expect(SelectionActions.answer("just some words") == nil)
         let plain = SelectionActions.for("hello world", aiOn: true)
-        #expect(plain.contains(.translate) && plain.contains(.ask))
+        #expect(plain.contains(.translate) && plain.contains(.ask) && plain.contains(.note))
         #expect(plain.contains(.transform(.upper)))
         #expect(!SelectionActions.for("hello world", aiOn: false).contains(.ask))
         // Already upper case: no "UPPERCASE" to offer.
         #expect(!SelectionActions.for("HELLO", aiOn: false).contains(.transform(.upper)))
         let secret = SelectionActions.for("hK3jd8Qw2LmZ9xPq7RtY", aiOn: true)
         #expect(!secret.contains(.ask) && !secret.contains(.translate))
+    }
+
+    @Test("A clipping is quoted, with where it came from and when")
+    func clipping() {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let text = NoteStore.clipping("  first line\n\nsecond  \n", from: "Safari · https://example.com/a", at: date)
+        let lines = text.components(separatedBy: "\n")
+        #expect(lines[0] == "> first line")
+        #expect(lines[1] == ">")
+        #expect(lines[2] == "> second")
+        #expect(lines[3].hasPrefix("— Safari · https://example.com/a · "))
+        #expect(NoteStore.clipping("x", from: nil, at: date).components(separatedBy: "\n")[1].hasPrefix("— "))
+    }
+
+    @Test("Each app gets its pin, else what was last used there, else the default, only if still turned on")
+    func keyboardChoice() {
+        let available: Set<String> = ["tr", "abc"]
+        #expect(KeyboardLanguage.choice(for: "x", rules: ["x": "abc"], learned: ["x": "tr"], fallback: nil, available: available) == "abc")
+        #expect(KeyboardLanguage.choice(for: "x", rules: [:], learned: ["x": "tr"], fallback: "abc", available: available) == "tr")
+        #expect(KeyboardLanguage.choice(for: "y", rules: [:], learned: ["x": "tr"], fallback: "abc", available: available) == "abc")
+        #expect(KeyboardLanguage.choice(for: "y", rules: [:], learned: [:], fallback: nil, available: available) == nil)
+        // A keyboard turned off since is skipped.
+        #expect(KeyboardLanguage.choice(for: "x", rules: ["x": "dvorak"], learned: ["x": "tr"], fallback: nil, available: available) == "tr")
+        #expect(KeyboardLanguage.short(languages: ["tr"], id: "com.apple.keylayout.Turkish") == "TR")
+        #expect(KeyboardLanguage.short(languages: ["en-US"], id: "com.apple.keylayout.ABC") == "EN")
+        #expect(KeyboardLanguage.short(languages: [], id: "com.apple.keylayout.Dvorak") == "DVO")
     }
 
     @Test("A shake is four quick turns; a slow wiggle or a straight drag isn't")

@@ -145,6 +145,37 @@ final class NoteStore {
         }
     }
 
+    /// Adds text to the "Clippings" note (started the first time, and again if it was deleted) without opening or
+    /// switching notes. Returns the note's title.
+    @discardableResult
+    func clip(_ text: String, from source: String?, at date: Date = Date()) -> String {
+        let key = "clippingsNote"
+        let piece = Self.clipping(text, from: source, at: date)
+        if let id = UserDefaults.standard.string(forKey: key).flatMap(UUID.init(uuidString:)),
+           let index = notes.firstIndex(where: { $0.id == id }) {
+            let existing = notes[index].text.trimmingCharacters(in: .newlines)
+            notes[index].text = existing + "\n\n" + piece
+            notes[index].modified = date
+            scheduleSave()
+            return notes[index].title
+        }
+        let note = Note(text: L("# Seçtiklerim", "# Clippings") + "\n\n" + piece)
+        notes.append(note)
+        UserDefaults.standard.set(note.id.uuidString, forKey: key)
+        scheduleSave()
+        return note.title
+    }
+
+    /// The text quoted, then where it came from and when, on a line of its own.
+    nonisolated static func clipping(_ text: String, from source: String?, at date: Date) -> String {
+        let quoted = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.isEmpty ? ">" : "> \($0)" }
+            .joined(separator: "\n")
+        let when = date.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(Format.locale))
+        return quoted + "\n— " + [source, when].compactMap { $0 }.joined(separator: " · ")
+    }
+
     func scheduleSave() {
         saveTask?.cancel()
         saveTask = Task { [weak self] in

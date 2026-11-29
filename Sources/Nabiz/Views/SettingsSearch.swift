@@ -301,6 +301,7 @@ enum SettingsIndex {
         .init(.windows, "windows.shortcuts", "Pencere kısayolları", "Window shortcuts", "hotkey"),
         .init(.windows, "windows.layouts", "Yarım, çeyrek ve tam ekran", "Halves, quarters and full screen", "yerleşim layout sol sağ left right maximize üçte third ekran display geri restore"),
         .init(.windows, "windows.layouts", "Pencere arası boşluk", "Gap between windows", "boşluk gap margin aralık kenar"),
+        .init(.shortcuts, "shortcuts.keyboard", "Uygulamaya göre klavye dili", "Keyboard language per app", "klavye keyboard dil language giriş input türkçe q abc us otomatik automatic"),
         .init(.shortcuts, "shortcuts.hyper", "Hyper tuşu (Caps Lock)", "Hyper key (Caps Lock)", "caps lock hyper ⌃⌥⇧⌘ esc escape kısayol shortcut karabiner"),
         .init(.clipboard, "clipboard.selection", "Seçim çubuğu", "Selection bar", "seçili metin selected text popclip çubuk bar kopyala çevir translate"),
         .init(.extensions, "extensions.shelf", "Dosya rafı", "File shelf", "raf shelf sürükle drag salla shake yoink dropover"),

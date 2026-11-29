@@ -124,6 +124,14 @@ final class SelectionBar {
             NSWorkspace.shared.open(url)
         case .copy:
             copy(text)
+        case .note:
+            let source = Self.source()
+            if Prefs.string(Prefs.notesApp) == "apple" {
+                AppleNotes.create(NoteStore.clipping(trimmed, from: source, at: Date()))
+            } else {
+                let title = NoteStore.shared.clip(trimmed, from: source)
+                Monitor.panelActions.flash(L("\(title) notuna eklendi", "Added to \(title)"))
+            }
         case .answer(let result):
             copy(result.copy)
         case .search:
@@ -145,6 +153,34 @@ final class SelectionBar {
         }
     }
 
+    /// Where the text came from: the app, and the page's address in a browser or the window's title elsewhere.
+    private static func source() -> String? {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        let name = app.localizedName ?? ""
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.2)
+        func value(_ of: AXUIElement, _ attribute: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(of, attribute as CFString, &value) == .success ? value : nil
+        }
+        // A web page's address sits on the web area holding the selection, a few levels up.
+        var current = value(element, kAXFocusedUIElementAttribute)
+        for _ in 0..<12 {
+            guard let node = current, CFGetTypeID(node) == AXUIElementGetTypeID() else { break }
+            let axNode = unsafeDowncast(node, to: AXUIElement.self)
+            if let url = value(axNode, kAXURLAttribute) as? URL, ["http", "https"].contains(url.scheme ?? "") {
+                return [name, url.absoluteString].filter { !$0.isEmpty }.joined(separator: " · ")
+            }
+            current = value(axNode, kAXParentAttribute)
+        }
+        if let window = value(element, kAXFocusedWindowAttribute), CFGetTypeID(window) == AXUIElementGetTypeID(),
+           let title = value(unsafeDowncast(window, to: AXUIElement.self), kAXTitleAttribute) as? String,
+           !title.isEmpty, title != name {
+            return [name, title].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+        return name.isEmpty ? nil : name
+    }
+
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -156,7 +192,7 @@ final class SelectionBar {
 @MainActor
 enum SelectionActions {
     enum Action: Equatable {
-        case open(URL), copy, answer(Calculator.Result), search, translate, ask, transform(TextTransform)
+        case open(URL), copy, note, answer(Calculator.Result), search, translate, ask, transform(TextTransform)
     }
 
     /// Case changes and tidying that make sense here; the rest stay in the launcher.
@@ -167,7 +203,7 @@ enum SelectionActions {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var actions: [Action] = []
         if let url = link(trimmed) { actions.append(.open(url)) }
-        actions.append(.copy)
+        actions += [.copy, .note]
         if let result = answer(trimmed) { actions.append(.answer(result)) }
         actions.append(.search)
         // Nothing that looks like a password goes to AI.
@@ -199,6 +235,7 @@ extension SelectionActions.Action {
         switch self {
         case .open(let url): url.scheme == "mailto" ? L("E-posta yaz", "Write an e-mail") : L("Bağlantıyı aç", "Open the link")
         case .copy: L("Kopyala", "Copy")
+        case .note: L("Nota ekle", "Add to a note")
         case .answer(let result): L("Sonucu kopyala: \(result.copy)", "Copy the result: \(result.copy)")
         case .search: L("Web'de ara", "Search the web")
         case .translate: L("Çevir", "Translate")
@@ -211,6 +248,7 @@ extension SelectionActions.Action {
         switch self {
         case .open(let url): url.scheme == "mailto" ? "envelope" : "safari"
         case .copy: "doc.on.doc"
+        case .note: "note.text.badge.plus"
         case .answer: "equal"
         case .search: "magnifyingglass"
         case .translate: "character.bubble"

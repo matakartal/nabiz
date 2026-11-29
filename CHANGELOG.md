@@ -15,6 +15,12 @@
 - **Selection bar:** select text with the mouse in any app and a small bar appears over it — copy, search the web,
   open the link, the answer to a sum, translate, ask AI, or change its case in place. Never in password fields.
   Settings → Clipboard, off by default.
+- **Keyboard language per app:** switch to an app and the keyboard goes back to the one you last used there (ABC in
+  Xcode, Turkish Q in Messages), or to one you pinned for it, with a small label by the cursor saying which. A
+  password field's ABC is never learned, and nothing you type is read. "Keyboard: …" and "Switch keyboard" are in the
+  launcher. Settings → Shortcuts, off by default.
+- **Add to a note:** the selection bar can add the selected text to a "Clippings" note in one click, quoted, with the
+  app and the page's address or the window's title and the time; the note you have open stays as it is.
 - **File shelf:** shake the pointer while dragging files and a shelf opens under it; drop them, find where they go,
   then drag them all or one by one out of it. The files stay where they are. Settings → Extensions, or "shelf" in the
   launcher.

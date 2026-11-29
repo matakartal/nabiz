@@ -92,14 +92,17 @@ final class HyperKey {
         Shell.run("/usr/bin/hidutil", ["property", "--set", json(wanted)], usePath: false, timeout: 5)
     }
 
-    /// The mappings in `hidutil property --get UserKeyMapping`'s output, in order; none for "(null)".
+    /// The mappings in `hidutil property --get UserKeyMapping`'s output, in order, each once (it prints them for every
+    /// keyboard device); none for "(null)".
     nonisolated static func mappings(fromHidutil output: String) -> [(src: UInt64, dst: UInt64)] {
-        output.components(separatedBy: "}").compactMap { block in
+        var seen = Set<String>()
+        return output.components(separatedBy: "}").compactMap { block -> (src: UInt64, dst: UInt64)? in
             func value(_ key: String) -> UInt64? {
                 guard let range = block.range(of: "\(key) = ") else { return nil }
                 return UInt64(block[range.upperBound...].prefix { $0.isNumber })
             }
-            guard let src = value("HIDKeyboardModifierMappingSrc"), let dst = value("HIDKeyboardModifierMappingDst") else { return nil }
+            guard let src = value("HIDKeyboardModifierMappingSrc"), let dst = value("HIDKeyboardModifierMappingDst"),
+                  seen.insert("\(src)>\(dst)").inserted else { return nil }
             return (src, dst)
         }
     }

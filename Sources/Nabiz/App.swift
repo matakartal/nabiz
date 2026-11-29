@@ -236,6 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HyperKey.shared.update()
         SelectionBar.shared.update()
         FileShelf.shared.update()
+        KeyboardLanguage.shared.update()
         AppIndex.shared.refreshIfNeeded()
         applyDock()
         HotKey.togglePanel = { [weak self] in self?.togglePanel() }
@@ -256,6 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 HyperKey.shared.update()
                 SelectionBar.shared.update()
                 FileShelf.shared.update()
+                KeyboardLanguage.shared.update()
                 AILimitsStore.shared.refreshIfNeeded()
                 self?.updateButton()
             }
