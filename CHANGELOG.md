@@ -12,6 +12,15 @@
   chat shortcut and notifications open the right page.
 - **AI limits beside the chat:** a gauge at the chat's top right shows your fullest limit (orange from 80%); a click
   or ⌥⌘U opens every account's limits and Claude Code's day over the chat, so they no longer need a page of their own.
+- **The AI chat can read everything in Nabız:** turn on "My Nabız data" in the + menu of the message box (or Settings
+  → AI → Chat) and Claude or Codex looks up what you keep in Nabız whenever a question needs it: your companies and
+  products (work, people, legal, tax and bank details, decisions, notebooks, documents and meetings), notes and to-dos,
+  the calendar back and ahead, habits, reading, goals, coming-up dates, the journal, the budget, your past chats, the
+  weekly report, snippets and quicklinks, the clipboard history, screenshots, focus, timers and schedules, the weather,
+  positions and price alerts and Nabız's settings, besides the Mac itself. Ask "how's my day?", "what did we decide with
+  Acme?" or "what did I spend on food this month?"; one search covers all of it. It only reads, never changes anything,
+  and what looks like a password or key stays out. While it looks, the chat says where ("Looking at your companies…").
+  Other AI apps connected over MCP don't get any of this.
 - **Notes and to-dos in Komuta:** Notes is a page with your notes in a column beside the open note (search, a new
   note with ⌘N, ⌥⌘L hides the column), and To-dos gathers every checklist line of every note in one place: tick one
   there and it's ticked in its note, add one and it goes to a "To-dos" note, clear the done ones in one click. The

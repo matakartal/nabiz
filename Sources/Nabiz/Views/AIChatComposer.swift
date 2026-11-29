@@ -511,15 +511,25 @@ struct LimitBanner: View {
     }
 }
 
-/// "+": a text file, or what you copied.
+/// "+": web search, reading what's in Nabız, a text file, or what you copied.
 struct AddMenu: View {
     let state: AIChatState
     @AppStorage(Prefs.aiWebSearch) private var web = true
+    @AppStorage(Prefs.aiReadsMac) private var readsNabiz = false
 
     var body: some View {
+        let engine = state.conversation?.engine ?? state.engine
         Menu {
-            if (state.conversation?.engine ?? state.engine).searchesWeb {
-                Toggle(isOn: $web) { Label(L("Web araması", "Web search"), systemImage: "globe") }
+            if engine.searchesWeb || engine.readsMac {
+                if engine.searchesWeb {
+                    Toggle(isOn: $web) { Label(L("Web araması", "Web search"), systemImage: "globe") }
+                }
+                // Claude and Codex can be held to reading alone; the others never get Nabız's tools.
+                if engine.readsMac {
+                    Toggle(isOn: $readsNabiz) { Label(L("Nabız'daki bilgilerim", "My Nabız data"), systemImage: "tray.full") }
+                        .help(L("Şirketlerin, notların, yapılacakların, takvimin, alışkanlıkların, bütçen, eski sohbetlerin ve bu Mac: AI sorunca bakar, yalnızca okur.",
+                                "Your companies, notes, to-dos, calendar, habits, budget, past chats and this Mac: the AI looks when you ask, and only reads."))
+                }
                 Divider()
             }
             Button(L("Dosya ekle…", "Add a file…"), systemImage: "doc.badge.plus") { pickFile() }

@@ -434,6 +434,8 @@ struct AIProgress: Sendable, Equatable {
     var searching = false
     /// The search is one of Nabız's read-only tools instead (with "Let the AI read this Mac").
     var readingMac = false
+    /// Which of Nabız's tools ("companies"), when it says.
+    var tool: String?
     /// The plan's limit, when the CLI reports it during the answer (Claude does).
     var limit: AILiveLimit?
 }
@@ -745,6 +747,8 @@ enum AIRunner {
             // Without safe mode (see `arguments`): none of your CLAUDE.md files or Claude's memory either.
             environment["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1"
             environment["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+            // Nabız's tools are listed up front: with every built-in tool off, Claude couldn't search for deferred ones.
+            environment["ENABLE_TOOL_SEARCH"] = "false"
         }
         process.environment = environment
         let input = Pipe(), output = Pipe(), errors = Pipe()
@@ -1019,7 +1023,9 @@ final class StreamParser: @unchecked Sendable {
             if event["type"] as? String == "content_block_start", let block = event["content_block"] as? [String: Any],
                let kind = block["type"] as? String, kind == "server_tool_use" || kind == "tool_use" {
                 _progress.searching = true
-                _progress.readingMac = (block["name"] as? String)?.hasPrefix("mcp__nabiz__") == true
+                let name = block["name"] as? String ?? ""
+                _progress.readingMac = name.hasPrefix("mcp__nabiz__")
+                _progress.tool = _progress.readingMac ? String(name.dropFirst("mcp__nabiz__".count)) : nil
                 return true
             }
             if event["type"] as? String == "content_block_start", let block = event["content_block"] as? [String: Any],
@@ -1109,6 +1115,7 @@ final class StreamParser: @unchecked Sendable {
             if kind == "web_search" || kind == "mcp_tool_call" {
                 _progress.searching = object["type"] as? String != "item.completed"
                 _progress.readingMac = kind == "mcp_tool_call" && item["server"] as? String == "nabiz"
+                _progress.tool = _progress.readingMac ? item["tool"] as? String : nil
                 return true
             }
             guard kind == "agent_message" || kind == "reasoning" else { return false }
