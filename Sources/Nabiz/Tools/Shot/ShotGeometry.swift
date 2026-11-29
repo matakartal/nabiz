@@ -145,4 +145,31 @@ enum ShotGeometry {
         guard shape != .free else { return rect }
         return self.rect(anchor: rect.origin, pointer: CGPoint(x: rect.maxX, y: rect.maxY), shape: shape, scale: scale, fromCentre: false, in: bounds)
     }
+
+    /// The picture without its fully see-through edges: a window shot with room around it for the shadow keeps the
+    /// window and every bit of shadow, and nothing else. Nil when there is nothing to cut or nothing visible.
+    nonisolated static func trimmed(_ image: CGImage) -> CGImage? {
+        let width = image.width, height = image.height
+        // Only the alpha (each pixel's fourth byte) is read; the first row in memory is the picture's top row.
+        guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let base = ctx.data else { return nil }
+        let bytes = base.bindMemory(to: UInt8.self, capacity: ctx.bytesPerRow * height)
+        var minX = width, minY = height, maxX = -1, maxY = -1
+        for y in 0..<height {
+            let row = bytes + y * ctx.bytesPerRow + 3
+            guard let first = (0..<width).first(where: { row[$0 * 4] != 0 }) else { continue }
+            let last = (first..<width).last(where: { row[$0 * 4] != 0 }) ?? first
+            minX = min(minX, first)
+            maxX = max(maxX, last)
+            if minY == height { minY = y }
+            maxY = y
+        }
+        guard maxX >= minX, maxY >= minY else { return nil }
+        let box = CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+        guard box.size != CGSize(width: width, height: height) else { return nil }
+        return image.cropping(to: box)
+    }
 }

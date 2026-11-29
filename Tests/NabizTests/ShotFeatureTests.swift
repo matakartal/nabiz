@@ -26,6 +26,25 @@ struct ShotFeatureTests {
         #expect(edge.maxX <= 1000 && abs(edge.width / edge.height - 4.0 / 3.0) < 0.001)
     }
 
+    /// A window shot taken with room around it loses the empty edges and keeps the faint shadow.
+    @Test func windowShotLosesItsEmptyEdges() throws {
+        let ctx = try #require(CGContext(data: nil, width: 300, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        // A barely visible shadow around an opaque window, both off in the top-left part of a larger empty picture.
+        ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.01))
+        ctx.fill(CGRect(x: 10, y: 60, width: 180, height: 120))
+        ctx.setFillColor(CGColor(srgbRed: 0.3, green: 0.3, blue: 0.3, alpha: 1))
+        ctx.fill(CGRect(x: 30, y: 80, width: 140, height: 80))
+        let image = try #require(ctx.makeImage())
+        let trimmed = try #require(ShotGeometry.trimmed(image))
+        #expect(trimmed.width == 180 && trimmed.height == 120)
+        // Nothing to cut, or nothing to show: no new picture.
+        #expect(ShotGeometry.trimmed(trimmed) == nil)
+        let empty = try #require(CGContext(data: nil, width: 20, height: 20, bitsPerComponent: 8, bytesPerRow: 0,
+                                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        #expect(ShotGeometry.trimmed(try #require(empty.makeImage())) == nil)
+    }
+
     @Test func fixedSizesAreInPixelsAndStayOnScreen() {
         let rect = ShotGeometry.rect(anchor: CGPoint(x: 100, y: 100), pointer: CGPoint(x: 110, y: 110), shape: .pixels(1280, 720),
                                      scale: 2, fromCentre: false, in: screen)

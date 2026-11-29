@@ -93,6 +93,9 @@ final class ShotSelector {
         window is ShotThumbnailPanel || window is ShotPinPanel || window is ShotSelectorWindow || window.level >= .screenSaver
     }
 
+    /// Room in points on every side of a window for macOS's shadow (about 56 to the sides, 38 above, 74 below).
+    private static let shadowRoom: CGFloat = 128
+
     /// One window on its own, through ScreenCaptureKit: nothing in front of it, not cut at a screen's edge, with
     /// macOS's shadow unless that is turned off in Settings. Nil when it can't be taken (then the frozen crop is used).
     static func captureWindow(_ id: CGWindowID) async -> (image: CGImage, scale: CGFloat)? {
@@ -102,16 +105,22 @@ final class ShotSelector {
             let filter = SCContentFilter(desktopIndependentWindow: window)
             let shadow = Prefs.bool(Prefs.shotWindowShadow)
             let scale = max(CGFloat(filter.pointPixelScale), 1)
-            // With the shadow the picture is larger than the window itself.
-            let size = shadow ? filter.contentRect.size : window.frame.size
+            // The filter's size leaves the shadow out, so a picture that size squeezed the window and its shadow in,
+            // smaller, with an empty strip on the right. With room to spare and no scaling up the window keeps its
+            // real size, and the empty edges are cut off afterwards.
+            let room = shadow ? shadowRoom * 2 : 0
+            let size = CGSize(width: window.frame.width + room, height: window.frame.height + room)
             let config = SCStreamConfiguration()
             config.width = max(Int((size.width * scale).rounded()), 1)
             config.height = max(Int((size.height * scale).rounded()), 1)
+            config.scalesToFit = false
             config.showsCursor = false
             config.captureResolution = .best
             config.ignoreShadowsSingleWindow = !shadow
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-            return (image, scale)
+            guard shadow else { return (image, scale) }
+            let trimmed = await Task.detached(priority: .userInitiated) { ShotGeometry.trimmed(image) }.value
+            return (trimmed ?? image, scale)
         } catch {
             ShotLog.write("window capture failed: \(error)")
             return nil
