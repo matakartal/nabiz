@@ -2,8 +2,9 @@
 import SwiftUI
 import UserNotifications
 
-/// A week at a glance, worked out from what Komuta already keeps: habits, the journal, meetings, spending, companies'
-/// work and decisions, and (for this week) the Mac and Claude Code. Nothing is stored for it.
+/// A week at a glance — the seven days up to today, or any seven before them — worked out from what Komuta already
+/// keeps: habits, the journal, meetings, spending, companies' work and decisions, and (for the latest week) the Mac
+/// and Claude Code. Nothing is stored for it.
 struct KomutaWeeklyPage: View {
     @State private var anchor = Date()
     private let calendar = Calendar.current
@@ -11,7 +12,9 @@ struct KomutaWeeklyPage: View {
     private enum Card: Hashable { case habits, journal, meetings, money, companies, mac }
 
     var body: some View {
-        let days = CalendarLayout.week(of: anchor, calendar: calendar)
+        // The seven days ending on `anchor`, so Sunday evening's report is the week just ending, whichever day weeks start on.
+        let last = calendar.startOfDay(for: anchor)
+        let days = (0..<7).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: last) }
         let summary = WeekSummary(days: days, calendar: calendar)
         KomutaScroll {
             HStack(alignment: .center, spacing: Theme.Spacing.m) {
@@ -57,7 +60,8 @@ struct KomutaWeeklyPage: View {
     }
 
     private func step(_ weeks: Int) {
-        anchor = calendar.date(byAdding: .weekOfYear, value: weeks, to: anchor) ?? anchor
+        let next = calendar.date(byAdding: .day, value: 7 * weeks, to: anchor) ?? anchor
+        anchor = min(next, Date())
     }
 
     private func range(_ days: [Date]) -> String {
