@@ -135,6 +135,8 @@ enum Prefs {
     static let clipboardDays = "clipboardDays"
     /// Bundle ids, comma separated, whose copies are never kept.
     static let clipboardExcluded = "clipboardExcluded"
+    /// Bundle ids "Speed up" never closes, comma separated.
+    static let boostNeverClose = "boostNeverClose"
     /// Return pastes into the app in front (needs Accessibility) instead of only copying.
     static let autoPaste = "autoPaste"
     static let launcherApps = "launcherApps"
@@ -334,7 +336,7 @@ enum Prefs {
             memoryAppCount: 5, cpuAppCount: 3,
             baseCurrency: defaultBaseCurrency, watchedCurrencies: "USD,EUR,GBP", aiBarAccount: AIFeatured.tightest,
             clipboardHotkey: true, clipboardEnabled: true, clipboardSave: true, clipboardLimit: 200, clipboardDays: 30,
-            clipboardExcluded: "", autoPaste: true, launcherApps: true, launcherClipboard: true, launcherShortcuts: true, launcherFiles: true, launcherWindows: true, launcherSearch: "g", snippetExpand: false, snippetPrefix: ";", windowHotkeys: false, windowGap: 0, hyperKey: false, hyperEscape: true, selectionBar: false, fileShelf: false, inputPerApp: false, inputLearn: true, inputHUD: true, inputDefault: "", inputSwitchKey: "",
+            clipboardExcluded: "", boostNeverClose: "", autoPaste: true, launcherApps: true, launcherClipboard: true, launcherShortcuts: true, launcherFiles: true, launcherWindows: true, launcherSearch: "g", snippetExpand: false, snippetPrefix: ";", windowHotkeys: false, windowGap: 0, hyperKey: false, hyperEscape: true, selectionBar: false, fileShelf: false, inputPerApp: false, inputLearn: true, inputHUD: true, inputDefault: "", inputSwitchKey: "",
             noteOnTop: true, noteHotkey: true, notesApp: "nabiz",
             pomodoroWork: 25, pomodoroShort: 5, pomodoroLong: 15, pomodoroLongEvery: 4, pomodoroAuto: true, pomodoroFocus: true,
             focusBlocked: "", focusHideOthers: false, focusHideDesktop: false, focusShortcutOn: "", focusShortcutOff: "", focusBlockSites: false, focusSites: "", mcpEnabled: false, mcpCommands: true, mcpNotes: true, mcpClipboard: false, mcpClipboardNow: false, mcpScreen: false, mcpScripts: false,

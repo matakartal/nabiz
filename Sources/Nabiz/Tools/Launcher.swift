@@ -1124,7 +1124,7 @@ final class LauncherModel {
 
     /// Extra words each command answers to, in both languages, so "kilit" and "lock" both find "Lock screen".
     private static let keywords: [String: String] = [
-        "cmd:panel": "panel nabız nabiz menu", "cmd:settings": "settings ayarlar preferences",
+        "cmd:panel": "panel nabız nabiz menu", "cmd:boost": "hızlandır hizlandir speed up boost hızlı yavaş slow ram bellek temizle free", "cmd:settings": "settings ayarlar preferences",
         "cmd:history": "history geçmiş grafik chart",
         "cmd:ai-chat": "ai chat sohbet claude codex gemini apple yapay zeka gpt", "cmd:ai-ask": "ai ask sor soru claude codex gemini yapay zeka", "cmd:clipboard": "clipboard pano history geçmiş kopyala",
         "cmd:note": "note not notes notlar yüzen floating", "cmd:note-new": "note not new yeni", "cmd:schedules": "schedule görev zamanla tasks",
@@ -1210,6 +1210,11 @@ final class LauncherModel {
                 if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create("") } else { NoteWindow.show(NoteStore.shared.create()) }
             },
             command("panel", "menubar.rectangle", L("Paneli aç", "Open the panel"), accessory: HotKey.label(.panel)) { HotKey.togglePanel() },
+            command("boost", "bolt", L("Hızlandır", "Speed up"), subtitle: L("boşta kalanları kapatır", "closes what sits idle")) {
+                guard let monitor = SettingsWindow.monitor else { return }
+                if !monitor.panelVisible { HotKey.togglePanel() }
+                BoostStore.shared.scan(monitor)
+            },
             command("history", "chart.xyaxis.line", L("Geçmiş grafikleri", "History charts")) { HistoryWindow.show() },
             command("settings", "gearshape", L("Nabız ayarları", "Nabız settings"), accessory: "⌘,") { SettingsWindow.show(nil) },
             command("schedules", "calendar.badge.clock", L("Zamanlanmış görevler", "Scheduled tasks")) { SettingsWindow.show(.schedules) },

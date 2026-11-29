@@ -25,12 +25,17 @@ struct ProcessGroup: Sendable, Identifiable {
     /// Share of the whole machine, 0...1.
     var cpu: Double = 0
     var count: Int = 0
+    /// Bytes written to disk per second since the last sample: an export or a download shows here.
+    var diskWrite: Double = 0
+    /// The group's processes, so a fact read per process (a sleep block, audio) can be tied to the app.
+    var pids: [pid_t] = []
 }
 
 /// Groups the current user's processes by app. Other users' processes (root daemons) are not readable without
 /// privileges and are skipped. Memory is the physical footprint, the number Activity Monitor shows.
 actor ProcessSampler {
     private var lastCPU: [pid_t: UInt64] = [:]
+    private var lastWritten: [pid_t: UInt64] = [:]
     private var lastTime: UInt64 = 0
     private var paths: [pid_t: String] = [:]
     private let timebase: (numer: UInt64, denom: UInt64) = {
@@ -45,6 +50,7 @@ actor ProcessSampler {
         let elapsed = lastTime == 0 ? 0 : Double(now - lastTime)
         var groups: [String: ProcessGroup] = [:]
         var seenCPU: [pid_t: UInt64] = [:]
+        var seenWritten: [pid_t: UInt64] = [:]
         var seenPaths: [pid_t: String] = [:]
 
         for pid in allPIDs() where pid > 0 {
@@ -63,16 +69,33 @@ actor ProcessSampler {
             if elapsed > 0, let previous = lastCPU[pid], cpuNanos >= previous {
                 share = Double(cpuNanos - previous) / elapsed / cores
             }
+            seenWritten[pid] = usage.ri_diskio_byteswritten
+            var written = 0.0
+            if elapsed > 0, let previous = lastWritten[pid], usage.ri_diskio_byteswritten >= previous {
+                written = Double(usage.ri_diskio_byteswritten - previous) / (elapsed / 1e9)
+            }
 
-            let info = Self.classify(path)
+            var info = Self.classify(path)
+            // WebKit and other XPC helpers run outside the app they work for: a Safari tab playing video is
+            // Safari's work, so its CPU and memory count there (as in Activity Monitor).
+            if info.kind == .tool, path.contains(".xpc/") {
+                let owner = LiveActivity.responsible(for: pid)
+                if owner != pid, let ownerPath = paths[owner] ?? Self.path(of: owner) {
+                    let ownerInfo = Self.classify(ownerPath)
+                    if ownerInfo.kind == .app { info = ownerInfo }
+                }
+            }
             var group = groups[info.id] ?? ProcessGroup(id: info.id, name: info.name, kind: info.kind, bundlePath: info.bundlePath)
             group.memory += usage.ri_phys_footprint
             group.cpu += share
             group.count += 1
+            group.diskWrite += written
+            group.pids.append(pid)
             groups[info.id] = group
         }
 
         lastCPU = seenCPU
+        lastWritten = seenWritten
         paths = seenPaths
         lastTime = now
         return Array(groups.values)

@@ -575,6 +575,7 @@ struct AdvicePage: View {
                            "The firewall ships off on macOS and is rarely needed behind a home router. Turn it on here if you often work on public Wi‑Fi."))
             }
             .disabled(!showAdvice || !AdviceKind.security.isOn)
+            BoostNeverCloseSection()
             SettingsSection("advice.hidden") {
                 HStack {
                     Text(hidden == 0 ? L("Gizlenen öneri yok", "No hidden suggestions") : L("\(hidden) öneri gizli", "\(hidden) hidden"))
@@ -591,6 +592,49 @@ struct AdvicePage: View {
         }
         .formStyle(.grouped)
         .onAppear { hidden = AdviceSnooze.count }
+    }
+}
+
+/// The apps "Speed up" (and the suggestions' Quit) never close.
+struct BoostNeverCloseSection: View {
+    @AppStorage(Prefs.boostNeverClose) private var list = ""
+
+    var body: some View {
+        SettingsSection("advice.boost") {
+            ForEach(bundles, id: \.self) { bundle in
+                HStack {
+                    Text(verbatim: appName(bundle))
+                    Spacer()
+                    Button { save(bundles.filter { $0 != bundle }) } label: { Image(systemName: "minus.circle") }
+                        .buttonStyle(TextButtonStyle(color: Theme.textMuted))
+                        .accessibilityLabel(L("Listeden çıkar", "Remove from the list"))
+                }
+            }
+            Button { add() } label: { Label(L("Uygulama ekle…", "Add an app…"), systemImage: "plus") }
+        } header: {
+            SectionTitle(L("Hızlandır: hiç kapatma", "Speed up: never close"))
+        } footer: {
+            Footnote(L("Hızlandır yalnızca 2 saattir kullanmadığın, 300 MB'tan fazla bellek tutan ve son 10 dakikada hiçbir iş yapmayan uygulamaları kapatır: ses çalan, mikrofonu açık olan, ekranda görünen, uykuyu engelleyen (dışa aktarma, indirme, build) ya da bir komut çalıştıranlar açık kalır. Finder, Claude ve şifre uygulamaları da hiç kapatılmaz.",
+                       "Speed up only closes apps you haven't used for 2 hours that hold over 300 MB and did no work in the last 10 minutes: apps playing sound, using the microphone, showing on screen, keeping the Mac awake (an export, a download, a build) or running a command stay open. Finder, Claude and password apps are never closed either."))
+        }
+    }
+
+    private var bundles: [String] { list.split(separator: ",").map(String.init) }
+    private func save(_ bundles: [String]) { list = bundles.joined(separator: ",") }
+
+    private func appName(_ bundle: String) -> String {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)
+            .map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? bundle
+    }
+
+    private func add() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowsMultipleSelection = true
+        NSApp.activate()
+        guard panel.runModal() == .OK else { return }
+        save(Array(Set(bundles + panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier })).sorted())
     }
 }
 

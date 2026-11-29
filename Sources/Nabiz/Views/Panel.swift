@@ -310,6 +310,7 @@ private struct StatusSection: View {
                 }
                 .help(monitor.security.map { ($0.on ? "✓ " : "✗ ") + $0.title }.joined(separator: "\n"))
             }
+            BoostRows(monitor: monitor)
         }
     }
 

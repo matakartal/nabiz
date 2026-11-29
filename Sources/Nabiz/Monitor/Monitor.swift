@@ -98,6 +98,8 @@ final class Monitor {
     private(set) var busySince: Date?
     /// When memory pressure left normal; a short spike isn't worth a suggestion.
     private(set) var tightSince: Date?
+    /// What apps are doing right now; read only while a suggestion may offer to quit one.
+    @ObservationIgnored private var live: LiveActivity?
     /// Bumped when a suggestion is hidden, so the panel redraws without waiting for the next sample.
     private(set) var adviceRevision = 0
     @ObservationIgnored private var securityAt: Date?
@@ -155,6 +157,15 @@ final class Monitor {
         // With the panel closed, the per-app scan (the heaviest part) runs every sixth tick: enough for suggestions.
         if panelVisible || groups.isEmpty || ticks % 6 == 0 {
             groups = await processSampler.sample()
+            ActivityTracker.shared.record(groups)
+            // What apps are doing, read only while a suggestion may offer to quit one, so it never offers to quit
+            // an app that is exporting, playing or running a build.
+            let swapHigh = snapshot.swapTotal > 0 && snapshot.swapFraction > 0.6 && snapshot.swapUsed >= 2 << 30
+            if busySince != nil || tightSince != nil || swapHigh || snapshot.thermal >= ProcessInfo.ThermalState.serious.rawValue {
+                live = await Task.detached(priority: .utility) { LiveActivity.read() }.value
+            } else {
+                live = nil
+            }
         }
         network = await networkSampler.sample()
         if panelVisible {
@@ -286,24 +297,29 @@ final class Monitor {
 
         // Heat: name what works the Mac hardest, with a Quit for it.
         let busiest = groups.filter { $0.kind == .app && $0.cpu > 0.15 }.sorted { $0.cpu > $1.cpu }.first(where: canQuit)
+        // Named either way, but offered to quit only when it isn't doing something the user wants (an export, a
+        // call, a build); then the reason shows instead of the button.
+        let busiestWork = busiest.flatMap(workReason)
+        let busiestFix = busiestWork == nil ? busiest.map { Fix.quit($0) } : nil
+        let busiestNote = busiestWork.map { " · " + $0.text } ?? ""
         let hot = s.thermal >= ProcessInfo.ThermalState.serious.rawValue
         if hot {
             list.append(Advice(.thermal, title: L("Mac ısınıyor", "Your Mac is hot"),
                                detail: busiest.map { L("En çok \($0.name) yoruyor (\(Format.percent($0.cpu)))",
-                                                       "\($0.name) works it hardest (\(Format.percent($0.cpu)))") }
+                                                       "\($0.name) works it hardest (\(Format.percent($0.cpu)))") + busiestNote }
                                    ?? L("İşlemci yavaşlatılıyor.", "The CPU is being throttled."),
                                level: s.thermal >= ProcessInfo.ThermalState.critical.rawValue ? .danger : .warning,
-                               fix: busiest.map { .quit($0) }))
+                               fix: busiestFix))
         }
 
         // CPU pinned for two minutes (and not already covered by the heat suggestion).
         if !hot, let since = busySince, now.timeIntervalSince(since) >= 120 {
             let minutes = Int(now.timeIntervalSince(since) / 60)
             list.append(Advice(.cpu, title: L("İşlemci \(minutes) dakikadır yoğun", "CPU busy for \(minutes) minutes"),
-                               detail: busiest.map { L("En çok \($0.name) kullanıyor (\(Format.percent($0.cpu))).",
-                                                       "\($0.name) uses the most (\(Format.percent($0.cpu))).") }
+                               detail: busiest.map { L("En çok \($0.name) kullanıyor (\(Format.percent($0.cpu)))",
+                                                       "\($0.name) uses the most (\(Format.percent($0.cpu)))") + busiestNote }
                                    ?? L("Pil daha hızlı biter, fan çalışabilir.", "The battery drains faster and the fan may spin."),
-                               level: .warning, fix: busiest.map { .quit($0) }))
+                               level: .warning, fix: busiestFix))
         }
 
         if let free = s.diskFree, free < 10 << 30 {
@@ -474,6 +490,19 @@ final class Monitor {
 
     func canQuit(_ group: ProcessGroup) -> Bool { !runningApps(for: group).isEmpty }
 
+    /// Why a suggestion shouldn't offer to quit this app: it's in front, on the never-close list, or working
+    /// (microphone, sound, a sleep block, a job it started). nil when nothing says so or it wasn't read.
+    func workReason(_ group: ProcessGroup) -> KeepReason? {
+        let apps = runningApps(for: group)
+        if apps.contains(where: { BoostRules.isProtected($0.bundleIdentifier) }) { return .protected }
+        if apps.contains(where: \.isActive) { return .inFront }
+        guard let live else { return nil }
+        return live.busyReason(pids: Set(group.pids), main: apps.first?.processIdentifier, bundle: group.bundlePath)
+    }
+
+    /// Can be quit and isn't working.
+    private func quittable(_ group: ProcessGroup) -> Bool { canQuit(group) && workReason(group) == nil }
+
     func quit(_ group: ProcessGroup) {
         runningApps(for: group).forEach { $0.terminate() }
         Task {
@@ -509,7 +538,7 @@ final class Monitor {
             return (.quitDocker, L("Docker boşta \(size) kullanıyor.", "Docker sits idle using \(size)."))
         }
         let apps = groups.filter { $0.kind == .app && $0.memory >= 1 << 30 }.sorted { $0.memory > $1.memory }
-        if let app = apps.first(where: canQuit) {
+        if let app = apps.first(where: quittable) {
             let size = Format.bytes(app.memory)
             return (.quit(app), L("En çok \(app.name) kullanıyor (\(size)).", "\(app.name) uses the most (\(size))."))
         }
@@ -521,7 +550,15 @@ final class Monitor {
         case .shutdownSimulators:
             shutdownAllSimulators()
         case .quit(let group):
-            quit(group)
+            // Checked again right before quitting: it may have started an export or a call since the suggestion.
+            Task {
+                live = await Task.detached(priority: .userInitiated) { LiveActivity.read() }.value
+                if let reason = workReason(group) {
+                    Monitor.panelActions.flash(L("\(group.name) açık bırakıldı: \(reason.text)", "\(group.name) left open: \(reason.text)"))
+                } else {
+                    quit(group)
+                }
+            }
         case .openClaude:
             guard let path = ProcessSampler.claudeApp else { return }
             NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration())

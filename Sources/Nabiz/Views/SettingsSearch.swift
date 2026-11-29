@@ -234,6 +234,7 @@ enum SettingsIndex {
         .init(.advice, "advice.show", "Panelde önerileri göster", "Show suggestions in the panel", "öneri tavsiye advice"),
         .init(.advice, "advice.kinds", "Ne zaman öneri gelsin", "When to suggest", "bellek ısı disk pil memory heat"),
         .init(.advice, "advice.security", "Güvenlik kontrolleri", "Security checks", "güvenlik duvarı firewall filevault gatekeeper sip"),
+        .init(.advice, "advice.boost", "Hızlandır: hiç kapatma", "Speed up: never close", "hızlandır speed up boost kapatma never close uygulama app"),
         .init(.advice, "advice.hidden", "Gizlenen önerileri geri getir", "Bring hidden suggestions back", "hide restore"),
         // Ask AI
         .init(.ai, "ai.ask", "Başlatıcıda AI'a sor", "Ask AI in the launcher", "soru question ?"),

@@ -73,6 +73,46 @@ enum ProcInfo {
         return ports.map { ListeningSocket(port: $0.key, everyInterface: $0.value) }.sorted { $0.port < $1.port }
     }
 
+    /// Open TCP connections (not listening sockets). A dev server with a browser tab open keeps one for live reload.
+    static func connectionCount(_ pid: pid_t) -> Int {
+        let size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard size > 0 else { return 0 }
+        let stride = MemoryLayout<proc_fdinfo>.stride
+        var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(size) / stride + 16)
+        let bytes = fds.withUnsafeMutableBytes { proc_pidinfo(pid, PROC_PIDLISTFDS, 0, $0.baseAddress, Int32($0.count)) }
+        guard bytes > 0 else { return 0 }
+        var count = 0
+        for fd in fds.prefix(Int(bytes) / stride) where fd.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) {
+            var socket = socket_fdinfo()
+            let socketSize = Int32(MemoryLayout<socket_fdinfo>.size)
+            guard proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDSOCKETINFO, &socket, socketSize) == socketSize,
+                  socket.psi.soi_kind == SOCKINFO_TCP, socket.psi.soi_proto.pri_tcp.tcpsi_state == TSI_S_ESTABLISHED else { continue }
+            count += 1
+        }
+        return count
+    }
+
+    /// CPU time used so far (user + system), in nanoseconds; nil when the process can't be read.
+    static func cpuNanos(_ pid: pid_t) -> UInt64? {
+        var usage = rusage_info_v4()
+        let ok = withUnsafeMutablePointer(to: &usage) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
+        }
+        guard ok == 0 else { return nil }
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return (usage.ri_user_time + usage.ri_system_time) * UInt64(info.numer) / UInt64(max(info.denom, 1))
+    }
+
+    /// Every process's parent, for walking what an app has started.
+    static func parents() -> [pid_t: pid_t] {
+        var result: [pid_t: pid_t] = [:]
+        for pid in allPIDs() where pid > 0 {
+            if let info = bsdInfo(pid) { result[pid] = pid_t(info.pbi_ppid) }
+        }
+        return result
+    }
+
     private static func isAnyAddress(_ ini: in_sockinfo) -> Bool {
         if ini.insi_vflag & UInt8(INI_IPV4) != 0 && ini.insi_vflag & UInt8(INI_IPV6) == 0 {
             return ini.insi_laddr.ina_46.i46a_addr4.s_addr == 0

@@ -52,6 +52,10 @@
 - **VoiceOver and Reduce Motion** across the screenshot and recording editors, the timeline and the recording bar.
 - **Old chats tidy themselves:** AI chats you haven't used for 30 days (7, 14, 90 or never in Settings → AI → Chat) go
   to the archive; pinned chats, chats in a folder and unread ones stay. Writing in an archived chat brings it back.
+- **Speed up:** one tap in the panel (or "speed up" in the launcher) closes apps you haven't used for 2 hours that
+  hold over 300 MB and did no work in the last 10 minutes; apps on your never-close list stay. Suggestions no longer
+  offer to quit an app that is exporting, playing sound, on a call or running a build, and check again right before
+  quitting. Web pages' helper processes count towards their browser, as in Activity Monitor.
 
 ## 1.12.0
 
