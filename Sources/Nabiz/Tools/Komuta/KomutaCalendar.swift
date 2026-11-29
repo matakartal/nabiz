@@ -221,13 +221,17 @@ struct KomutaCalendarBar: View {
                 }
                 .disabled(!agenda.authorized || agenda.writable.isEmpty)
                 BarMenu(symbol: "ellipsis", help: L("Daha fazla", "More")) {
-                    if !agenda.calendars.isEmpty {
-                        Section(L("Gösterilen takvimler", "Calendars shown")) {
-                            ForEach(agenda.calendars, id: \.id) { calendar in
+                    // The calendars to show, under the account each comes from.
+                    ForEach(agenda.accounts) { account in
+                        Section(account.title == account.kind ? account.title : "\(account.title) · \(account.kind)") {
+                            ForEach(agenda.calendars.filter { account.calendars.contains($0.id) }, id: \.id) { calendar in
                                 Toggle(calendar.title, isOn: shown(calendar.id))
                             }
                         }
-                        Divider()
+                    }
+                    if !agenda.accounts.isEmpty { Divider() }
+                    Button(L("Google ya da başka bir hesap ekle…", "Add Google or another account…"), systemImage: "person.crop.circle.badge.plus") {
+                        agenda.addAccount()
                     }
                     Button(L("Takvim uygulamasını aç", "Open Calendar"), systemImage: "calendar") { agenda.openInCalendar() }
                     Button(L("Takvim ayarları…", "Calendar settings…"), systemImage: "gearshape") { SettingsWindow.show(.calendar) }
@@ -327,8 +331,8 @@ private struct CalendarAccess: View {
             Image(systemName: "calendar").font(Theme.title).foregroundStyle(Theme.textMuted)
             Text(denied ? L("Takvim izni kapalı", "No calendar access") : L("Takvimini bağla", "Connect your calendar"))
                 .font(Theme.bodyStrong).foregroundStyle(Theme.text)
-            Text(L("Hafta, ay, gün ve liste görünümü; toplantıya tek tıkla katılma, boş zamanların ve buradan etkinlik ekleme. Takvimin bu Mac'te kalır.",
-                   "Week, month, day and list views; join a call in one click, see your free time and add events from here. Your calendar stays on this Mac."))
+            Text(L("Hafta, ay, gün ve liste görünümü; toplantıya tek tıkla katılma, boş zamanların ve buradan etkinlik ekleme. Mac'e eklediğin Google, iCloud ve Outlook takvimlerinin hepsi burada görünür; takvimin bu Mac'te kalır.",
+                   "Week, month, day and list views; join a call in one click, see your free time and add events from here. Every Google, iCloud and Outlook calendar on your Mac shows here; your calendar stays on this Mac."))
                 .font(Theme.small).foregroundStyle(Theme.textMuted).multilineTextAlignment(.center)
                 .frame(maxWidth: Theme.komutaColumn * 1.5)
             if denied {
@@ -890,6 +894,7 @@ private struct CalendarSide: View {
                     PanelRow(icon: .symbol("calendar"), title: L("Etkinlik", "Events")) { _ in Value("\(visible.count)") }
                     PanelRow(icon: .symbol("person.2"), title: L("Toplantıda", "In meetings")) { _ in Value(CalendarLayout.duration(meetingTime)) }
                 }
+                CalendarAccounts()
             }
             .padding(Theme.Spacing.l)
         }
@@ -951,6 +956,36 @@ private struct CalendarSide: View {
     private func slotText(_ slot: DateInterval) -> String {
         let style = Date.FormatStyle(date: .omitted, time: .shortened).locale(Format.locale)
         return "\(slot.start.formatted(style))–\(slot.end.formatted(style))"
+    }
+}
+
+/// Where the calendars come from, and the way to add Google (or Outlook, Exchange) through the Mac's Internet Accounts.
+private struct CalendarAccounts: View {
+    private let agenda = CalendarAgenda.shared
+
+    var body: some View {
+        KomutaCard(L("Hesaplar", "Accounts")) {
+            ForEach(agenda.accounts) { account in
+                PanelRow(icon: .symbol(symbol(account.kind)), title: account.title,
+                         subtitle: account.title == account.kind ? nil : account.kind) { _ in
+                    Value(L("\(account.calendars.count) takvim", "\(account.calendars.count) \(account.calendars.count == 1 ? "calendar" : "calendars")"))
+                }
+            }
+            PanelRow(icon: .symbol("person.crop.circle.badge.plus"), title: L("Google hesabı ekle…", "Add a Google account…"),
+                     subtitle: L("ya da Outlook, Exchange", "or Outlook, Exchange"), titleColor: Theme.textMuted,
+                     action: { agenda.addAccount() }) { _ in EmptyView() }
+                .help(L("Sistem Ayarları → İnternet Hesapları açılır. Hesabı ekleyip Takvimler'i açınca burada görünür; eklediğin etkinlikler de oraya gider.",
+                        "Opens System Settings → Internet Accounts. Add the account with Calendars on and it shows here; events you add go there too."))
+        }
+    }
+
+    private func symbol(_ kind: String) -> String {
+        switch kind {
+        case "iCloud": "icloud"
+        case "Google": "g.circle"
+        case "Exchange": "envelope.circle"
+        default: "calendar.circle"
+        }
     }
 }
 
@@ -1039,7 +1074,8 @@ private struct CalendarNewEventSheet: View {
             }
             Picker(L("Takvim", "Calendar"), selection: $calendarID) {
                 ForEach(agenda.writable, id: \.id) { calendar in
-                    Text(verbatim: calendar.title).tag(Optional(calendar.id))
+                    let account = agenda.account(of: calendar.id)?.title
+                    Text(verbatim: account.map { "\(calendar.title) · \($0)" } ?? calendar.title).tag(Optional(calendar.id))
                 }
             }
             if let problem {

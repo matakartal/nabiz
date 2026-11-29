@@ -39,6 +39,24 @@ final class CalendarAgenda {
     private(set) var writable: [(id: String, title: String, color: Color)] = []
     /// Bumped whenever the calendars change, so views showing other days read them again.
     private(set) var revision = 0
+    /// The accounts the calendars come from (iCloud, Google, Exchange…), as the Mac's Internet Accounts have them.
+    private(set) var accounts: [Account] = []
+
+    struct Account: Identifiable, Equatable {
+        let id: String
+        let title: String
+        /// "iCloud", "Google", "Exchange", "On My Mac"…
+        let kind: String
+        let calendars: [String]
+    }
+
+    /// System Settings → Internet Accounts, where a Google (or Outlook, Exchange) account adds its calendars to the Mac.
+    func addAccount() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension") { NSWorkspace.shared.open(url) }
+    }
+
+    /// The account a calendar belongs to, by its id.
+    func account(of calendarID: String) -> Account? { accounts.first { $0.calendars.contains(calendarID) } }
     @ObservationIgnored private let store = EKEventStore()
     @ObservationIgnored private var observer: NSObjectProtocol?
     @ObservationIgnored private var loadedAt: Date?
@@ -96,6 +114,7 @@ final class CalendarAgenda {
         revision += 1
         let all = store.calendars(for: .event).sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
         calendars = all.map { ($0.calendarIdentifier, $0.title, Color(nsColor: $0.color)) }
+        accounts = Self.accounts(all)
         writable = all.filter(\.allowsContentModifications).map { ($0.calendarIdentifier, $0.title, Color(nsColor: $0.color)) }
         let today = events(from: Date(), to: Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))!)
         if today.contains(where: { !$0.allDay }) {
@@ -133,6 +152,37 @@ final class CalendarAgenda {
                       notes: event.notes.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 },
                       eventID: event.eventIdentifier)
             }
+    }
+
+    /// The calendars grouped by the account they come from, in the order the accounts first appear.
+    private static func accounts(_ calendars: [EKCalendar]) -> [Account] {
+        var order: [String] = []
+        var found: [String: (source: EKSource, calendars: [String])] = [:]
+        for calendar in calendars {
+            guard let source = calendar.source else { continue }
+            let id = source.sourceIdentifier
+            if found[id] == nil { order.append(id); found[id] = (source, []) }
+            found[id]?.calendars.append(calendar.calendarIdentifier)
+        }
+        return order.compactMap { id in
+            guard let entry = found[id] else { return nil }
+            return Account(id: id, title: entry.source.title, kind: kind(entry.source.sourceType, title: entry.source.title), calendars: entry.calendars)
+        }
+    }
+
+    /// What kind of account a source is; a CalDAV one named after Google or Gmail is Google's.
+    nonisolated static func kind(_ type: EKSourceType, title: String) -> String {
+        switch type {
+        case .mobileMe: return "iCloud"
+        case .exchange: return "Exchange"
+        case .local: return L("Bu Mac", "On My Mac")
+        case .subscribed: return L("Abonelik", "Subscribed")
+        case .birthdays: return L("Doğum günleri", "Birthdays")
+        case .calDAV:
+            let lower = title.lowercased()
+            return lower.contains("google") || lower.contains("gmail") ? "Google" : "CalDAV"
+        @unknown default: return L("Hesap", "Account")
+        }
     }
 
     /// Meetings the user said no to stay out of the way.

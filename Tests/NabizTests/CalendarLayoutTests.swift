@@ -1,4 +1,5 @@
 // Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
+import EventKit
 import Foundation
 import Testing
 @testable import Nabiz
@@ -56,6 +57,14 @@ struct CalendarLayoutTests {
         // 12:00–12:15 is too short to count.
         #expect(free.map(\.start) == [date(30, 9), date(30, 13)])
         #expect(free.map(\.end) == [date(30, 10), date(30, 18)])
+    }
+
+    @Test func accountsAreNamedByKind() {
+        #expect(CalendarAgenda.kind(.mobileMe, title: "iCloud") == "iCloud")
+        #expect(CalendarAgenda.kind(.calDAV, title: "Google") == "Google")
+        #expect(CalendarAgenda.kind(.calDAV, title: "someone@gmail.com") == "Google")
+        #expect(CalendarAgenda.kind(.calDAV, title: "Fastmail") == "CalDAV")
+        #expect(CalendarAgenda.kind(.exchange, title: "Work") == "Exchange")
     }
 
     @Test func aFullDayHasNoFreeTime() {
