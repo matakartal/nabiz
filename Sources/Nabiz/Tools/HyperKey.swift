@@ -66,8 +66,9 @@ final class HyperKey {
     /// Escape for a quick tap of Caps Lock alone.
     fileprivate func tapped() {
         guard !used, Date().timeIntervalSince(pressedAt) < 0.35 else { return }
+        // Two taps switch the keyboard; then a single tap is nothing, not Escape.
         if Prefs.string(Prefs.inputSwitchKey) == "capsLock" {
-            KeyboardLanguage.shared.switchKeyboard()
+            KeyboardLanguage.shared.tapped()
             return
         }
         guard Prefs.bool(Prefs.hyperEscape) else { return }

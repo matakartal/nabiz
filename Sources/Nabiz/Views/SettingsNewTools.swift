@@ -74,14 +74,14 @@ struct KeyboardLanguageSection: View {
 
     var body: some View {
         SettingsSection("shortcuts.keyboard") {
-            Picker(L("Tek tuşla klavye değiştir", "Switch keyboard with one key"), selection: Binding(get: { switchKey }, set: { key in
+            Picker(L("Klavye dilini değiştir", "Switch keyboard"), selection: Binding(get: { switchKey }, set: { key in
                 switchKey = key
                 if !key.isEmpty && !Paster.isTrusted { Paster.requestTrust() }
             })) {
                 Text(L("Kapalı", "Off")).tag("")
-                Text(L("Sağ ⌘'ye tek bas", "Tap right ⌘")).tag("rightCommand")
-                Text(L("Sağ ⌥'ye tek bas", "Tap right ⌥")).tag("rightOption")
-                Text(L("Caps Lock'a tek bas (Hyper açıkken)", "Tap Caps Lock (with Hyper on)")).tag("capsLock")
+                Text(L("Sağ ⌘'ye iki kez bas", "Double-tap right ⌘")).tag("rightCommand")
+                Text(L("Sağ ⌥'ye iki kez bas", "Double-tap right ⌥")).tag("rightOption")
+                Text(L("Caps Lock'a iki kez bas (Hyper açıkken)", "Double-tap Caps Lock (with Hyper on)")).tag("capsLock")
             }
             if switchKey == "capsLock" && !hyper {
                 Text(L("Bunun için aşağıdaki Hyper tuşunu aç.", "Turn on the Hyper key below for this."))
@@ -143,8 +143,8 @@ struct KeyboardLanguageSection: View {
         } header: {
             SectionTitle(L("Klavye dili", "Keyboard language"))
         } footer: {
-            Footnote(L("Seçtiğin tuşa tek başına basıp bırakınca klavye bir önceki dile geçer (Türkçe Q ↔ ABC); o tuşla yaptığın kısayollar eskisi gibi çalışır. Uygulamaya göre değişim açıksa: bir uygulamaya geçince klavye o uygulamada en son kullandığın dile ya da sabitlediğine döner: Xcode'da ABC, Mesajlar'da Türkçe Q. Yalnızca hangi uygulamada hangi klavyenin kullanıldığı bu Mac'te tutulur; yazdıkların okunmaz. Şifre alanlarının kendiliğinden geçtiği ABC öğrenilmez. Başlatıcıda \"klavye\" yaz; \"Klavye dilini değiştir\"e ⌘K ile kısayol verebilirsin (Caps Lock + Boşluk gibi).",
-                       "Tap the key you picked on its own and the keyboard goes to the one before (Turkish Q ↔ ABC); shortcuts with that key work as before. With per-app switching on: switch to an app and the keyboard goes back to the one you last used there, or the one you pinned: ABC in Xcode, Turkish Q in Messages. Only which keyboard each app used is kept, on this Mac; nothing you type is read. The ABC a password field switches to by itself is never learned. Type \"keyboard\" in the launcher; give \"Switch keyboard\" a shortcut with ⌘K (Caps Lock + Space, say)."))
+            Footnote(L("Seçtiğin tuşa tek başına art arda iki kez basınca klavye bir önceki dile geçer (Türkçe Q ↔ ABC); tek basış ve o tuşla yaptığın kısayollar eskisi gibi çalışır. Uygulamaya göre değişim açıksa: bir uygulamaya geçince klavye o uygulamada en son kullandığın dile ya da sabitlediğine döner: Xcode'da ABC, Mesajlar'da Türkçe Q. Yalnızca hangi uygulamada hangi klavyenin kullanıldığı bu Mac'te tutulur; yazdıkların okunmaz. Şifre alanlarının kendiliğinden geçtiği ABC öğrenilmez. Başlatıcıda \"klavye\" yaz; \"Klavye dilini değiştir\"e ⌘K ile kısayol verebilirsin (Caps Lock + Boşluk gibi).",
+                       "Tap the key you picked twice in a row on its own and the keyboard goes to the one before (Turkish Q ↔ ABC); a single tap and shortcuts with that key work as before. With per-app switching on: switch to an app and the keyboard goes back to the one you last used there, or the one you pinned: ABC in Xcode, Turkish Q in Messages. Only which keyboard each app used is kept, on this Mac; nothing you type is read. The ABC a password field switches to by itself is never learned. Type \"keyboard\" in the launcher; give \"Switch keyboard\" a shortcut with ⌘K (Caps Lock + Space, say)."))
         }
     }
 

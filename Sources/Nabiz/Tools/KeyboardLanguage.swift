@@ -68,8 +68,10 @@ final class KeyboardLanguage {
     @ObservationIgnored private var watchedKey = ""
     /// When the switch key went down with nothing else held; a tap is it coming up again soon, with no key between.
     @ObservationIgnored private var downAt: Date?
+    /// The first of two taps; the second within 0.4 s switches.
+    @ObservationIgnored private var firstTap: Date?
 
-    /// Right ⌘ or right ⌥ tapped alone switches the keyboard (Caps Lock is the Hyper key's to watch).
+    /// Right ⌘ or right ⌥ tapped twice alone switches the keyboard (Caps Lock is the Hyper key's to watch).
     private func updateSwitchKey() {
         let key = Prefs.string(Prefs.inputSwitchKey)
         let wanted = ["rightCommand", "rightOption"].contains(key) && AXIsProcessTrusted() ? key : ""
@@ -92,14 +94,26 @@ final class KeyboardLanguage {
         }) { keyMonitors.append(local) }
     }
 
+    /// A tap of the switch key; the second one in a row switches. One tap alone does nothing, so the key stays usable.
+    func tapped() {
+        if let firstTap, Date().timeIntervalSince(firstTap) < 0.4 {
+            self.firstTap = nil
+            switchKeyboard()
+        } else {
+            firstTap = Date()
+        }
+    }
+
     private func key(_ type: NSEvent.EventType, code: UInt16, flags: NSEvent.ModifierFlags) {
         guard type == .flagsChanged else {
             downAt = nil
+            firstTap = nil
             return
         }
         let (wantedCode, modifier): (Int, NSEvent.ModifierFlags) = watchedKey == "rightOption" ? (kVK_RightOption, .option) : (kVK_RightCommand, .command)
         guard Int(code) == wantedCode else {
             downAt = nil
+            firstTap = nil
             return
         }
         let held = flags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .function, .numericPad])
@@ -107,7 +121,7 @@ final class KeyboardLanguage {
             downAt = Date()
         } else if held.isEmpty, let downAt, Date().timeIntervalSince(downAt) < 0.4 {
             self.downAt = nil
-            switchKeyboard()
+            tapped()
         } else {
             downAt = nil
         }

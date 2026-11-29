@@ -15,8 +15,8 @@
 - **Selection bar:** select text with the mouse in any app and a small bar appears over it — copy, search the web,
   open the link, the answer to a sum, translate, ask AI, or change its case in place. Never in password fields.
   Settings → Clipboard, off by default.
-- **One key for the keyboard language:** tap right ⌘, right ⌥ or Caps Lock (with the Hyper key) on its own to go
-  back and forth between your two keyboards, Turkish Q ↔ ABC (Settings → Shortcuts → Keyboard language, off by
+- **Double-tap for the keyboard language:** tap right ⌘, right ⌥ or Caps Lock (with the Hyper key) twice on its own
+  to go back and forth between your two keyboards, Turkish Q ↔ ABC (Settings → Shortcuts → Keyboard language, off by
   default). Shortcuts with that key work as before.
 - **Keyboard language per app** (off by default): switch to an app and the keyboard goes back to the one you last used there (ABC in
   Xcode, Turkish Q in Messages), or to one you pinned for it, with a small label by the cursor saying which. A
