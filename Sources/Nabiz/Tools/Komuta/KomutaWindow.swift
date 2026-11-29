@@ -82,11 +82,11 @@ enum KomutaGroup: String, CaseIterable, Identifiable {
 
 /// One page of Komuta: the fixed ones in the sidebar's order, then each company and product you add.
 enum KomutaPage: Hashable, Identifiable {
-    case overview, habits, reading, calendar, goals, dates, journal, budget, companies, health, apps, developer, history, markets, chat, ai
+    case overview, chat, notes, todos, habits, reading, calendar, goals, dates, journal, budget, companies, health, apps, developer, history, markets, ai
     case company(UUID)
     case product(UUID, UUID)
 
-    static let fixed: [KomutaPage] = [.overview, .chat, .habits, .reading, .calendar, .goals, .dates, .journal, .budget, .companies,
+    static let fixed: [KomutaPage] = [.overview, .chat, .notes, .todos, .habits, .reading, .calendar, .goals, .dates, .journal, .budget, .companies,
                                        .health, .apps, .developer, .history, .markets, .ai]
 
     /// The name `--komuta <name>` takes.
@@ -107,6 +107,8 @@ enum KomutaPage: Hashable, Identifiable {
         case .history: "history"
         case .markets: "markets"
         case .chat: "chat"
+        case .notes: "notes"
+        case .todos: "todos"
         case .ai: "ai"
         case .company: "company"
         case .product: "product"
@@ -129,7 +131,7 @@ enum KomutaPage: Hashable, Identifiable {
     var group: KomutaGroup? {
         switch self {
         // The chat sits at the top with the overview, used as often as it is.
-        case .overview, .chat: nil
+        case .overview, .chat, .notes, .todos: nil
         case .habits, .reading, .calendar, .goals, .dates, .journal, .budget: .life
         case .companies, .company, .product: .companies
         case .health, .apps, .developer, .history: .mac
@@ -155,6 +157,8 @@ enum KomutaPage: Hashable, Identifiable {
         case .history: L("Geçmiş", "History")
         case .markets: L("Piyasalar", "Markets")
         case .chat: L("Sohbet", "Chat")
+        case .notes: L("Notlar", "Notes")
+        case .todos: L("Yapılacaklar", "To-dos")
         case .ai: L("Limitler ve kullanım", "Limits and usage")
         case .company(let id): CompanyStore.shared.company(id)?.name ?? L("Şirket", "Company")
         case .product(let company, let id): CompanyStore.shared.product(id, in: company)?.name ?? L("Ürün", "Product")
@@ -169,7 +173,8 @@ enum KomutaPage: Hashable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .overview, .reading, .chat, .company, .product: ""
+        case .overview, .reading, .chat, .notes, .company, .product: ""
+        case .todos: L("Her nottaki yapılacaklar bir arada; burada işaretle, notunda da işaretlensin.", "Every note's to-dos together; tick one here and it's ticked in its note.")
         case .habits: L("Bugün ne yaptın, son bir yılın ızgarası.", "What you did today, and a year of days.")
         case .calendar: L("Önümüzdeki yedi gün.", "The next seven days.")
         case .goals: L("Ne kadar yol aldın, ne kadar kaldı.", "How far you've got, and how far to go.")
@@ -204,6 +209,8 @@ enum KomutaPage: Hashable, Identifiable {
         case .history: "chart.xyaxis.line"
         case .markets: "chart.line.uptrend.xyaxis"
         case .chat: "bubble.left.and.bubble.right"
+        case .notes: "note.text"
+        case .todos: "checklist"
         case .ai: "gauge.with.dots.needle.33percent"
         }
     }
@@ -225,6 +232,8 @@ enum KomutaPage: Hashable, Identifiable {
         case .developer: L("proje git docker simülatör sunucu port", "project git docker simulator server port")
         case .history: L("geçmiş grafik işlemci bellek hafta claude maliyet", "history chart cpu memory week claude cost")
         case .markets: L("piyasa kripto hisse döviz kur pozisyon", "market crypto stock currency rate position")
+        case .notes: L("not yazı markdown yüzen", "note text markdown floating")
+        case .todos: L("yapılacak görev liste todo işaret", "todo task list checklist tick")
         case .chat: L("yapay zeka ai sohbet soru claude codex gemini grok apple", "ai chat question claude codex gemini grok apple")
         case .ai: L("claude codex gemini grok limit kullanım", "claude codex gemini grok limit usage")
         case .company: L("şirket künye belge kişi karar", "company details document person decision")
@@ -330,6 +339,7 @@ struct KomutaView: View {
             case .reading: ReaderBar(state: reader)
             case .chat: AIChatBar(state: chat)
             case .calendar: KomutaCalendarBar(model: state.calendar)
+            case .notes: KomutaNotesBar()
             default: KomutaTitleBar(state: state, refresh: refresh)
             }
         }
@@ -368,6 +378,8 @@ struct KomutaView: View {
         case .history: HistoryView()
         case .markets: KomutaMarketsPage()
         case .chat: AIChatContent(state: chat)
+        case .notes: KomutaNotesContent()
+        case .todos: KomutaTodosPage(state: state)
         case .ai: KomutaAIPage()
         case .company(let id): KomutaCompanyPage(id: id, state: state)
         case .product(let company, let id): KomutaProductPage(company: company, id: id, state: state)
@@ -517,6 +529,8 @@ private struct KomutaSidebar: View {
                     } else {
                         row(.overview)
                         row(.chat)
+                        row(.notes)
+                        row(.todos)
                         ForEach(KomutaGroup.allCases) { group in
                             Text(verbatim: group.title).font(Theme.smallStrong).foregroundStyle(Theme.textMuted)
                                 .padding(.leading, Theme.Spacing.xs)
@@ -632,6 +646,12 @@ private struct KomutaSidebar: View {
         case .goals:
             let goals = LifeStore.shared.goals
             return goals.isEmpty ? nil : ("\(goals.count)", Theme.textMuted)
+        case .todos:
+            let open = NoteStore.shared.todos.filter { !$0.done }.count
+            return open > 0 ? ("\(open)", Theme.textMuted) : nil
+        case .notes:
+            let count = NoteStore.shared.notes.filter { !$0.isEmpty }.count
+            return count > 0 ? ("\(count)", Theme.textMuted) : nil
         case .companies, .apps, .markets, .product, .history, .budget:
             return nil
         }

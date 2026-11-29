@@ -41,6 +41,29 @@ struct Note: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// One checklist line of a note: "- [ ] buy milk".
+struct NoteTodo: Identifiable, Hashable, Sendable {
+    let note: UUID
+    let noteTitle: String
+    let line: Int
+    let text: String
+    let done: Bool
+
+    var id: String { "\(note):\(line)" }
+
+    init?(note: Note, line: Int, text: String) {
+        let trimmed = text.drop { $0 == " " || $0 == "\t" }
+        guard trimmed.count >= 5, "-*•".contains(trimmed.first!), trimmed.dropFirst().first == " " else { return nil }
+        let box = trimmed.dropFirst(2).prefix(3)
+        guard box == "[ ]" || box == "[x]" || box == "[X]" else { return nil }
+        self.note = note.id
+        noteTitle = note.title
+        self.line = line
+        self.text = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
+        done = box != "[ ]"
+    }
+}
+
 /// Every note, kept in Application Support as JSON and written shortly after each change.
 @MainActor
 @Observable
@@ -164,6 +187,59 @@ final class NoteStore {
         UserDefaults.standard.set(note.id.uuidString, forKey: key)
         scheduleSave()
         return note.title
+    }
+
+    // MARK: To-dos
+
+    /// Every checklist line in every note, newest note first: Komuta's to-do page.
+    var todos: [NoteTodo] {
+        sorted.flatMap { note in
+            note.text.components(separatedBy: "\n").enumerated().compactMap { NoteTodo(note: note, line: $0.offset, text: $0.element) }
+        }
+    }
+
+    /// Ticks or unticks one checklist line, if it is still the line it was.
+    func toggle(_ todo: NoteTodo) {
+        guard let index = notes.firstIndex(where: { $0.id == todo.note }) else { return }
+        var lines = notes[index].text.components(separatedBy: "\n")
+        guard lines.indices.contains(todo.line), let box = NoteMarkdown.checkbox(in: lines[todo.line]) else { return }
+        let ns = lines[todo.line] as NSString
+        let mark = NSRange(location: box.location + 1, length: 1)
+        lines[todo.line] = ns.replacingCharacters(in: mark, with: ns.substring(with: mark) == " " ? "x" : " ")
+        notes[index].text = lines.joined(separator: "\n")
+        notes[index].modified = Date()
+        scheduleSave()
+    }
+
+    /// Adds "- [ ] text" to the "To-dos" note (started the first time, and again if it was deleted), without
+    /// switching notes.
+    func addTodo(_ text: String) {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return }
+        let key = "todosNote"
+        let line = "- [ ] " + body
+        if let id = UserDefaults.standard.string(forKey: key).flatMap(UUID.init(uuidString:)),
+           let index = notes.firstIndex(where: { $0.id == id }) {
+            notes[index].text = notes[index].text.trimmingCharacters(in: .newlines) + "\n" + line
+            notes[index].modified = Date()
+        } else {
+            let note = Note(text: L("# Yapılacaklar", "# To-dos") + "\n\n" + line)
+            notes.append(note)
+            UserDefaults.standard.set(note.id.uuidString, forKey: key)
+        }
+        scheduleSave()
+    }
+
+    /// Clears the ticked lines out of every note.
+    func removeDone() {
+        for index in notes.indices {
+            let lines = notes[index].text.components(separatedBy: "\n")
+            let kept = lines.filter { line in NoteTodo(note: notes[index], line: 0, text: line).map { !$0.done } ?? true }
+            guard kept.count != lines.count else { continue }
+            notes[index].text = kept.joined(separator: "\n")
+            notes[index].modified = Date()
+        }
+        scheduleSave()
     }
 
     /// The text quoted, then where it came from and when, on a line of its own.

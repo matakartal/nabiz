@@ -1004,7 +1004,7 @@ final class LauncherModel {
                      primaryTitle: L("Aç", "Open"),
                      primary: { [weak self] in
                          self?.close()
-                         NoteWindow.show(note.id)
+                         NoteWindow.open(note.id)
                      },
                      secondaryTitle: L("Kopyala", "Copy"),
                      secondary: { [weak self] in
@@ -1230,7 +1230,7 @@ final class LauncherModel {
         "cmd:history": "history geçmiş grafik chart",
         "cmd:komuta": "komuta yönetim merkez pano dashboard hub genel bakış overview şirket company",
         "cmd:ai-chat": "ai chat sohbet claude codex gemini apple yapay zeka gpt", "cmd:ai-ask": "ai ask sor soru claude codex gemini yapay zeka", "cmd:clipboard": "clipboard pano history geçmiş kopyala",
-        "cmd:note": "note not notes notlar yüzen floating", "cmd:note-new": "note not new yeni", "cmd:schedules": "schedule görev zamanla tasks",
+        "cmd:note": "note not notes notlar yüzen floating", "cmd:note-new": "note not new yeni", "cmd:todos": "todo todos yapılacak yapılacaklar görev liste checklist tasks", "cmd:schedules": "schedule görev zamanla tasks",
         "cmd:dictation": "dikte dictate dictation ses voice konuş speak yaz type", "cmd:calendar-join": "join katıl toplantı meeting zoom meet teams call", "cmd:calendar": "calendar takvim ajanda agenda toplantı meeting",
         "cmd:volume-mute": "ses sound mute sustur kapat aç volume", "cmd:volume-up": "ses artır yükselt volume up louder",
         "cmd:volume-down": "ses azalt kıs volume down quieter",
@@ -1309,9 +1309,9 @@ final class LauncherModel {
                 self?.cameFromLauncher = true
                 self?.reset(mode: .clipboard)
             },
-            command("note", "note.text", L("Notlar", "Notes"), accessory: HotKey.label(.note)) { NoteWindow.show() },
+            command("note", "note.text", L("Notlar", "Notes"), accessory: HotKey.label(.note)) { NoteWindow.open() },
             command("note-new", "square.and.pencil", L("Yeni not", "New note")) {
-                if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create("") } else { NoteWindow.show(NoteStore.shared.create()) }
+                if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create("") } else { NoteWindow.open(NoteStore.shared.create()) }
             },
             command("panel", "menubar.rectangle", L("Paneli aç", "Open the panel"), accessory: HotKey.label(.panel)) { HotKey.togglePanel() },
             command("boost", "bolt", L("Hızlandır", "Speed up"), subtitle: L("boşta kalanları kapatır", "closes what sits idle")) {
@@ -1320,6 +1320,7 @@ final class LauncherModel {
                 BoostStore.shared.scan(monitor)
             },
             command("komuta", "square.grid.2x2", "Komuta") { KomutaWindow.show(.overview) },
+            command("todos", "checklist", L("Yapılacaklar", "To-dos")) { KomutaWindow.show(.todos) },
             command("history", "chart.xyaxis.line", L("Geçmiş grafikleri", "History charts")) { HistoryWindow.show() },
             command("settings", "gearshape", L("Nabız ayarları", "Nabız settings"), accessory: "⌘,") { SettingsWindow.show(nil) },
             command("schedules", "calendar.badge.clock", L("Zamanlanmış görevler", "Scheduled tasks")) { SettingsWindow.show(.schedules) },
@@ -1918,7 +1919,7 @@ extension LauncherModel {
                 }
                 list.append(LauncherAction(id: "toNote", title: L("Not olarak kaydet", "Save as note"), symbol: "note.text.badge.plus", group: main) { [weak self] in
                     self?.close()
-                    if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create(text) } else { NoteWindow.show(NoteStore.shared.create(text)) }
+                    if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create(text) } else { NoteWindow.open(NoteStore.shared.create(text)) }
                 })
                 list.append(LauncherAction(id: "toSnippet", title: L("Parçacık olarak kaydet", "Save as snippet"), symbol: "text.quote", group: main) { [weak self] in
                     self?.close()

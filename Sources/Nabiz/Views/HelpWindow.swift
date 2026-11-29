@@ -163,8 +163,8 @@ struct HelpView: View {
                     LauncherPanel.shared.show(.clipboard)
                 }
                 FeatureCard(symbol: "note.text", title: L("Notlar", "Notes"), keys: HotKey.label(.note),
-                            text: L("Her uygulamanın üstünde duran notlar ve yapılacaklar.", "Notes and checklists that float over every app.")) {
-                    NoteWindow.toggle()
+                            text: L("Komuta'da notlar ve yapılacaklar; kısayolla her uygulamanın üstünde de durur.", "Notes and to-dos in Komuta; the shortcut floats them over any app.")) {
+                    NoteWindow.open()
                 }
                 FeatureCard(symbol: "menubar.rectangle", title: L("Panel", "Panel"), keys: HotKey.label(.panel),
                             text: L("İşlemci, bellek, AI limitleri, piyasalar, döviz ve araçlar.", "CPU, memory, AI limits, markets, rates and tools.")) {

@@ -717,7 +717,7 @@ struct ShareActions: View {
         }
         Divider()
         Button(L("Not olarak kaydet", "Save as note"), systemImage: "note.text.badge.plus") {
-            if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create(markdown) } else { NoteWindow.show(NoteStore.shared.create(markdown)) }
+            if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create(markdown) } else { NoteWindow.open(NoteStore.shared.create(markdown)) }
         }
         Button(L("Dosyaya kaydet…", "Save to a file…"), systemImage: "square.and.arrow.down") {
             let panel = NSSavePanel()

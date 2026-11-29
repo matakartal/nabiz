@@ -35,6 +35,17 @@ enum NoteWindow {
         DispatchQueue.main.async { if let editor { editor.window?.makeFirstResponder(editor) } }
     }
 
+    /// Opens notes in Komuta, on the given note or the last one open; Apple Notes when that's the notes app.
+    /// ⌃⌥M still shows the floating window (`toggle`), for notes over another app.
+    static func open(_ id: UUID? = nil) {
+        if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.open(); return }
+        let store = NoteStore.shared
+        if let id { store.select(id) }
+        if store.current == nil { store.create() }
+        KomutaWindow.show(.notes)
+        KomutaNotes.focusEditor()
+    }
+
     static func close() {
         state.listOpen = false
         NoteStore.shared.dropEmpty()

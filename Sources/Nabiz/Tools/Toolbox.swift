@@ -328,7 +328,7 @@ final class Toolbox {
             LauncherPanel.shared.show(.clipboard)
         case .note:
             actions.close()
-            NoteWindow.toggle()
+            NoteWindow.open()
         case .keepAwake, .timer, .pomodoro, .focus, .screenshot, .sleepTimer:
             break // the grid opens their chips
         case .record:

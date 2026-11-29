@@ -464,7 +464,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(keyed(item(L("Pano geçmişi", "Clipboard History")) { LauncherPanel.shared.show(.clipboard) }, .clipboard,
                            on: Prefs.bool(Prefs.clipboardHotkey) && Prefs.bool(Prefs.clipboardEnabled)))
-        menu.addItem(keyed(item(L("Notlar", "Notes")) { NoteWindow.toggle() }, .note, on: Prefs.bool(Prefs.noteHotkey)))
+        menu.addItem(keyed(item(L("Notlar", "Notes")) { NoteWindow.open() }, .note, on: Prefs.bool(Prefs.noteHotkey)))
         menu.addItem(keyed(item(L("Ekran görüntüsü", "Screenshot")) { Capture.run(.area) }, .screenshot, on: Prefs.bool(Prefs.shotHotkey)))
         menu.addItem(keyed(item(RecRecorder.shared.isRecording ? L("Kaydı durdur", "Stop Recording") : L("Ekranı kaydet", "Record Screen")) { RecControl.toggle() },
                            .record, on: Prefs.bool(Prefs.recHotkey)))

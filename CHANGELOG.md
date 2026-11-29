@@ -10,6 +10,11 @@
 - **Habits, reading, history and the AI chat move into Komuta:** each is a page now instead of a window of its own.
   Reading and the chat keep their list (chapters, chats) in a column beside the page; the panel, the launcher, the
   chat shortcut and notifications open the right page.
+- **Notes and to-dos in Komuta:** Notes is a page with your notes in a column beside the open note (search, a new
+  note with ⌘N, ⌥⌘L hides the column), and To-dos gathers every checklist line of every note in one place: tick one
+  there and it's ticked in its note, add one and it goes to a "To-dos" note, clear the done ones in one click. The
+  panel, the menu, the launcher ("to-dos" is a command of its own) and "Save as note" open them in Komuta; ⌃⌥M still
+  floats a note over any app, and any note opens in that floating window from its menu.
 - **Companies:** add your companies with their products under them. A company page holds its work with due dates,
   meetings from your calendar and decisions, documents from its own Finder folder (with expiry dates), details like
   the tax number and IBAN copied with one click, links, people and notes; a product page its code folders, links and
