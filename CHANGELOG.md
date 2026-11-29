@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **Komuta, one window for everything:** your day, your Mac, your companies and the AI chat in one window on the
+  same shell as Settings. The overview opens with four numbers (the Mac, habits, today's calendar, your companies),
+  "Needs you" with its one-tap fixes, and life, companies, the Mac, money, AI and projects side by side — as many
+  columns as the window holds. Open it from the panel's four-squares button, the menu bar icon's right-click menu,
+  "komuta" in the launcher, the Dock icon, or on its own each morning (Settings → Komuta).
+- **Habits, reading, history and the AI chat move into Komuta:** each is a page now instead of a window of its own.
+  Reading and the chat keep their list (chapters, chats) in a column beside the page; the panel, the launcher, the
+  chat shortcut and notifications open the right page.
+- **Companies:** add your companies with their products under them. A company page holds its work with due dates,
+  meetings from your calendar and decisions, documents from its own Finder folder (with expiry dates), details like
+  the tax number and IBAN copied with one click, links, people and notes; a product page its code folders, links and
+  notes. Work due soon and documents running out join "Needs you". Everything stays on the Mac, encrypted.
+- **A real calendar:** day and week on an hour grid (overlapping events side by side, a line at the present moment),
+  a month of day squares and a five-week list. Each event opens a card with when, where, notes and Join; beside it a
+  small month, the day's free time between 9 and 6 and the hours in meetings. Add an event with ⌘N or a double
+  click, pick which calendars show, and add a Google, Outlook or Exchange account through the Mac's Internet Accounts.
+
 ## 1.15.0
 
 - **A launcher that explains itself:** every command says in a few words what it does ("Speed up — closes what sits

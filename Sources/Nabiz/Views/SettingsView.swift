@@ -6,7 +6,7 @@ import Carbon.HIToolbox
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case general, appearance, shortcuts, maintenance
+    case general, komuta, appearance, shortcuts, maintenance
     case menuBar, panel, advice
     case ai, aiChat, dictation, aiLimits, mcp
     case launcher, extensions, developer, clipboard, snippets, windows, screenshot, focus, schedules
@@ -20,6 +20,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var names: (tr: String, en: String) {
         switch self {
         case .general: ("Genel", "General")
+        case .komuta: ("Komuta", "Komuta")
         case .appearance: ("Görünüm", "Appearance")
         case .shortcuts: ("Kısayollar", "Shortcuts")
         case .maintenance: ("Yedek ve bakım", "Backup & Upkeep")
@@ -53,6 +54,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var subtitle: String {
         switch self {
         case .general: L("Dil, açılış, yenileme, notlar ve bildirimler.", "Language, startup, refresh, notes and notifications.")
+        case .komuta: L("Günün, Mac'in, şirketlerin ve sohbetin tek pencerede.", "Your day, your Mac, your companies and the chat in one window.")
         case .appearance: L("Renk, tema, yazı tipi, boyut ve sıklık.", "Colour, theme, typeface, size and density.")
         case .shortcuts: L("Her aracı açan genel kısayollar.", "The global shortcuts that open each tool.")
         case .maintenance: L("Yedekleme, otomatik temizlik ve sıfırlama.", "Backups, automatic clean-up and reset.")
@@ -86,6 +88,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var symbol: String {
         switch self {
         case .general: "gearshape.fill"
+        case .komuta: "square.grid.2x2.fill"
         case .appearance: "paintpalette.fill"
         case .shortcuts: "command"
         case .maintenance: "archivebox.fill"
@@ -193,6 +196,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     switch selection.page ?? .general {
                     case .general: GeneralPage()
+                    case .komuta: KomutaSettingsPage()
                     case .appearance: AppearancePage()
                     case .shortcuts: ShortcutsPage()
                     case .maintenance: MaintenancePage()
@@ -342,7 +346,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable {
 
     var pages: [SettingsPage] {
         switch self {
-        case .app: [.general, .appearance, .shortcuts, .maintenance]
+        case .app: [.general, .komuta, .appearance, .shortcuts, .maintenance]
         case .bar: [.menuBar, .panel, .advice]
         case .ai: [.ai, .aiChat, .dictation, .aiLimits, .mcp]
         case .tools: [.launcher, .extensions, .developer, .clipboard, .snippets, .windows, .screenshot, .focus, .schedules]

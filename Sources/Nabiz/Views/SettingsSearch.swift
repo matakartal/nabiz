@@ -364,6 +364,9 @@ enum SettingsIndex {
         .init(.habits, "habits.list", "Alışkanlık ekle", "Add a habit", "yeni new spor exercise su water yürüyüş walk meditasyon meditate kitap book günde a day hedef goal sil delete"),
         .init(.habits, "habits.remind", "Alışkanlık hatırlatması", "Habit reminder", "hatırlat remind bildirim notification saat time"),
         .init(.calendar, "calendar.main", "Toplantıdan önce bildir", "Notify before a meeting", "hatırlatma reminder zoom meet teams"),
+        .init(.komuta, "komuta.main", "Komuta'yı aç", "Open Komuta", "komuta yönetim merkez pano dashboard hub genel bakış overview"),
+        .init(.komuta, "komuta.open", "Dock ve sabah açılışı", "Dock and morning opening", "dock simge icon sabah morning kendiliğinden automatically açılış"),
+        .init(.komuta, "komuta.companies", "Şirketler", "Companies", "şirket company ürün product künye belge document şifreli encrypted"),
         .init(.calendar, "calendar.calendars", "Gösterilen takvimler", "Calendars shown", "gizle hide"),
         // Markets
         .init(.markets, "markets.panel", "Paneldeki piyasalar", "Markets in the panel", "btc eth kripto hisse"),
@@ -383,6 +386,7 @@ extension SettingsPage {
     var keywords: String {
         switch self {
         case .general: "dil language giriş login açılış startup yenile refresh not notes bildirim notification"
+        case .komuta: "komuta yönetim merkez pano dashboard hub dock sabah morning şirket company genel bakış overview"
         case .appearance: "renk color colour tema theme karanlık dark açık light yazı font typeface boyut size sıklık density vurgu accent opak opaque"
         case .shortcuts: "kısayol shortcut hotkey tuş key klavye keyboard"
         case .maintenance: "yedek backup icloud geri yükle restore rust temizlik clean sıfırla reset"

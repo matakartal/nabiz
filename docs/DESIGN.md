@@ -80,6 +80,12 @@ The source of truth is the code: tokens in `Sources/Nabiz/DesignSystem/Theme.swi
   resizable sidebar, Settings pages as `Form { … }.formStyle(.grouped)` with a `PageHeader` and `SettingsSection`s,
   each listed in `SettingsSearch.swift` so search can find it.
 - Light and dark, frosted and opaque, compact and roomy, large text: all must stay on the grid.
+- **Komuta** is built from the same pieces: sidebar rows are `KomutaSidebarButton` on Settings' grid with the
+  selection in the neutral `hover` fill (never the system accent); a page is `KomutaScroll` with a `ShellPageHeader`;
+  rows live in `KomutaCard`s (panel rows in a 10 pt box with a hairline) laid out by `KomutaMasonry`, as many columns
+  as `komutaColumn` allows. The overview's numbers are `StatTile`s, the only tiles in Komuta. A page with a list of its
+  own (reading, the chat) puts that list in a column beside the page with a hairline, and its own bar items in
+  Komuta's bar. Komuta reads at the panel's pace only while it can be seen.
 
 ## 9. Menu bar
 

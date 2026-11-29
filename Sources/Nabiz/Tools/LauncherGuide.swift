@@ -77,6 +77,7 @@ enum CommandHelp {
         "cmd:note-new": L("boş bir not açar", "opens an empty note"),
         "cmd:panel": L("menü çubuğundaki Nabız penceresi", "Nabız's window in the menu bar"),
         "cmd:history": L("işlemci, bellek ve AI kullanımı zaman içinde", "CPU, memory and AI use over time"),
+        "cmd:komuta": L("günün, Mac'in, şirketlerin ve sohbetin tek pencerede", "your day, Mac, companies and chat in one window"),
         "cmd:schedules": L("belli saatlerde kendiliğinden çalışan işler", "jobs that run on their own at set times"),
         "cmd:help": L("tüm özellikler ve kısayollar", "every feature and shortcut"),
         "cmd:shelf": L("dosyaları bırak, sonra istediğin yere sürükle", "drop files here, drag them where they go later"),

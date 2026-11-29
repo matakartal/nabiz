@@ -3,32 +3,15 @@ import AppKit
 import Charts
 import SwiftUI
 
+/// History, a page of Komuta (Mac → History).
 @MainActor
 enum HistoryWindow {
-    private static var window: NSWindow?
-
-    static func show() {
-        if window == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: HistoryView()))
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            window.titlebarAppearsTransparent = true
-            window.isReleasedWhenClosed = false
-            window.backgroundColor = .clear
-            window.isOpaque = false
-            window.setContentSize(NSSize(width: 680, height: ClaudeUsageStore.isOn ? 700 : 560))
-            window.center()
-            self.window = window
-        }
-        window?.title = L("Nabız · Geçmiş", "Nabız · History")
-        if let front = NSWorkspace.shared.frontmostApplication, front != NSRunningApplication.current {
-            NSRunningApplication.current.activate(from: front, options: [])
-        }
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
-    }
+    /// Opens Komuta on its history page.
+    static func show() { KomutaWindow.show(.history) }
 }
 
-/// CPU, RAM, GPU and the main AI limit, all in the accent (orange and red stay for warnings), over the last hour, day or week.
+/// CPU, RAM, GPU and the main AI limit, all in the accent (orange and red stay for warnings), over the last hour, day or
+/// week; a chart a card, side by side when the window is wide.
 struct HistoryView: View {
     enum Span: String, CaseIterable, Identifiable {
         case hour, day, week
@@ -65,44 +48,54 @@ struct HistoryView: View {
     private let history = UsageHistory.shared
 
     var body: some View {
-        // Scrolls when the window is too short for every chart (the Claude Code one adds a fifth).
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                HStack {
-                    Text(L("Geçmiş", "History")).font(Theme.title).foregroundStyle(Theme.text)
-                    Spacer()
-                    Picker("", selection: $span) {
-                        ForEach(Span.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
+        KomutaScroll {
+            HStack(alignment: .center, spacing: Theme.Spacing.m) {
+                ShellPageHeader(symbol: KomutaPage.history.symbol, title: KomutaPage.history.title, subtitle: KomutaPage.history.subtitle)
+                Picker(L("Süre", "Span"), selection: $span) {
+                    ForEach(Span.allCases) { Text($0.title).tag($0) }
                 }
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    VStack(spacing: Theme.Spacing.l) {
-                        chart(L("İşlemci", "CPU"), .cpu, Theme.accent, now: context.date)
-                        chart(L("Bellek", "Memory"), .memory, Theme.accent, now: context.date)
-                        chart(L("Grafik", "GPU"), .gpu, Theme.accent, now: context.date)
-                        if !history.points(.ai, span: span.seconds, buckets: span.buckets, now: context.date).isEmpty {
-                            chart(L("AI limiti (kullanılan)", "AI limit (used)"), .ai, Theme.accent, now: context.date)
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                let series = charts(now: context.date)
+                KomutaMasonry(items: series.map(\.title), most: 2) { title in
+                    if let item = series.first(where: { $0.title == title }) {
+                        KomutaCard {
+                            chart(item.title, item.series, Theme.accent, now: context.date)
+                                .padding(.horizontal, Theme.Spacing.m)
+                                .padding(.vertical, Theme.Spacing.s)
                         }
                     }
                 }
-                if ClaudeUsageStore.isOn { ClaudeCostChart() }
-                Text(L("Dakikada bir ölçülür, son 7 gün Mac'inde saklanır. Boş aralıklar Mac'in uykuda olduğu zamanlardır.",
-                       "Measured every minute and kept on your Mac for 7 days. Gaps are when the Mac was asleep.")
-                     + (ClaudeUsageStore.isOn
-                        ? L(" Claude Code çubukları, bu Mac'teki Claude Code kayıtlarından günlük toplamlardır.",
-                            " Claude Code bars are daily totals from Claude Code's transcripts on this Mac.") : ""))
-                    .font(Theme.small).foregroundStyle(Theme.textMuted)
             }
-            .padding(Theme.Spacing.xl)
-            .padding(.top, Theme.Spacing.l)
+            if ClaudeUsageStore.isOn {
+                KomutaCard {
+                    ClaudeCostChart()
+                        .padding(.horizontal, Theme.Spacing.m)
+                        .padding(.vertical, Theme.Spacing.s)
+                }
+            }
+            Text(L("Dakikada bir ölçülür, son 7 gün Mac'inde saklanır. Boş aralıklar Mac'in uykuda olduğu zamanlardır.",
+                   "Measured every minute and kept on your Mac for 7 days. Gaps are when the Mac was asleep.")
+                 + (ClaudeUsageStore.isOn
+                    ? L(" Claude Code çubukları, bu Mac'teki Claude Code kayıtlarından günlük toplamlardır.",
+                        " Claude Code bars are daily totals from Claude Code's transcripts on this Mac.") : ""))
+                .font(Theme.small).foregroundStyle(Theme.textMuted)
+                .padding(.horizontal, Theme.formInset)
         }
-        .scrollIndicators(.never)
-        .frame(minWidth: 560, minHeight: 480)
-        .background(MenuMaterial().ignoresSafeArea())
-        .appearanceRoot(opaqueFill: Theme.surface)
+    }
+
+    /// The charts with data to show: the AI limit only once it has been read.
+    private func charts(now: Date) -> [(title: String, series: UsageHistory.Series)] {
+        var list: [(title: String, series: UsageHistory.Series)] = [
+            (L("İşlemci", "CPU"), .cpu), (L("Bellek", "Memory"), .memory), (L("Grafik", "GPU"), .gpu),
+        ]
+        if !history.points(.ai, span: span.seconds, buckets: span.buckets, now: now).isEmpty {
+            list.append((L("AI limiti (kullanılan)", "AI limit (used)"), .ai))
+        }
+        return list
     }
 
     private func chart(_ title: String, _ series: UsageHistory.Series, _ color: Color, now: Date) -> some View {

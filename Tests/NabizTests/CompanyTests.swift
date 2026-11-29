@@ -77,6 +77,17 @@ struct CompanyTests {
         #expect(list.last?.isFolder == true)
     }
 
+    @Test func komutaOpensOnceEachMorningAfterFive() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Istanbul") ?? .current
+        let early = calendar.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 4, minute: 50)) ?? now
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 8)) ?? now
+        #expect(!KomutaMorning.shouldOpen(now: early, last: "", calendar: calendar))
+        #expect(KomutaMorning.shouldOpen(now: morning, last: "2026-11-29", calendar: calendar))
+        #expect(!KomutaMorning.shouldOpen(now: morning, last: "2026-11-30", calendar: calendar))
+        #expect(KomutaMorning.day(morning, calendar: calendar) == "2026-11-30")
+    }
+
     @Test func pagesHaveNamesForTheSnapshotTool() {
         for page in KomutaPage.fixed { #expect(KomutaPage(name: page.name) == page) }
         #expect(KomutaPage(name: "nothing") == nil)

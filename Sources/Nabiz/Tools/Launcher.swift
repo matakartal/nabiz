@@ -1228,6 +1228,7 @@ final class LauncherModel {
     private static let keywords: [String: String] = [
         "cmd:panel": "panel nabız nabiz menu", "cmd:boost": "hızlandır hizlandir speed up boost hızlı yavaş slow ram bellek temizle free", "cmd:settings": "settings ayarlar preferences",
         "cmd:history": "history geçmiş grafik chart",
+        "cmd:komuta": "komuta yönetim merkez pano dashboard hub genel bakış overview şirket company",
         "cmd:ai-chat": "ai chat sohbet claude codex gemini apple yapay zeka gpt", "cmd:ai-ask": "ai ask sor soru claude codex gemini yapay zeka", "cmd:clipboard": "clipboard pano history geçmiş kopyala",
         "cmd:note": "note not notes notlar yüzen floating", "cmd:note-new": "note not new yeni", "cmd:schedules": "schedule görev zamanla tasks",
         "cmd:dictation": "dikte dictate dictation ses voice konuş speak yaz type", "cmd:calendar-join": "join katıl toplantı meeting zoom meet teams call", "cmd:calendar": "calendar takvim ajanda agenda toplantı meeting",
@@ -1318,6 +1319,7 @@ final class LauncherModel {
                 if !monitor.panelVisible { HotKey.togglePanel() }
                 BoostStore.shared.scan(monitor)
             },
+            command("komuta", "square.grid.2x2", "Komuta") { KomutaWindow.show(.overview) },
             command("history", "chart.xyaxis.line", L("Geçmiş grafikleri", "History charts")) { HistoryWindow.show() },
             command("settings", "gearshape", L("Nabız ayarları", "Nabız settings"), accessory: "⌘,") { SettingsWindow.show(nil) },
             command("schedules", "calendar.badge.clock", L("Zamanlanmış görevler", "Scheduled tasks")) { SettingsWindow.show(.schedules) },

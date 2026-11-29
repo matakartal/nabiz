@@ -245,6 +245,10 @@ enum Prefs {
     static let calendarEnabled = "calendarEnabled"
     static let calendarHidden = "calendarHidden"
     static let calendarAlert = "calendarAlert"
+    /// Komuta: the Dock icon opens it, and it opens on its own once each morning.
+    static let komutaDock = "komutaDock"
+    static let komutaMorning = "komutaMorning"
+    static let komutaMorningDay = "komutaMorningDay"
     // Dictation: ⌃⌥D (off until turned on), and its language ("system", "tr", "en").
     static let dictationHotkey = "dictationHotkey"
     /// ⌃⌥S: select an area, copy it, show the thumbnail.
@@ -412,6 +416,7 @@ enum Prefs {
             aiAsk: true, aiEngine: "onDevice", aiHistory: true, aiHotkey: true, aiChatHotkey: true, aiClaudeSessions: true, aiAutoArchiveDays: 7, aiNotify: true, aiSuggest: true, aiWebSearch: true, aiReadsMac: false, aiInstructions: "", showInDock: false, seenVersion: "",
         ])
         defaults.register(defaults: [showClaudeSessions: true, claudeSessionNotify: true, claudeUsage: true, "expanded.claudeCode": true, barClaudeCost: false])
+        defaults.register(defaults: [komutaDock: true, komutaMorning: false])
         defaults.register(defaults: [showPositions: true, "expanded.positions": true, hyperliquidAddress: "", liquidationAlerts: true])
         AdviceKind.registerDefaults()
     }

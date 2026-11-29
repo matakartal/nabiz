@@ -255,6 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateHotKeys()
         MCPServer.shared.update()
         CalendarAgenda.shared.update()
+        KomutaMorning.start()
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.updateHotKeys()
@@ -355,9 +356,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { NSApp.activate() }
     }
 
-    /// Clicking the Dock icon with no window open opens the panel.
+    /// Clicking the Dock icon with no window open opens Komuta (or the panel, by the setting).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag && !panel.isShown { togglePanel() }
+        guard !flag else { return true }
+        if Prefs.bool(Prefs.komutaDock) { KomutaWindow.show() } else if !panel.isShown { togglePanel() }
         return true
     }
 
@@ -452,7 +454,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(keyed(item(L("Paneli aç", "Open Panel")) { [weak self] in self?.togglePanel() }, .panel, on: Prefs.bool(Prefs.panelHotkey)))
         menu.addItem(keyed(item(L("Başlatıcı", "Launcher")) { LauncherPanel.shared.show() }, .launcher, on: Prefs.bool(Prefs.hotkey)))
         menu.addItem(keyed(item(L("AI sohbet", "AI Chat")) { AIChatWindow.show() }, .aiChat, on: Prefs.bool(Prefs.aiChatHotkey)))
-        menu.addItem(item("Komuta") { KomutaWindow.show() })
+        menu.addItem(item("Komuta") { KomutaWindow.show(.overview) })
         if Prefs.bool(Prefs.aiAsk) {
             menu.addItem(keyed(item(L("AI'a sor", "Ask AI")) { LauncherPanel.shared.show(.ai) }, .ai, on: Prefs.bool(Prefs.aiHotkey)))
         }
@@ -731,7 +733,9 @@ enum Snapshot {
         } else if args.contains("--note") {
             root = AnyView(NoteView().frame(width: 380, height: 440))
         } else if args.contains("--history") {
-            root = AnyView(HistoryView().frame(width: 680, height: ClaudeUsageStore.isOn ? 700 : 560))
+            let komuta = KomutaState()
+            komuta.go(.history)
+            root = AnyView(KomutaView(state: komuta, monitor: monitor).frame(width: 1200, height: 760))
         } else if args.contains("--limits") {
             root = AnyView(LimitsPreview())
         } else if let text = value(after: "--ai-window") {
@@ -932,7 +936,7 @@ enum Snapshot {
         }
         // `--chrome`: Settings in a real titled window, traffic lights and all, drawn off screen.
         // `--chrome`: Settings (or the AI window with `--ai-window`) in a real titled window, window buttons and all.
-        let komuta = args.contains("--komuta") || args.contains("--habits") || args.contains("--reader") || args.contains("--ai-window")
+        let komuta = args.contains("--komuta") || args.contains("--habits") || args.contains("--reader") || args.contains("--ai-window") || args.contains("--history")
         if (settings || args.contains("--shot") || args.contains("--rec-editor") || komuta) && args.contains("--chrome") {
             let content: AnyView = args.contains("--shot") || args.contains("--rec-editor") || komuta ? root
                 : AnyView(SettingsView(selection: selection, query: value(after: "--find") ?? ""))

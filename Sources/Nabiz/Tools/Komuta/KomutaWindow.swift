@@ -82,11 +82,11 @@ enum KomutaGroup: String, CaseIterable, Identifiable {
 
 /// One page of Komuta: the fixed ones in the sidebar's order, then each company and product you add.
 enum KomutaPage: Hashable, Identifiable {
-    case overview, habits, reading, calendar, companies, health, apps, developer, markets, chat, ai
+    case overview, habits, reading, calendar, companies, health, apps, developer, history, markets, chat, ai
     case company(UUID)
     case product(UUID, UUID)
 
-    static let fixed: [KomutaPage] = [.overview, .chat, .habits, .reading, .calendar, .companies, .health, .apps, .developer, .markets, .ai]
+    static let fixed: [KomutaPage] = [.overview, .chat, .habits, .reading, .calendar, .companies, .health, .apps, .developer, .history, .markets, .ai]
 
     /// The name `--komuta <name>` takes.
     var name: String {
@@ -99,6 +99,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .health: "health"
         case .apps: "apps"
         case .developer: "developer"
+        case .history: "history"
         case .markets: "markets"
         case .chat: "chat"
         case .ai: "ai"
@@ -126,7 +127,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .overview, .chat: nil
         case .habits, .reading, .calendar: .life
         case .companies, .company, .product: .companies
-        case .health, .apps, .developer: .mac
+        case .health, .apps, .developer, .history: .mac
         case .markets: .money
         case .ai: .ai
         }
@@ -142,6 +143,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .health: L("Sağlık", "Health")
         case .apps: L("Uygulamalar", "Apps")
         case .developer: L("Geliştirici", "Developer")
+        case .history: L("Geçmiş", "History")
         case .markets: L("Piyasalar", "Markets")
         case .chat: L("Sohbet", "Chat")
         case .ai: L("Limitler ve kullanım", "Limits and usage")
@@ -165,6 +167,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .health: L("İşlemci, bellek, disk, pil ve öneriler.", "Processor, memory, disk, battery and suggestions.")
         case .apps: L("En çok bellek ve işlemci kullananlar.", "What uses the most memory and processor.")
         case .developer: L("Projeler, Docker, simülatörler ve sunucular.", "Projects, Docker, simulators and servers.")
+        case .history: L("İşlemci, bellek, grafik ve AI limiti; son saat, gün ve hafta.", "CPU, memory, graphics and the AI limit over the last hour, day and week.")
         case .markets: L("İzlediğin piyasalar, pozisyonlar ve döviz.", "Markets you watch, positions and exchange rates.")
         case .ai: L("Abonelik limitleri ve Claude Code.", "Subscription limits and Claude Code.")
         }
@@ -181,6 +184,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .health: "waveform.path.ecg"
         case .apps: "macwindow"
         case .developer: "hammer"
+        case .history: "chart.xyaxis.line"
         case .markets: "chart.line.uptrend.xyaxis"
         case .chat: "bubble.left.and.bubble.right"
         case .ai: "gauge.with.dots.needle.33percent"
@@ -198,6 +202,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .health: L("işlemci bellek disk pil güvenlik öneri cpu ram", "processor memory disk battery security suggestion cpu ram")
         case .apps: L("uygulama süreç bellek işlemci kapat", "app process memory cpu quit")
         case .developer: L("proje git docker simülatör sunucu port", "project git docker simulator server port")
+        case .history: L("geçmiş grafik işlemci bellek hafta claude maliyet", "history chart cpu memory week claude cost")
         case .markets: L("piyasa kripto hisse döviz kur pozisyon", "market crypto stock currency rate position")
         case .chat: L("yapay zeka ai sohbet soru claude codex gemini grok apple", "ai chat question claude codex gemini grok apple")
         case .ai: L("claude codex gemini grok limit kullanım", "claude codex gemini grok limit usage")
@@ -335,6 +340,7 @@ struct KomutaView: View {
         case .health: KomutaHealthPage(monitor: monitor)
         case .apps: KomutaAppsPage(monitor: monitor)
         case .developer: KomutaDeveloperPage(monitor: monitor)
+        case .history: HistoryView()
         case .markets: KomutaMarketsPage()
         case .chat: AIChatContent(state: chat)
         case .ai: KomutaAIPage()
@@ -593,7 +599,7 @@ private struct KomutaSidebar: View {
         case .chat:
             let unread = AIChatStore.shared.conversations.filter(\.unread).count
             return unread > 0 ? ("\(unread)", Theme.accent) : nil
-        case .companies, .apps, .markets, .product:
+        case .companies, .apps, .markets, .product, .history:
             return nil
         }
     }
