@@ -64,27 +64,60 @@ enum KomutaGroup: String, CaseIterable, Identifiable {
         }
     }
 
-    var pages: [KomutaPage] { KomutaPage.allCases.filter { $0.group == self } }
+    var pages: [KomutaPage] { KomutaPage.fixed.filter { $0.group == self } }
 }
 
-/// One page of Komuta, in the sidebar's order.
-enum KomutaPage: String, CaseIterable, Identifiable, Hashable {
+/// One page of Komuta: the fixed ones in the sidebar's order, then each company and product you add.
+enum KomutaPage: Hashable, Identifiable {
     case overview, habits, reading, calendar, companies, health, apps, developer, markets, ai
+    case company(UUID)
+    case product(UUID, UUID)
 
-    var id: String { rawValue }
+    static let fixed: [KomutaPage] = [.overview, .habits, .reading, .calendar, .companies, .health, .apps, .developer, .markets, .ai]
+
+    /// The name `--komuta <name>` takes.
+    var name: String {
+        switch self {
+        case .overview: "overview"
+        case .habits: "habits"
+        case .reading: "reading"
+        case .calendar: "calendar"
+        case .companies: "companies"
+        case .health: "health"
+        case .apps: "apps"
+        case .developer: "developer"
+        case .markets: "markets"
+        case .ai: "ai"
+        case .company: "company"
+        case .product: "product"
+        }
+    }
+
+    init?(name: String) {
+        guard let page = Self.fixed.first(where: { $0.name == name }) else { return nil }
+        self = page
+    }
+
+    var id: String {
+        switch self {
+        case .company(let id): "company:\(id)"
+        case .product(let company, let id): "product:\(company):\(id)"
+        default: name
+        }
+    }
 
     var group: KomutaGroup? {
         switch self {
         case .overview: nil
         case .habits, .reading, .calendar: .life
-        case .companies: .companies
+        case .companies, .company, .product: .companies
         case .health, .apps, .developer: .mac
         case .markets: .money
         case .ai: .ai
         }
     }
 
-    var title: String {
+    @MainActor var title: String {
         switch self {
         case .overview: L("Genel bakış", "Overview")
         case .habits: L("Alışkanlıklar", "Habits")
@@ -96,14 +129,21 @@ enum KomutaPage: String, CaseIterable, Identifiable, Hashable {
         case .developer: L("Geliştirici", "Developer")
         case .markets: L("Piyasalar", "Markets")
         case .ai: L("Limitler ve kullanım", "Limits and usage")
+        case .company(let id): CompanyStore.shared.company(id)?.name ?? L("Şirket", "Company")
+        case .product(let company, let id): CompanyStore.shared.product(id, in: company)?.name ?? L("Ürün", "Product")
         }
+    }
+
+    /// What the bar shows before the title: the group, or the company a product belongs to.
+    @MainActor var parentTitle: String? {
+        if case .product(let company, _) = self { return CompanyStore.shared.company(company)?.name }
+        return group?.title
     }
 
     var subtitle: String {
         switch self {
-        case .overview: ""
+        case .overview, .reading, .company, .product: ""
         case .habits: L("Bugün ne yaptın, son bir yılın ızgarası.", "What you did today, and a year of days.")
-        case .reading: L("Bugünkü okumaların ve planların.", "Today's readings and your plans.")
         case .calendar: L("Önümüzdeki yedi gün.", "The next seven days.")
         case .companies: L("Şirketlerin ve ürünlerin, belgeleriyle.", "Your companies and products, with their documents.")
         case .health: L("İşlemci, bellek, disk, pil ve öneriler.", "Processor, memory, disk, battery and suggestions.")
@@ -120,7 +160,8 @@ enum KomutaPage: String, CaseIterable, Identifiable, Hashable {
         case .habits: "checkmark.circle"
         case .reading: "book"
         case .calendar: "calendar"
-        case .companies: "building.2"
+        case .companies, .company: "building.2"
+        case .product: "app"
         case .health: "waveform.path.ecg"
         case .apps: "macwindow"
         case .developer: "hammer"
@@ -142,6 +183,33 @@ enum KomutaPage: String, CaseIterable, Identifiable, Hashable {
         case .developer: L("proje git docker simülatör sunucu port", "project git docker simulator server port")
         case .markets: L("piyasa kripto hisse döviz kur pozisyon", "market crypto stock currency rate position")
         case .ai: L("claude codex gemini grok limit kullanım", "claude codex gemini grok limit usage")
+        case .company: L("şirket künye belge kişi karar", "company details document person decision")
+        case .product: L("ürün uygulama klasör", "product app folder")
+        }
+    }
+}
+
+/// A sheet over Komuta: adding or changing a company, a product or one of a company's things.
+enum KomutaEdit: Identifiable, Hashable {
+    case newCompany
+    case company(UUID)
+    case newProduct(UUID)
+    case product(UUID, UUID)
+    case link(UUID, UUID?)
+    case person(UUID, UUID?)
+    case task(UUID, UUID)
+    case expiry(UUID, String)
+
+    var id: String {
+        switch self {
+        case .newCompany: "new"
+        case .company(let id): "c:\(id)"
+        case .newProduct(let id): "np:\(id)"
+        case .product(let company, let id): "p:\(company):\(id)"
+        case .link(let company, let id): "l:\(company):\(id?.uuidString ?? "new")"
+        case .person(let company, let id): "pe:\(company):\(id?.uuidString ?? "new")"
+        case .task(let company, let id): "t:\(company):\(id)"
+        case .expiry(let company, let file): "e:\(company):\(file)"
         }
     }
 }
@@ -154,6 +222,8 @@ final class KomutaState {
     private var back: [KomutaPage] = []
     private var forward: [KomutaPage] = []
     var query = ""
+    /// The sheet open over the window, if any.
+    var editing: KomutaEdit?
 
     var canGoBack: Bool { !back.isEmpty }
     var canGoForward: Bool { !forward.isEmpty }
@@ -176,10 +246,17 @@ final class KomutaState {
         back.append(page)
         page = next
     }
+
+    /// After a company or product is deleted: off its page, and out of the history.
+    func forget(_ removed: (KomutaPage) -> Bool) {
+        back.removeAll(where: removed)
+        forward.removeAll(where: removed)
+        if removed(page) { page = .overview }
+    }
 }
 
 struct KomutaView: View {
-    let state: KomutaState
+    @Bindable var state: KomutaState
     let monitor: Monitor
     /// The reading page's own place and history.
     var reader: ReaderState = ReaderWindow.state
@@ -213,6 +290,7 @@ struct KomutaView: View {
         .id(language)
         .task(id: monitor.komutaVisible) { await keepFresh() }
         .onChange(of: state.page, initial: true) { openReadingIfNew() }
+        .sheet(item: $state.editing) { KomutaEditor(edit: $0, state: state) }
         .background {
             Group {
                 Button("") { toggleSidebar() }.keyboardShortcut("s", modifiers: [.command, .control])
@@ -230,12 +308,14 @@ struct KomutaView: View {
         case .habits: KomutaHabitsPage()
         case .reading: ReaderContent(state: reader)
         case .calendar: KomutaCalendarPage()
-        case .companies: KomutaCompaniesPage()
+        case .companies: KomutaCompaniesPage(state: state)
         case .health: KomutaHealthPage(monitor: monitor)
         case .apps: KomutaAppsPage(monitor: monitor)
         case .developer: KomutaDeveloperPage(monitor: monitor)
         case .markets: KomutaMarketsPage()
         case .ai: KomutaAIPage()
+        case .company(let id): KomutaCompanyPage(id: id, state: state)
+        case .product(let company, let id): KomutaProductPage(company: company, id: id, state: state)
         }
     }
 
@@ -296,8 +376,8 @@ private struct KomutaTitleBar: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
-            if let group = state.page.group {
-                Text(verbatim: group.title).font(Theme.body).foregroundStyle(Theme.textMuted).lineLimit(1)
+            if let parent = state.page.parentTitle {
+                Text(verbatim: parent).font(Theme.body).foregroundStyle(Theme.textMuted).lineLimit(1)
                 Text(verbatim: "/").font(Theme.body).foregroundStyle(Theme.textMuted.opacity(0.6))
             }
             Text(verbatim: state.page.title).font(Theme.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
@@ -306,8 +386,25 @@ private struct KomutaTitleBar: View {
             HStack(spacing: BarButton.spacing) {
                 BarButton(symbol: "arrow.clockwise", help: L("Yenile (⌘R)", "Refresh (⌘R)"), action: refresh)
                 BarMenu(symbol: "ellipsis", help: L("Daha fazla", "More")) {
-                    Button(L("Paneldeki bölümler…", "Panel sections…"), systemImage: "list.bullet.rectangle") { SettingsWindow.show(.panel) }
-                    Button(L("Ayarlar…", "Settings…"), systemImage: "gearshape") { SettingsWindow.show(nil) }
+                    switch state.page {
+                    case .company(let id):
+                        Button(L("Şirketi düzenle…", "Edit company…"), systemImage: "pencil") { state.editing = .company(id) }
+                        Button(L("Ürün ekle…", "Add a product…"), systemImage: "plus") { state.editing = .newProduct(id) }
+                        Button(L("Belge klasörü seç…", "Choose the documents folder…"), systemImage: "folder") { KomutaFolders.pickDocuments(for: id) }
+                        Divider()
+                        Button(L("Şirketi sil…", "Delete company…"), systemImage: "trash", role: .destructive) { KomutaFolders.deleteCompany(id, state: state) }
+                    case .product(let company, let id):
+                        Button(L("Ürünü düzenle…", "Edit product…"), systemImage: "pencil") { state.editing = .product(company, id) }
+                        Divider()
+                        Button(L("Ürünü sil…", "Delete product…"), systemImage: "trash", role: .destructive) {
+                            KomutaFolders.deleteProduct(id, in: company, state: state)
+                        }
+                    default:
+                        Button(L("Şirket ekle…", "Add a company…"), systemImage: "building.2") { state.editing = .newCompany }
+                        Divider()
+                        Button(L("Paneldeki bölümler…", "Panel sections…"), systemImage: "list.bullet.rectangle") { SettingsWindow.show(.panel) }
+                        Button(L("Ayarlar…", "Settings…"), systemImage: "gearshape") { SettingsWindow.show(nil) }
+                    }
                 }
             }
         }
@@ -345,7 +442,11 @@ private struct KomutaSidebar: View {
                                 .padding(.top, Theme.Spacing.m)
                                 .padding(.bottom, Theme.Spacing.xs)
                                 .accessibilityAddTraits(.isHeader)
-                            ForEach(group.pages) { row($0) }
+                            if group == .companies {
+                                companyRows
+                            } else {
+                                ForEach(group.pages) { row($0) }
+                            }
                         }
                     }
                 }
@@ -356,12 +457,37 @@ private struct KomutaSidebar: View {
         }
     }
 
+    /// Each company, its products under it, and a way to add one; one "Companies" row while there are none.
+    @ViewBuilder private var companyRows: some View {
+        let companies = CompanyStore.shared.companies
+        if companies.isEmpty {
+            row(.companies)
+        } else {
+            ForEach(companies) { company in
+                row(.company(company.id))
+                ForEach(company.products) { product in
+                    row(.product(company.id, product.id), indent: Theme.Spacing.l)
+                }
+            }
+        }
+        KomutaSidebarButton(symbol: "plus", title: L("Şirket ekle…", "Add a company…"), selected: false, muted: true) {
+            state.editing = .newCompany
+        }
+    }
+
     private var searching: Bool { !state.query.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// Every page there is: the fixed ones, then each company and product.
+    private var allPages: [KomutaPage] {
+        KomutaPage.fixed + CompanyStore.shared.companies.flatMap { company in
+            [KomutaPage.company(company.id)] + company.products.map { KomutaPage.product(company.id, $0.id) }
+        }
+    }
 
     private var hits: [KomutaPage] {
         let words = state.query.trimmingCharacters(in: .whitespaces)
         guard !words.isEmpty else { return [] }
-        return KomutaPage.allCases.filter {
+        return allPages.filter {
             $0.title.localizedStandardContains(words) || $0.keywords.localizedStandardContains(words)
                 || ($0.group?.title.localizedStandardContains(words) ?? false)
         }
@@ -371,23 +497,26 @@ private struct KomutaSidebar: View {
 
     /// ↑↓ in the search field walk the results.
     private func move(_ step: Int) {
-        let list = searching ? hits : KomutaPage.allCases
+        let list = searching ? hits : allPages
         guard !list.isEmpty else { return }
         let index = list.firstIndex(of: state.page).map { $0 + step } ?? (step > 0 ? 0 : list.count - 1)
         open(list[min(max(index, 0), list.count - 1)])
     }
 
-    private func row(_ page: KomutaPage) -> some View {
+    private func row(_ page: KomutaPage, indent: CGFloat = 0) -> some View {
         let badge = badge(page)
         return KomutaSidebarButton(symbol: page.symbol, title: page.title, selected: state.page == page,
-                                   trailing: badge?.text, trailingColor: badge?.color ?? Theme.textMuted) { open(page) }
+                                   trailing: badge?.text, trailingColor: badge?.color ?? Theme.textMuted, indent: indent) { open(page) }
     }
 
     /// The short value beside a page's name: what needs you, or how far today got.
     private func badge(_ page: KomutaPage) -> (text: String, color: Color)? {
         switch page {
         case .overview:
-            let count = KomutaAttention.items(monitor).count
+            let count = KomutaAttention.items(monitor).count + CompanyStore.shared.notices.count
+            return count > 0 ? ("\(count)", Theme.warning.mark) : nil
+        case .company(let id):
+            let count = CompanyStore.shared.company(id)?.notices().count ?? 0
             return count > 0 ? ("\(count)", Theme.warning.mark) : nil
         case .habits:
             let store = HabitStore.shared
@@ -411,7 +540,7 @@ private struct KomutaSidebar: View {
         case .ai:
             guard let featured = AILimitsStore.shared.featured else { return nil }
             return (Format.percent(featured.limit.used), featured.limit.used >= 0.8 ? Theme.warning.mark : Theme.textMuted)
-        case .companies, .apps, .markets:
+        case .companies, .apps, .markets, .product:
             return nil
         }
     }

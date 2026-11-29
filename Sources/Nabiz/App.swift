@@ -311,6 +311,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NoteStore.shared.saveNow()
         ClipboardHistory.shared.saveNow()
         AIChatStore.shared.saveNow()
+        if CompanyStore.started { CompanyStore.shared.saveNow() }
         FocusMode.shared.stop()
         // Caps Lock goes back to being Caps Lock.
         HyperKey.shared.stop()
@@ -802,8 +803,15 @@ enum Snapshot {
             root = AnyView(AIChatView(state: state).frame(width: 920, height: 660))
         } else if let page = value(after: "--komuta") {
             // `--komuta overview|habits|health|…`: Komuta on that page, with this Mac's readings.
+            // `--demo-companies`: made-up companies instead of yours, never saved.
+            if args.contains("--demo-companies") { CompanyStore.persists = false; CompanyStore.shared.showDemo() }
             let state = KomutaState()
-            state.go(KomutaPage(rawValue: page) ?? .overview)
+            let first = CompanyStore.shared.companies.first
+            switch page {
+            case "company": if let first { state.go(.company(first.id)) }
+            case "product": if let first, let product = first.products.first { state.go(.product(first.id, product.id)) }
+            default: state.go(KomutaPage(name: page) ?? .overview)
+            }
             await ReadingStore.shared.refresh()
             AILimitsStore.shared.refreshIfNeeded()
             try? await Task.sleep(for: .milliseconds(800))

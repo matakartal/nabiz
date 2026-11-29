@@ -132,13 +132,18 @@ struct KomutaSidebarButton: View {
     let selected: Bool
     var trailing: String?
     var trailingColor: Color = Theme.textMuted
+    /// How far in the row's icon starts: a product sits under its company.
+    var indent: CGFloat = 0
+    /// A row that adds something, in the muted colour.
+    var muted = false
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             ShellSidebarRow(symbol: symbol, title: title, trailing: trailing, trailingColor: trailingColor)
-                .foregroundStyle(Theme.text)
+                .foregroundStyle(muted ? Theme.textMuted : Theme.text)
+                .padding(.leading, indent)
                 .padding(.horizontal, Theme.menuHighlightInset)
                 .frame(height: Theme.shellRow)
                 .frame(maxWidth: .infinity, alignment: .leading)

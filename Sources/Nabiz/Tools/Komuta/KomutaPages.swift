@@ -17,6 +17,7 @@ struct KomutaOverview: View {
     private let reading = ReadingStore.shared
     private let agenda = CalendarAgenda.shared
     private let limits = AILimitsStore.shared
+    private let companies = CompanyStore.shared
     private let actions = PanelActions()
 
     /// The overview's cards, in the order they fill the columns.
@@ -24,16 +25,24 @@ struct KomutaOverview: View {
 
     var body: some View {
         let attention = KomutaAttention.items(monitor)
+        let notices = companies.notices
         KomutaScroll {
-            ShellPageHeader(symbol: KomutaPage.overview.symbol, title: greeting, subtitle: subtitle(attention.count))
+            ShellPageHeader(symbol: KomutaPage.overview.symbol, title: greeting, subtitle: subtitle(attention.count + notices.count))
             KomutaTiles {
                 macTile(attention)
                 habitsTile
                 calendarTile
-                readingTile
+                if companies.companies.isEmpty { readingTile } else { companiesTile(notices) }
             }
-            if !attention.isEmpty {
-                KomutaCard(L("Dikkat isteyenler", "Needs you"), summary: "\(attention.count)", summaryColor: Theme.warning.mark) {
+            if !attention.isEmpty || !notices.isEmpty {
+                KomutaCard(L("Dikkat isteyenler", "Needs you"), summary: "\(attention.count + notices.count)", summaryColor: Theme.warning.mark) {
+                    ForEach(notices) { notice in
+                        PanelRow(icon: .dot(Theme.warning.fill), title: notice.title,
+                                 subtitle: companies.company(notice.company)?.name,
+                                 action: { state.go(.company(notice.company)) }) { _ in
+                            Value(CompanyDates.text(notice.due), color: Theme.warning.mark)
+                        }
+                    }
                     AdviceSection(monitor: monitor, advice: attention)
                 }
             }
@@ -148,10 +157,32 @@ struct KomutaOverview: View {
         }
     }
 
+    /// Each company in a line: the next thing it needs, or how much is open.
     private var companiesCard: some View {
         KomutaCard(L("Şirketler", "Companies")) {
-            PanelRow(icon: .symbol("building.2"), title: L("Şirket ekle…", "Add a company…"), subtitle: L("sıradaki adım", "coming next"),
-                     titleColor: Theme.textMuted, action: { state.go(.companies) }) { _ in EmptyView() }
+            ForEach(companies.companies) { company in
+                let next = company.notices().first
+                PanelRow(icon: .symbol("building.2"), title: company.name,
+                         subtitle: next?.title ?? L("\(company.products.count) ürün", "\(company.products.count) \(company.products.count == 1 ? "product" : "products")"),
+                         action: { state.go(.company(company.id)) }) { _ in
+                    if let next {
+                        Value(CompanyDates.text(next.due), color: Theme.warning.mark)
+                    } else {
+                        Value(L("\(company.openTasks.count) iş", "\(company.openTasks.count) to do"))
+                    }
+                }
+            }
+            PanelRow(icon: .symbol("plus.circle"), title: L("Şirket ekle…", "Add a company…"), titleColor: Theme.textMuted,
+                     action: { state.editing = .newCompany }) { _ in EmptyView() }
+        }
+    }
+
+    private func companiesTile(_ notices: [CompanyNotice]) -> some View {
+        StatTile(label: L("Şirketler", "Companies"),
+                 value: notices.isEmpty ? L("Yolunda", "All good") : L("\(notices.count) dikkat", "\(notices.count) to see"),
+                 detail: notices.first.map { "\($0.title) · \(CompanyDates.text($0.due))" } ?? L("\(companies.companies.count) şirket", "\(companies.companies.count) companies"),
+                 valueColor: notices.isEmpty ? Theme.accent : Theme.warning.mark) {
+            if let first = notices.first { state.go(.company(first.company)) } else { state.go(.companies) }
         }
     }
 
@@ -320,19 +351,6 @@ struct KomutaCalendarPage: View {
         if Calendar.current.isDateInToday(day) { return L("Bugün", "Today") }
         if Calendar.current.isDateInTomorrow(day) { return L("Yarın", "Tomorrow") }
         return day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Format.locale))
-    }
-}
-
-// MARK: - Companies
-
-struct KomutaCompaniesPage: View {
-    var body: some View {
-        KomutaScroll {
-            ShellPageHeader(symbol: KomutaPage.companies.symbol, title: KomutaPage.companies.title, subtitle: KomutaPage.companies.subtitle)
-            KomutaEmpty(symbol: "building.2", title: L("Sıradaki adım", "Coming next"),
-                        text: L("Şirket ve altındaki ürünler; künye, kişiler, toplantı ve kararlar, belgeler, App Store Connect ve GitHub burada olacak.",
-                                "Companies and their products; details, people, meetings and decisions, documents, App Store Connect and GitHub will live here."))
-        }
     }
 }
 
