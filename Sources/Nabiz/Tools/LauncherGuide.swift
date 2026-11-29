@@ -129,6 +129,15 @@ enum LauncherExamples {
         ("#ff8800", L("rengi başka biçimlere çevirir", "converts a colour")),
     ]
 
+    /// The signs a search can start with, as the empty launcher explains them.
+    static let signs: [(sign: String, symbol: String, title: String, does: String)] = [
+        ("=", "equal.circle", L("Hesapla ve çevir", "Calculate and convert"), L("= ile başla: 12 * 8, 100 USD, 5 km mi", "start with =: 12 * 8, 100 USD, 5 km mi")),
+        (">", "chevron.right.circle", L("Bütün komutlar", "Every command"), L("> ile başla: türlerine göre listelenir", "start with >: listed by kind")),
+        ("/", "doc.text.magnifyingglass", L("Dosya bul", "Find a file"), L("/ ile başla, sonra dosyanın adı", "start with /, then the file's name")),
+        (":", "face.smiling", L("Emoji bul", "Find an emoji"), L(": ile başla, ör. :kalp", "start with :, like :heart")),
+        ("?", "sparkles", L("AI'a sor", "Ask AI"), L("? ile başla, sonra sorun", "start with ?, then your question")),
+    ]
+
     /// Under "=" before anything was calculated.
     static let maths: [(text: String, does: String)] = [
         ("12 * 8 + 4", L("dört işlem", "plain maths")),

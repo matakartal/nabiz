@@ -69,6 +69,11 @@ struct LauncherGuideTests {
         }
     }
 
+    @Test("The how-to rows cover every sign the footer shows, each once")
+    func signs() {
+        #expect(LauncherExamples.signs.map(\.sign) == ["=", ">", "/", ":", "?"])
+    }
+
     @Test("An image in the clipboard list names the app it came from")
     func imageTitle() {
         let image = ClipItem(kind: .image, date: Date(), app: "Safari")

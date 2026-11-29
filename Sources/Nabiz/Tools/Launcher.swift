@@ -538,6 +538,8 @@ final class LauncherModel {
             let suggestions = suggested.compactMap { id in commands.first { $0.id == id } }
                 .filter { item in !recents.contains { $0.id == item.id } && !favorites.contains { $0.id == item.id } }
             sections.append(LauncherSection(id: "suggestions", title: L("Öneriler", "Suggestions"), items: suggestions))
+            sections.append(LauncherSection(id: "howto", title: L("Nasıl kullanılır", "How to use it"),
+                                            items: howToItems(commands: commands)))
             return sections.filter { !$0.items.isEmpty }
         }
 
@@ -1191,6 +1193,27 @@ final class LauncherModel {
             .map { LauncherSection(id: "group-\($0.key.rawValue)", title: $0.key.title, items: $0.value) }
     }
 
+    /// The last rows of the empty launcher: what can be typed first, each putting its sign in the field, and where
+    /// everything is explained.
+    private func howToItems(commands: [LauncherItem]) -> [LauncherItem] {
+        var rows = LauncherExamples.signs.filter { $0.sign != "?" || Prefs.bool(Prefs.aiAsk) }.map { sign in
+            LauncherItem(id: "howto:\(sign.sign)", icon: .symbol(sign.symbol), title: sign.title, subtitle: sign.does,
+                         accessory: sign.sign, primaryTitle: L("Dene", "Try"),
+                         primary: { [weak self] in self?.text = sign.sign }, remember: false)
+        }
+        rows.append(LauncherItem(id: "howto:actions", icon: .symbol("command"), title: L("Bir satırla başka neler yapılır", "More for a row"),
+                                 subtitle: L("satırı seç, ⌘K'ya bas ya da sağ tıkla: kısayol ata, favorilere ekle…",
+                                             "pick it, press ⌘K or right-click: set a shortcut, add to favourites…"),
+                                 accessory: "⌘K", primaryTitle: L("Göster", "Show"),
+                                 primary: { [weak self] in
+                                     guard let self, let first = self.sections.first?.items.first else { return }
+                                     self.selectedID = first.id
+                                     self.paletteOpen = true
+                                 }, remember: false))
+        if let help = commands.first(where: { $0.id == "cmd:help" }) { rows.append(help) }
+        return rows
+    }
+
     /// An example of what can be typed after "=": picking it puts it in the field to see the answer.
     private func exampleItem(_ example: (text: String, does: String)) -> LauncherItem {
         LauncherItem(id: "example:\(example.text)", icon: .symbol("equal.circle"), title: example.text, subtitle: example.does,
@@ -1763,6 +1786,8 @@ struct LauncherAction: Identifiable {
     /// Heading the action sits under; consecutive actions with the same one share it.
     var group = ""
     var destructive = false
+    /// A few words on what it does, under the list while it is the highlighted one.
+    var detail: String?
     var run: @MainActor () -> Void
 }
 
@@ -1816,7 +1841,8 @@ extension LauncherModel {
 
     /// Everything that can be done with a row: its two main actions, then what fits its kind.
     func actions(for item: LauncherItem) -> [LauncherAction] {
-        let main = L("Eylemler", "Actions")
+        // The first heading names the row, so it's clear what these act on.
+        let main = item.title
         var list = [LauncherAction(id: "primary", title: item.primaryTitle, symbol: "return", shortcut: "↩", group: main, run: item.primary)]
         if let title = item.secondaryTitle, let secondary = item.secondary {
             list.append(LauncherAction(id: "secondary", title: title, symbol: "command", shortcut: "⌘↩", group: main, run: secondary))
@@ -2035,18 +2061,20 @@ extension LauncherModel {
         if item.remember && (item.id.hasPrefix("app:") || item.id.hasPrefix("cmd:") || item.id.hasPrefix("sys:") || item.id.hasPrefix("win:") || item.id.hasPrefix("layout") || item.id.hasPrefix("aicmd:")
                              || item.id.hasPrefix("tool:") || item.id.hasPrefix("link:") || item.id.hasPrefix("script:")
                              || item.id.hasPrefix("shortcut:") || item.id.hasPrefix("audio:") || item.id.hasPrefix("bt:") || item.id.hasPrefix("proj:")) {
-            let launcher = L("Başlatıcı", "Launcher")
+            let launcher = L("Hızlı erişim", "Quick access")
             let binding = ItemBindings.shared.binding(item.id)
             let title = item.title
             list.append(LauncherAction(id: "bindKey", title: binding?.combo.map { L("Kısayolu değiştir (\($0.label))…", "Change shortcut (\($0.label))…") }
                                            ?? L("Kısayol ata…", "Set a shortcut…"),
-                                       symbol: "keyboard", group: launcher) { [weak self] in
+                                       symbol: "keyboard", group: launcher,
+                                       detail: L("başlatıcıyı açmadan, her yerden tuşla", "from anywhere, without opening the launcher")) { [weak self] in
                 self?.close()
                 ItemBindings.shared.askCombo(id: item.id, title: title)
             })
             list.append(LauncherAction(id: "bindAlias", title: binding?.alias.map { L("Takma adı değiştir (\($0))…", "Change alias (\($0))…") }
                                            ?? L("Takma ad ver…", "Set an alias…"),
-                                       symbol: "character.cursor.ibeam", group: launcher) { [weak self] in
+                                       symbol: "character.cursor.ibeam", group: launcher,
+                                       detail: L("\"sf\" gibi kısa bir adla en üstte bulunur", "a short name like \"sf\" finds it first")) { [weak self] in
                 self?.close()
                 ItemBindings.shared.askAlias(id: item.id, title: title)
             })
@@ -2055,18 +2083,19 @@ extension LauncherModel {
         if item.remember {
             let starred = Favorites.ids.contains(item.id)
             list.append(LauncherAction(id: "favorite", title: starred ? L("Favorilerden çıkar", "Remove from favourites") : L("Favorilere ekle", "Add to favourites"),
-                                       symbol: starred ? "star.slash" : "star", shortcut: "⇧⌘F", group: L("Başlatıcı", "Launcher")) { [weak self] in
+                                       symbol: starred ? "star.slash" : "star", shortcut: "⇧⌘F", group: L("Hızlı erişim", "Quick access"),
+                                       detail: starred ? nil : L("boş başlatıcıda en üstte durur", "sits at the top of the empty launcher")) { [weak self] in
                 Favorites.toggle(item.id)
                 self?.favoritesChanged += 1
             })
             if starred, let index = Favorites.ids.firstIndex(of: item.id) {
                 if index > 0 {
                     list.append(LauncherAction(id: "favoriteUp", title: L("Favorilerde yukarı taşı", "Move up in favourites"), symbol: "arrow.up",
-                                               shortcut: "⌥⌘↑", group: L("Başlatıcı", "Launcher")) { [weak self] in self?.moveFavoriteSelected(-1) })
+                                               shortcut: "⌥⌘↑", group: L("Hızlı erişim", "Quick access")) { [weak self] in self?.moveFavoriteSelected(-1) })
                 }
                 if index < Favorites.ids.count - 1 {
                     list.append(LauncherAction(id: "favoriteDown", title: L("Favorilerde aşağı taşı", "Move down in favourites"), symbol: "arrow.down",
-                                               shortcut: "⌥⌘↓", group: L("Başlatıcı", "Launcher")) { [weak self] in self?.moveFavoriteSelected(1) })
+                                               shortcut: "⌥⌘↓", group: L("Hızlı erişim", "Quick access")) { [weak self] in self?.moveFavoriteSelected(1) })
                 }
             }
         }

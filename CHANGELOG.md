@@ -8,7 +8,9 @@
   The bottom line shows the signs you can start with — = maths, > commands, / files, : emoji, ? Ask AI — each in a
   key box you can click. The empty field types out examples with what each does ("100 USD → converts currency"), and
   "=" before any calculation lists what you can type. Clipboard images name the app they came from, and shut down
-  and restart say it's the Mac.
+  and restart say it's the Mac. "Actions" (⌘K) is now "More actions", clickable, headed by the row it acts on, with a
+  line on what the highlighted one does ("Set an alias — a short name like "sf" finds it first"); a right-click on a
+  row opens it too. The empty launcher ends with "How to use it": the signs to start with, ⌘K, and every feature.
 - **Habits:** add things you want to do every day (exercise, a walk, 8 glasses of water, your own) and tick them in
   the panel: each row shows the last seven days as small squares and how many days in a row, with Done on hover
   (+1 for a goal above one). Click a row for the whole year in a grid of days like GitHub's, darker the more you

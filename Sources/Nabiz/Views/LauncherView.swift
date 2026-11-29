@@ -13,6 +13,7 @@ final class LauncherPanel {
     let model = LauncherModel()
     private var panel: KeyPanel?
     private var keyMonitor: Any?
+    private var clickMonitor: Any?
 
     var isVisible: Bool { panel?.isVisible == true }
 
@@ -65,6 +66,7 @@ final class LauncherPanel {
         }
         panel.present()
         installKeys()
+        installRightClick()
     }
 
     func close() { panel?.orderOut(nil) }
@@ -106,6 +108,26 @@ final class LauncherPanel {
     private func removeKeys() {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
+    }
+
+    /// A right-click on a row opens what ⌘K does for it (the pointer has already picked the row). The field keeps its
+    /// own menu (paste, spelling).
+    private func installRightClick() {
+        guard clickMonitor == nil else { return }
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
+            let y = event.locationInWindow.y
+            let window = event.window.map(ObjectIdentifier.init)
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                guard let self, let panel = self.panel, window == ObjectIdentifier(panel),
+                      y > Theme.launcherFooter, y < Theme.launcherHeight - Theme.launcherField,
+                      self.model.mode != .ai, self.model.scriptOutput == nil, self.model.selected != nil else { return false }
+                if !self.model.paletteOpen { self.model.togglePalette() }
+                return true
+            }
+            return handled ? nil : event
+        }
     }
 
     private func handle(keyCode: UInt16, flags: NSEvent.ModifierFlags, key: String?) -> Bool {
@@ -362,7 +384,7 @@ struct LauncherView: View {
             }
             KeyHint(keys: "⌘O", title: L("Pencere", "Window"), strong: false)
             Rectangle().fill(Theme.hairline).frame(width: 1, height: Theme.Spacing.l)
-            KeyHint(keys: "⌘K", title: L("Eylemler", "Actions"), strong: model.paletteOpen)
+            moreActions
         }
         .font(Theme.small)
         .padding(.horizontal, Theme.Spacing.l)
@@ -481,9 +503,10 @@ struct LauncherView: View {
                 if model.mode == .clipboard, item.clip?.kind == .text || item.clip?.kind == .link, Paster.canPaste {
                     KeyHint(keys: "⇧↩", title: L("Düz metin", "Plain text"))
                 }
-                KeyHint(keys: "↩", title: item.primaryTitle, strong: true)
+                Button { model.runPrimary() } label: { KeyHint(keys: "↩", title: item.primaryTitle, strong: true) }
+                    .buttonStyle(.plain).focusable(false)
                 Rectangle().fill(Theme.hairline).frame(width: 1, height: Theme.Spacing.l)
-                KeyHint(keys: "⌘K", title: L("Eylemler", "Actions"), strong: model.paletteOpen)
+                moreActions
             }
             .fixedSize()
         }
@@ -517,6 +540,17 @@ struct LauncherView: View {
                 prefixHints(titled: false)
             }
         }
+    }
+
+    /// ⌘K, spelled out and clickable: everything else the highlighted row can do.
+    private var moreActions: some View {
+        Button { model.togglePalette() } label: {
+            KeyHint(keys: "⌘K", title: L("Diğer işlemler", "More actions"), strong: model.paletteOpen)
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .help(L("Seçili satırla yapabileceğin her şey: kısayol ata, favorilere ekle, Finder'da göster… Sağ tık da açar.",
+                "Everything the selected row can do: set a shortcut, add to favourites, show in Finder… A right-click opens it too."))
     }
 
     /// "=" maths, ">" commands, "/" files, ":" emoji, "?" AI: a click types the sign, the one in use stands out.
@@ -561,6 +595,7 @@ private struct ActionPalette: View {
                         ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
                             if headers.contains(index) {
                                 Text(verbatim: action.group).font(Theme.smallStrong).foregroundStyle(Theme.textMuted)
+                                    .lineLimit(1).truncationMode(.tail)
                                     .padding(.horizontal, Theme.Spacing.s)
                                     .frame(height: Theme.menuLine, alignment: .bottom)
                             }
@@ -586,8 +621,15 @@ private struct ActionPalette: View {
                 .frame(height: max(height, Theme.paletteRow + Theme.Spacing.s))
                 .onChange(of: selectedID) { _, id in if let id { proxy.scrollTo(id) } }
             }
+            // What the highlighted action does, when its name alone doesn't say.
+            if let detail = actions.first(where: { $0.id == selectedID })?.detail {
+                Text(verbatim: detail).font(Theme.small).foregroundStyle(Theme.textMuted).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.Spacing.m)
+                    .padding(.bottom, Theme.Spacing.s)
+            }
             Rectangle().fill(Theme.hairline).frame(height: 1)
-            TextField(L("Eylem ara", "Search actions"), text: $model.paletteQuery)
+            TextField(L("İşlem ara", "Search actions"), text: $model.paletteQuery)
                 .textFieldStyle(.plain)
                 .font(Theme.body)
                 .focused(focus, equals: .palette)

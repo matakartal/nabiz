@@ -227,7 +227,7 @@ extension LauncherModel {
     func aiActions() -> [LauncherAction] {
         guard let chat = ai else { return [] }
         var list: [LauncherAction] = []
-        let main = L("Eylemler", "Actions")
+        let main = L("Cevap", "Answer")
         let answer = chat.lastAnswer?.text ?? ""
         if !chat.isRunning && !answer.isEmpty {
             list.append(LauncherAction(id: "aiCopy", title: L("Cevabı kopyala", "Copy the answer"), symbol: "doc.on.doc", shortcut: "↩", group: main) { [weak self] in
