@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.15.0
 
 - **A launcher that explains itself:** every command says in a few words what it does ("Speed up — closes what sits
   idle", "File shelf — drop files here, drag them where they go later"), and its kind sits on the right (Time, Screen,
