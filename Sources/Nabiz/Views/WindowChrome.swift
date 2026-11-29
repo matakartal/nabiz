@@ -180,6 +180,52 @@ struct UnifiedSplitView<Sidebar: View, Detail: View, SidebarBar: View, DetailBar
     }
 }
 
+/// A sidebar row on Settings' grid: the symbol white on an accent tile, the title, and an optional value on the right.
+/// Settings, Okuma and Komuta use it, so every big window's sidebar lines up the same way.
+struct ShellSidebarRow: View {
+    let symbol: String
+    let title: String
+    var trailing: String?
+    var trailingColor: Color = Theme.textMuted
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Image(systemName: symbol)
+                .font(Theme.small)
+                .foregroundStyle(.white)
+                .frame(width: Theme.settingsIcon, height: Theme.settingsIcon)
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+            Text(verbatim: title).font(Theme.body).lineLimit(1).minimumScaleFactor(0.85)
+            if let trailing, !trailing.isEmpty {
+                Spacer(minLength: Theme.Spacing.xs)
+                Text(verbatim: trailing).font(Theme.small).monospacedDigit().foregroundStyle(trailingColor).lineLimit(1)
+            }
+        }
+    }
+}
+
+/// A page's title block: its icon tile, title and one line on what it is for. Settings' pages and Komuta's share it.
+struct ShellPageHeader: View {
+    let symbol: String
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            Image(systemName: symbol)
+                .font(Theme.title)
+                .foregroundStyle(.white)
+                .frame(width: Theme.settingsHeaderIcon, height: Theme.settingsHeaderIcon)
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs / 2) {
+                Text(verbatim: title).font(Theme.title).foregroundStyle(Theme.text)
+                Text(verbatim: subtitle).font(Theme.small).foregroundStyle(Theme.textMuted)
+            }
+            Spacer()
+        }
+    }
+}
+
 /// A small bar button: an SF Symbol that lights on hover, like the apps' toolbar icons.
 struct BarButton: View {
     /// The empty space on each side of the symbol inside the button.
