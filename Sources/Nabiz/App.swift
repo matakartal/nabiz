@@ -800,7 +800,10 @@ enum Snapshot {
                 state.findQuery = words
                 state.updateFind()
             }
-            root = AnyView(AIChatView(state: state).frame(width: 920, height: 660))
+            let komuta = KomutaState()
+            komuta.go(.chat)
+            root = AnyView(KomutaView(state: komuta, monitor: monitor, chat: state)
+                .frame(width: value(after: "--width").flatMap(Double.init) ?? 1240, height: value(after: "--height").flatMap(Double.init) ?? 760))
         } else if let page = value(after: "--komuta") {
             // `--komuta overview|habits|health|…`: Komuta on that page, with this Mac's readings.
             // `--demo-companies`: made-up companies instead of yours, never saved.
@@ -929,9 +932,9 @@ enum Snapshot {
         }
         // `--chrome`: Settings in a real titled window, traffic lights and all, drawn off screen.
         // `--chrome`: Settings (or the AI window with `--ai-window`) in a real titled window, window buttons and all.
-        let komuta = args.contains("--komuta") || args.contains("--habits") || args.contains("--reader")
-        if (settings || args.contains("--ai-window") || args.contains("--shot") || args.contains("--rec-editor") || komuta) && args.contains("--chrome") {
-            let content: AnyView = args.contains("--shot") || args.contains("--rec-editor") || komuta ? root : args.contains("--ai-window") ? AnyView(AIChatView(state: AIChatWindow.state))
+        let komuta = args.contains("--komuta") || args.contains("--habits") || args.contains("--reader") || args.contains("--ai-window")
+        if (settings || args.contains("--shot") || args.contains("--rec-editor") || komuta) && args.contains("--chrome") {
+            let content: AnyView = args.contains("--shot") || args.contains("--rec-editor") || komuta ? root
                 : AnyView(SettingsView(selection: selection, query: value(after: "--find") ?? ""))
             let controller = NSHostingController(rootView: content.environment(\.colorScheme, dark ? .dark : .light))
             let window = NSWindow(contentViewController: controller)

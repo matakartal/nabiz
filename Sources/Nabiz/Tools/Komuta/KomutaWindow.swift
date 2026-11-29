@@ -25,10 +25,23 @@ enum KomutaWindow {
             self.window = window
         }
         window?.title = "Komuta"
+        // From a shortcut while another app is in front, Nabız has to take the front itself.
+        if let front = NSWorkspace.shared.frontmostApplication, front != NSRunningApplication.current {
+            NSRunningApplication.current.activate(from: front, options: [])
+        }
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
+        window?.orderFrontRegardless()
         monitor.komutaVisible = true
     }
+
+    /// Komuta is open on `page`.
+    static func isShowing(_ page: KomutaPage) -> Bool { window?.isVisible == true && state.page == page }
+
+    /// Komuta is the window you're typing in.
+    static var isKey: Bool { window?.isKeyWindow == true }
+
+    static func close() { window?.performClose(nil) }
 
     /// The readings keep the panel's pace only while the window can be seen: hidden behind others, in the Dock or
     /// closed, Nabız goes back to its background rate.
@@ -69,11 +82,11 @@ enum KomutaGroup: String, CaseIterable, Identifiable {
 
 /// One page of Komuta: the fixed ones in the sidebar's order, then each company and product you add.
 enum KomutaPage: Hashable, Identifiable {
-    case overview, habits, reading, calendar, companies, health, apps, developer, markets, ai
+    case overview, habits, reading, calendar, companies, health, apps, developer, markets, chat, ai
     case company(UUID)
     case product(UUID, UUID)
 
-    static let fixed: [KomutaPage] = [.overview, .habits, .reading, .calendar, .companies, .health, .apps, .developer, .markets, .ai]
+    static let fixed: [KomutaPage] = [.overview, .habits, .reading, .calendar, .companies, .health, .apps, .developer, .markets, .chat, .ai]
 
     /// The name `--komuta <name>` takes.
     var name: String {
@@ -87,6 +100,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .apps: "apps"
         case .developer: "developer"
         case .markets: "markets"
+        case .chat: "chat"
         case .ai: "ai"
         case .company: "company"
         case .product: "product"
@@ -113,7 +127,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .companies, .company, .product: .companies
         case .health, .apps, .developer: .mac
         case .markets: .money
-        case .ai: .ai
+        case .chat, .ai: .ai
         }
     }
 
@@ -128,6 +142,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .apps: L("Uygulamalar", "Apps")
         case .developer: L("Geliştirici", "Developer")
         case .markets: L("Piyasalar", "Markets")
+        case .chat: L("Sohbet", "Chat")
         case .ai: L("Limitler ve kullanım", "Limits and usage")
         case .company(let id): CompanyStore.shared.company(id)?.name ?? L("Şirket", "Company")
         case .product(let company, let id): CompanyStore.shared.product(id, in: company)?.name ?? L("Ürün", "Product")
@@ -142,7 +157,7 @@ enum KomutaPage: Hashable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .overview, .reading, .company, .product: ""
+        case .overview, .reading, .chat, .company, .product: ""
         case .habits: L("Bugün ne yaptın, son bir yılın ızgarası.", "What you did today, and a year of days.")
         case .calendar: L("Önümüzdeki yedi gün.", "The next seven days.")
         case .companies: L("Şirketlerin ve ürünlerin, belgeleriyle.", "Your companies and products, with their documents.")
@@ -166,7 +181,8 @@ enum KomutaPage: Hashable, Identifiable {
         case .apps: "macwindow"
         case .developer: "hammer"
         case .markets: "chart.line.uptrend.xyaxis"
-        case .ai: "sparkles"
+        case .chat: "bubble.left.and.bubble.right"
+        case .ai: "gauge.with.dots.needle.33percent"
         }
     }
 
@@ -182,6 +198,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .apps: L("uygulama süreç bellek işlemci kapat", "app process memory cpu quit")
         case .developer: L("proje git docker simülatör sunucu port", "project git docker simulator server port")
         case .markets: L("piyasa kripto hisse döviz kur pozisyon", "market crypto stock currency rate position")
+        case .chat: L("yapay zeka ai sohbet soru claude codex gemini grok apple", "ai chat question claude codex gemini grok apple")
         case .ai: L("claude codex gemini grok limit kullanım", "claude codex gemini grok limit usage")
         case .company: L("şirket künye belge kişi karar", "company details document person decision")
         case .product: L("ürün uygulama klasör", "product app folder")
@@ -262,6 +279,8 @@ struct KomutaView: View {
     let monitor: Monitor
     /// The reading page's own place and history.
     var reader: ReaderState = ReaderWindow.state
+    /// The chat page's chats, draft and history.
+    var chat: AIChatState = AIChatWindow.state
     @AppStorage("komutaSidebarVisible") private var sidebarVisible = true
     @AppStorage("komutaSidebarWidth") private var sidebarWidth = 240.0
     @AppStorage(Prefs.language) private var language = "system"
@@ -282,6 +301,7 @@ struct KomutaView: View {
         } detailBar: {
             switch state.page {
             case .reading: ReaderBar(state: reader)
+            case .chat: AIChatBar(state: chat)
             case .calendar: KomutaCalendarBar(model: state.calendar)
             default: KomutaTitleBar(state: state, refresh: refresh)
             }
@@ -315,27 +335,53 @@ struct KomutaView: View {
         case .apps: KomutaAppsPage(monitor: monitor)
         case .developer: KomutaDeveloperPage(monitor: monitor)
         case .markets: KomutaMarketsPage()
+        case .chat: AIChatContent(state: chat)
         case .ai: KomutaAIPage()
         case .company(let id): KomutaCompanyPage(id: id, state: state)
         case .product(let company, let id): KomutaProductPage(company: company, id: id, state: state)
         }
     }
 
-    // Back and forward walk the reading page's own steps (chapter to chapter) while it is open, then Komuta's pages.
-    private var readingSteps: Bool { state.page == .reading }
-    private var canGoBack: Bool { (readingSteps && reader.canGoBack) || state.canGoBack }
-    private var canGoForward: Bool { (readingSteps && reader.canGoForward) || state.canGoForward }
+    // Back and forward walk the reading page's steps (chapter to chapter) and the chat page's chats while one is
+    // open, then Komuta's pages.
+    private var canGoBack: Bool {
+        switch state.page {
+        case .reading: reader.canGoBack || state.canGoBack
+        case .chat: chat.canGoBack || state.canGoBack
+        default: state.canGoBack
+        }
+    }
+
+    private var canGoForward: Bool {
+        switch state.page {
+        case .reading: reader.canGoForward || state.canGoForward
+        case .chat: chat.canGoForward || state.canGoForward
+        default: state.canGoForward
+        }
+    }
 
     private func goBack() {
-        if readingSteps && reader.canGoBack { reader.goBack() } else { state.goBack() }
+        if state.page == .reading && reader.canGoBack { reader.goBack() } else if state.page == .chat && chat.canGoBack { chat.goBack() } else { state.goBack() }
     }
 
     private func goForward() {
-        if readingSteps && reader.canGoForward { reader.goForward() } else { state.goForward() }
+        if state.page == .reading && reader.canGoForward {
+            reader.goForward()
+        } else if state.page == .chat && chat.canGoForward {
+            chat.goForward()
+        } else {
+            state.goForward()
+        }
     }
 
-    /// The reading page opened from the sidebar the first time: today's reading of the plan you have.
+    /// The reading page opened from the sidebar the first time: today's reading of the plan you have. The chat page:
+    /// the chats read, and a new chat when none is open.
     private func openReadingIfNew() {
+        if state.page == .chat {
+            AIChatWindow.prepare()
+            if chat.selection == nil && chat.conversation == nil { chat.newChat() }
+            chat.focusComposer += 1
+        }
         guard state.page == .reading, !reader.visited else { return }
         reader.go(.today(ReadingStore.shared.plan?.book ?? .quran))
     }
@@ -542,6 +588,9 @@ private struct KomutaSidebar: View {
         case .ai:
             guard let featured = AILimitsStore.shared.featured else { return nil }
             return (Format.percent(featured.limit.used), featured.limit.used >= 0.8 ? Theme.warning.mark : Theme.textMuted)
+        case .chat:
+            let unread = AIChatStore.shared.conversations.filter(\.unread).count
+            return unread > 0 ? ("\(unread)", Theme.accent) : nil
         case .companies, .apps, .markets, .product:
             return nil
         }
