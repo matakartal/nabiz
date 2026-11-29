@@ -65,7 +65,12 @@ final class HyperKey {
 
     /// Escape for a quick tap of Caps Lock alone.
     fileprivate func tapped() {
-        guard Prefs.bool(Prefs.hyperEscape), !used, Date().timeIntervalSince(pressedAt) < 0.35 else { return }
+        guard !used, Date().timeIntervalSince(pressedAt) < 0.35 else { return }
+        if Prefs.string(Prefs.inputSwitchKey) == "capsLock" {
+            KeyboardLanguage.shared.switchKeyboard()
+            return
+        }
+        guard Prefs.bool(Prefs.hyperEscape) else { return }
         for down in [true, false] {
             CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_Escape), keyDown: down)?.post(tap: .cghidEventTap)
         }

@@ -168,6 +168,9 @@ enum Prefs {
     static let inputHUD = "inputHUD"
     /// The keyboard for apps with no pin and nothing learned yet ("" leaves it as it is).
     static let inputDefault = "inputDefault"
+    /// One key that switches the keyboard language when tapped alone: "rightCommand", "rightOption", "capsLock" (with
+    /// the Hyper key on) or "" for none.
+    static let inputSwitchKey = "inputSwitchKey"
     /// The single note of 1.5, moved into the notes list on first launch.
     static let noteText = "floatingNote"
     static let noteOnTop = "noteOnTop"
@@ -296,7 +299,7 @@ enum Prefs {
             memoryAppCount: 5, cpuAppCount: 3,
             baseCurrency: defaultBaseCurrency, watchedCurrencies: "USD,EUR,GBP", aiBarAccount: AIFeatured.tightest,
             clipboardHotkey: true, clipboardEnabled: true, clipboardSave: true, clipboardLimit: 200, clipboardDays: 30,
-            clipboardExcluded: "", autoPaste: true, launcherApps: true, launcherClipboard: true, launcherShortcuts: true, launcherFiles: true, launcherWindows: true, launcherSearch: "g", snippetExpand: false, snippetPrefix: ";", windowHotkeys: false, windowGap: 0, hyperKey: false, hyperEscape: true, selectionBar: false, fileShelf: false, inputPerApp: false, inputLearn: true, inputHUD: true, inputDefault: "",
+            clipboardExcluded: "", autoPaste: true, launcherApps: true, launcherClipboard: true, launcherShortcuts: true, launcherFiles: true, launcherWindows: true, launcherSearch: "g", snippetExpand: false, snippetPrefix: ";", windowHotkeys: false, windowGap: 0, hyperKey: false, hyperEscape: true, selectionBar: false, fileShelf: false, inputPerApp: false, inputLearn: true, inputHUD: true, inputDefault: "", inputSwitchKey: "",
             noteOnTop: true, noteHotkey: true, notesApp: "nabiz",
             pomodoroWork: 25, pomodoroShort: 5, pomodoroLong: 15, pomodoroLongEvery: 4, pomodoroAuto: true, pomodoroFocus: true,
             focusBlocked: "", focusHideOthers: false, focusHideDesktop: false, focusShortcutOn: "", focusShortcutOff: "", focusBlockSites: false, focusSites: "", mcpEnabled: false, mcpCommands: true, mcpNotes: true, mcpClipboard: false, mcpClipboardNow: false, mcpScreen: false, mcpScripts: false,

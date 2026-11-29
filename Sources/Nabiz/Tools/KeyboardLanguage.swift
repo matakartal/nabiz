@@ -59,6 +59,58 @@ final class KeyboardLanguage {
     func update() {
         let on = Prefs.bool(Prefs.inputPerApp)
         if on && appObserver == nil { start() } else if !on && appObserver != nil { stop() }
+        updateSwitchKey()
+    }
+
+    // MARK: One key
+
+    @ObservationIgnored private var keyMonitors: [Any] = []
+    @ObservationIgnored private var watchedKey = ""
+    /// When the switch key went down with nothing else held; a tap is it coming up again soon, with no key between.
+    @ObservationIgnored private var downAt: Date?
+
+    /// Right ⌘ or right ⌥ tapped alone switches the keyboard (Caps Lock is the Hyper key's to watch).
+    private func updateSwitchKey() {
+        let key = Prefs.string(Prefs.inputSwitchKey)
+        let wanted = ["rightCommand", "rightOption"].contains(key) && AXIsProcessTrusted() ? key : ""
+        guard wanted != watchedKey else { return }
+        keyMonitors.forEach(NSEvent.removeMonitor)
+        keyMonitors = []
+        watchedKey = wanted
+        downAt = nil
+        guard !wanted.isEmpty else { return }
+        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { event in
+            let type = event.type, code = event.keyCode, flags = event.modifierFlags
+            MainActor.assumeIsolated { KeyboardLanguage.shared.key(type, code: code, flags: flags) }
+        }) { keyMonitors.append(global) }
+        // Nabız's own windows (Settings) don't reach the global monitor.
+        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { event in
+            let type = event.type, code = event.keyCode, flags = event.modifierFlags
+            MainActor.assumeIsolated { KeyboardLanguage.shared.key(type, code: code, flags: flags) }
+            return event
+        }) { keyMonitors.append(local) }
+    }
+
+    private func key(_ type: NSEvent.EventType, code: UInt16, flags: NSEvent.ModifierFlags) {
+        guard type == .flagsChanged else {
+            downAt = nil
+            return
+        }
+        let (wantedCode, modifier): (Int, NSEvent.ModifierFlags) = watchedKey == "rightOption" ? (kVK_RightOption, .option) : (kVK_RightCommand, .command)
+        guard Int(code) == wantedCode else {
+            downAt = nil
+            return
+        }
+        let held = flags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .function, .numericPad])
+        if held == modifier {
+            downAt = Date()
+        } else if held.isEmpty, let downAt, Date().timeIntervalSince(downAt) < 0.4 {
+            self.downAt = nil
+            switchKeyboard()
+        } else {
+            downAt = nil
+        }
     }
 
     private func start() {
