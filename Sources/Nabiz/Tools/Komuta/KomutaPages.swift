@@ -29,6 +29,7 @@ struct KomutaOverview: View {
         let life = LifeStore.shared.notices()
         KomutaScroll {
             ShellPageHeader(symbol: KomutaPage.overview.symbol, title: greeting, subtitle: subtitle(attention.count + notices.count + life.count))
+            KomutaBriefCard(monitor: monitor)
             KomutaTiles {
                 macTile(attention)
                 habitsTile
@@ -62,6 +63,13 @@ struct KomutaOverview: View {
                 case .ai: aiCard
                 case .projects: KomutaCard(L("Projeler", "Projects")) { ProjectSection() }
                 }
+            }
+        }
+        // The brief follows what changes, at most every ten minutes unless asked.
+        .task {
+            while !Task.isCancelled {
+                KomutaBrief.shared.refresh(monitor: monitor)
+                try? await Task.sleep(for: .seconds(60))
             }
         }
     }

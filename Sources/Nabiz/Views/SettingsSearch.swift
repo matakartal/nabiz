@@ -367,6 +367,7 @@ enum SettingsIndex {
         .init(.komuta, "komuta.main", "Komuta'yı aç", "Open Komuta", "komuta yönetim merkez pano dashboard hub genel bakış overview"),
         .init(.komuta, "komuta.open", "Dock ve sabah açılışı", "Dock and morning opening", "dock simge icon sabah morning kendiliğinden automatically açılış"),
         .init(.komuta, "komuta.companies", "Şirketler", "Companies", "şirket company ürün product künye belge document şifreli encrypted"),
+        .init(.komuta, "komuta.brief", "Günün özeti ve haftalık rapor", "Daily brief and weekly report", "özet brief günün daily cihaz içi on-device model haftalık weekly rapor report pazar sunday"),
         .init(.calendar, "calendar.calendars", "Gösterilen takvimler", "Calendars shown", "gizle hide"),
         // Markets
         .init(.markets, "markets.panel", "Paneldeki piyasalar", "Markets in the panel", "btc eth kripto hisse"),

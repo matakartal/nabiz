@@ -63,7 +63,7 @@ enum KomutaWindow {
 
 /// The sidebar's groups, each under a small heading.
 enum KomutaGroup: String, CaseIterable, Identifiable {
-    case life, companies, mac, money, ai
+    case life, companies, mac, money, ai, reports
 
     var id: String { rawValue }
 
@@ -74,6 +74,7 @@ enum KomutaGroup: String, CaseIterable, Identifiable {
         case .mac: "Mac"
         case .money: L("Para", "Money")
         case .ai: L("Yapay zekâ", "AI")
+        case .reports: L("Raporlar", "Reports")
         }
     }
 
@@ -82,12 +83,12 @@ enum KomutaGroup: String, CaseIterable, Identifiable {
 
 /// One page of Komuta: the fixed ones in the sidebar's order, then each company and product you add.
 enum KomutaPage: Hashable, Identifiable {
-    case overview, chat, notes, todos, habits, reading, calendar, goals, dates, journal, budget, companies, health, apps, developer, history, markets, ai
+    case overview, chat, notes, todos, habits, reading, calendar, goals, dates, journal, budget, companies, health, apps, developer, history, markets, ai, weekly
     case company(UUID)
     case product(UUID, UUID)
 
     static let fixed: [KomutaPage] = [.overview, .chat, .notes, .todos, .habits, .reading, .calendar, .goals, .dates, .journal, .budget, .companies,
-                                       .health, .apps, .developer, .history, .markets, .ai]
+                                       .health, .apps, .developer, .history, .markets, .ai, .weekly]
 
     /// The name `--komuta <name>` takes.
     var name: String {
@@ -110,6 +111,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .notes: "notes"
         case .todos: "todos"
         case .ai: "ai"
+        case .weekly: "weekly"
         case .company: "company"
         case .product: "product"
         }
@@ -137,6 +139,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .health, .apps, .developer, .history: .mac
         case .markets: .money
         case .ai: .ai
+        case .weekly: .reports
         }
     }
 
@@ -160,6 +163,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .notes: L("Notlar", "Notes")
         case .todos: L("Yapılacaklar", "To-dos")
         case .ai: L("Limitler ve kullanım", "Limits and usage")
+        case .weekly: L("Haftalık rapor", "Weekly report")
         case .company(let id): CompanyStore.shared.company(id)?.name ?? L("Şirket", "Company")
         case .product(let company, let id): CompanyStore.shared.product(id, in: company)?.name ?? L("Ürün", "Product")
         }
@@ -188,6 +192,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .history: L("İşlemci, bellek, grafik ve AI limiti; son saat, gün ve hafta.", "CPU, memory, graphics and the AI limit over the last hour, day and week.")
         case .markets: L("İzlediğin piyasalar, pozisyonlar ve döviz.", "Markets you watch, positions and exchange rates.")
         case .ai: L("Abonelik limitleri ve Claude Code.", "Subscription limits and Claude Code.")
+        case .weekly: L("Haftan bir bakışta.", "Your week at a glance.")
         }
     }
 
@@ -212,6 +217,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .notes: "note.text"
         case .todos: "checklist"
         case .ai: "gauge.with.dots.needle.33percent"
+        case .weekly: "doc.text.magnifyingglass"
         }
     }
 
@@ -236,6 +242,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .todos: L("yapılacak görev liste todo işaret", "todo task list checklist tick")
         case .chat: L("yapay zeka ai sohbet soru claude codex gemini grok apple", "ai chat question claude codex gemini grok apple")
         case .ai: L("claude codex gemini grok limit kullanım", "claude codex gemini grok limit usage")
+        case .weekly: L("rapor hafta özet pazar", "report week summary sunday")
         case .company: L("şirket künye belge kişi karar", "company details document person decision")
         case .product: L("ürün uygulama klasör", "product app folder")
         }
@@ -381,6 +388,7 @@ struct KomutaView: View {
         case .notes: KomutaNotesContent()
         case .todos: KomutaTodosPage(state: state)
         case .ai: KomutaAIPage()
+        case .weekly: KomutaWeeklyPage()
         case .company(let id): KomutaCompanyPage(id: id, state: state)
         case .product(let company, let id): KomutaProductPage(company: company, id: id, state: state)
         }
@@ -510,10 +518,16 @@ private struct KomutaTitleBar: View {
 private struct KomutaSidebar: View {
     @Bindable var state: KomutaState
     let monitor: Monitor
+    /// The search result ↑↓ have lit.
+    @State private var highlighted = 0
 
     var body: some View {
         VStack(spacing: 0) {
-            SidebarSearchField(text: $state.query, onMove: move) { if let first = hits.first { open(first) } }
+            SidebarSearchField(text: $state.query, onMove: move) {
+                let list = hits
+                if list.indices.contains(highlighted) { list[highlighted].open() } else { list.first?.open() }
+            }
+            .onChange(of: state.query) { highlighted = 0 }
                 .padding(.horizontal, Theme.sidebarInset)
                 .padding(.top, Theme.Spacing.s)
                 .padding(.bottom, Theme.Spacing.s)
@@ -525,7 +539,19 @@ private struct KomutaSidebar: View {
                                 .padding(.horizontal, Theme.menuHighlightInset)
                                 .frame(height: Theme.shellRow)
                         }
-                        ForEach(hits) { row($0) }
+                        ForEach(KomutaHitSection.allCases, id: \.self) { section in
+                            let list = hits.enumerated().filter { $0.element.section == section }
+                            if !list.isEmpty {
+                                Text(verbatim: section.title).font(Theme.smallStrong).foregroundStyle(Theme.textMuted)
+                                    .padding(.leading, Theme.Spacing.xs)
+                                    .padding(.top, Theme.Spacing.m)
+                                    .padding(.bottom, Theme.Spacing.xs)
+                                ForEach(list, id: \.element.id) { index, hit in
+                                    KomutaSidebarButton(symbol: hit.symbol, title: hit.title, selected: index == highlighted,
+                                                        trailing: hit.detail) { hit.open() }
+                                }
+                            }
+                        }
                     } else {
                         row(.overview)
                         row(.chat)
@@ -579,20 +605,20 @@ private struct KomutaSidebar: View {
         }
     }
 
-    private var hits: [KomutaPage] {
-        let words = state.query.trimmingCharacters(in: .whitespaces)
-        guard !words.isEmpty else { return [] }
-        return allPages.filter {
-            $0.title.localizedStandardContains(words) || $0.keywords.localizedStandardContains(words)
-                || ($0.group?.title.localizedStandardContains(words) ?? false)
-        }
-    }
+    /// Everything the search finds: pages, and what's inside them (companies, notes, chats, the calendar, life, Settings).
+    private var hits: [KomutaHit] { KomutaSearch.hits(state.query, state: state, pages: allPages) }
 
     private func open(_ page: KomutaPage) { state.go(page) }
 
-    /// ↑↓ in the search field walk the results.
+    /// ↑↓ in the search field walk the results (↩ opens the one lit); without a search, the pages.
     private func move(_ step: Int) {
-        let list = searching ? hits : allPages
+        if searching {
+            let count = hits.count
+            guard count > 0 else { return }
+            highlighted = min(max(highlighted + step, 0), count - 1)
+            return
+        }
+        let list = allPages
         guard !list.isEmpty else { return }
         let index = list.firstIndex(of: state.page).map { $0 + step } ?? (step > 0 ? 0 : list.count - 1)
         open(list[min(max(index, 0), list.count - 1)])
@@ -652,7 +678,7 @@ private struct KomutaSidebar: View {
         case .notes:
             let count = NoteStore.shared.notes.filter { !$0.isEmpty }.count
             return count > 0 ? ("\(count)", Theme.textMuted) : nil
-        case .companies, .apps, .markets, .product, .history, .budget:
+        case .companies, .apps, .markets, .product, .history, .budget, .weekly:
             return nil
         }
     }

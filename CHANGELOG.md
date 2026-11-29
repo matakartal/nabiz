@@ -24,6 +24,13 @@
   many days are left, monthly or yearly, with a reminder days before. The journal is a line a day and how it felt,
   coloured into a year of days. The budget adds up the month's income and spending by category, with limits and
   the fixed costs from your dates. What comes up soon or runs over joins "Needs you"; all on the Mac, encrypted.
+- **A brief, a weekly report and search that finds everything:** the overview opens with the day in two or three
+  sentences — meetings, what's due, habits, reading and the Mac — written up by Apple's on-device model when it's
+  there (never any other). Reports → Weekly report shows a week at a glance: habits day by day, the journal,
+  meetings, spending by category against the week before, companies' finished work and decisions, and the Mac; an
+  optional note on Sunday evening says it's ready. Komuta's search now finds what's inside the pages too: company
+  work, people, decisions and details, notes, chats, the next two months of the calendar, goals, dates, the journal
+  and Settings, grouped by where they are; ↑↓ and ↩ open one.
 - **A real calendar:** day and week on an hour grid (overlapping events side by side, a line at the present moment),
   a month of day squares and a five-week list. Each event opens a card with when, where, notes and Join; beside it a
   small month, the day's free time between 9 and 6 and the hours in meetings. Add an event with ⌘N or a double

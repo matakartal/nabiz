@@ -258,6 +258,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         KomutaMorning.start()
         // A repeating date's next reminder is set when the last one has passed.
         if LifeStore.hasSaved { LifeStore.shared.scheduleReminders() }
+        if Prefs.bool(Prefs.komutaWeekly) { KomutaWeeklyReminder.update() }
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.updateHotKeys()
