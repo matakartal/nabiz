@@ -45,6 +45,33 @@ struct ShotFeatureTests {
         #expect(ShotGeometry.trimmed(try #require(empty.makeImage())) == nil)
     }
 
+    /// macOS's shadow falls lower than it rises; the shot gets room above so the window sits in the middle.
+    @Test func windowShotIsCentredInItsShadow() throws {
+        let ctx = try #require(CGContext(data: nil, width: 300, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        // Drawing starts at the bottom: the shadow reaches 40 below the window and 20 above and to each side.
+        ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.2))
+        ctx.fill(CGRect(x: 10, y: 40, width: 180, height: 140))
+        ctx.setFillColor(CGColor(srgbRed: 0.3, green: 0.3, blue: 0.3, alpha: 1))
+        ctx.fill(CGRect(x: 30, y: 80, width: 140, height: 80))
+        let image = try #require(ctx.makeImage())
+        let shot = try #require(ShotGeometry.trimmed(image))
+        #expect(shot.width == 180 && shot.height == 160)
+        // 40 rows of room above the window and 40 below it.
+        let check = try #require(CGContext(data: nil, width: shot.width, height: shot.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        check.draw(shot, in: CGRect(x: 0, y: 0, width: shot.width, height: shot.height))
+        let bytes = try #require(check.data).bindMemory(to: UInt8.self, capacity: check.bytesPerRow * shot.height)
+        let alpha = { (x: Int, y: Int) in bytes[y * check.bytesPerRow + x * 4 + 3] }
+        #expect(alpha(90, 39) < 240 && alpha(90, 40) == 255 && alpha(90, 119) == 255 && alpha(90, 120) < 240)
+        #expect(alpha(19, 80) < 240 && alpha(20, 80) == 255 && alpha(159, 80) == 255 && alpha(160, 80) < 240)
+        // The space added above is empty, not shadow.
+        #expect(alpha(90, 5) == 0)
+
+        let layout = ShotGeometry.centred(visible: CGRect(x: 0, y: 0, width: 100, height: 100), window: CGRect(x: 10, y: 5, width: 80, height: 75))
+        #expect(layout.size == CGSize(width: 100, height: 115) && layout.origin == CGPoint(x: 0, y: 15))
+    }
+
     @Test func fixedSizesAreInPixelsAndStayOnScreen() {
         let rect = ShotGeometry.rect(anchor: CGPoint(x: 100, y: 100), pointer: CGPoint(x: 110, y: 110), shape: .pixels(1280, 720),
                                      scale: 2, fromCentre: false, in: screen)
