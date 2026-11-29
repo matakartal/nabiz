@@ -287,7 +287,8 @@ final class RecRecorder {
         guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
               let display = content.displays.first(where: { $0.displayID == number }) else { throw RecError.noDisplay }
         let picked = windowID.flatMap { id in content.windows.first { $0.windowID == id } }
-        let app = wholeApp ? picked?.owningApplication : nil
+        // Nabız itself is never recorded whole: its recording bar and camera would be in the picture.
+        let app = wholeApp ? picked?.owningApplication.flatMap { $0.processID == ProcessInfo.processInfo.processIdentifier ? nil : $0 } : nil
         // Password managers, the apps kept out of the clipboard and notification banners stay out of the picture,
         // unless that very window was picked.
         let hidden = ScreenPrivacy.excludedApps(in: content, hidePrivate: Prefs.bool(Prefs.recHidePrivate))

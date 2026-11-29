@@ -10,7 +10,7 @@ enum RecPicker {
     static var mode: RecControl.Target = .area
     /// The area, in global (bottom-left) coordinates.
     static var area: NSRect = savedArea
-    /// Other apps' windows, front to back: id and frame in global (bottom-left) coordinates.
+    /// The windows a click can take, front to back: id and frame in global (bottom-left) coordinates.
     private(set) static var windows: [(id: CGWindowID, frame: NSRect)] = []
     static var hoveredScreen: NSScreen? {
         NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
@@ -83,13 +83,16 @@ enum RecPicker {
 
     private static func windowList() -> [(id: CGWindowID, frame: NSRect)] {
         let own = ProcessInfo.processInfo.processIdentifier
+        // Nabız's own windows (Settings, the AI chat, the reading window…) can be recorded too; its bar and this
+        // picker sit above the normal layer and stay out. Otherwise a click on one records the window behind it.
+        let ownWindows = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
         return list.compactMap { info in
             guard (info[kCGWindowLayer as String] as? Int) == 0,
-                  (info[kCGWindowOwnerPID as String] as? Int32) != own,
                   ((info[kCGWindowAlpha as String] as? Double) ?? 1) > 0.01,
                   let number = info[kCGWindowNumber as String] as? Int,
+                  (info[kCGWindowOwnerPID as String] as? Int32) != own || ownWindows.contains(number),
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds), rect.width > 60, rect.height > 40 else { return nil }
             return (CGWindowID(number), NSRect(x: rect.minX, y: mainHeight - rect.maxY, width: rect.width, height: rect.height))
