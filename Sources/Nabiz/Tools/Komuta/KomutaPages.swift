@@ -27,8 +27,9 @@ struct KomutaOverview: View {
         let attention = KomutaAttention.items(monitor)
         let notices = companies.notices
         let life = LifeStore.shared.notices()
+        let todos = NoteStore.shared.dueTodos()
         KomutaScroll {
-            ShellPageHeader(symbol: KomutaPage.overview.symbol, title: greeting, subtitle: subtitle(attention.count + notices.count + life.count))
+            ShellPageHeader(symbol: KomutaPage.overview.symbol, title: greeting, subtitle: subtitle(attention.count + notices.count + life.count + todos.count))
             KomutaBriefCard(monitor: monitor)
             KomutaTiles {
                 macTile(attention)
@@ -36,8 +37,14 @@ struct KomutaOverview: View {
                 calendarTile
                 if companies.companies.isEmpty { readingTile } else { companiesTile(notices) }
             }
-            if !attention.isEmpty || !notices.isEmpty || !life.isEmpty {
-                KomutaCard(L("Dikkat isteyenler", "Needs you"), summary: "\(attention.count + notices.count + life.count)", summaryColor: Theme.warning.mark) {
+            if !attention.isEmpty || !notices.isEmpty || !life.isEmpty || !todos.isEmpty {
+                KomutaCard(L("Dikkat isteyenler", "Needs you"), summary: "\(attention.count + notices.count + life.count + todos.count)", summaryColor: Theme.warning.mark) {
+                    ForEach(todos.prefix(5), id: \.todo.id) { item in
+                        PanelRow(icon: .symbol("circle"), title: item.meta.title, subtitle: item.todo.noteTitle,
+                                 action: { TodoPageState.shared.filter = .today; state.go(.todos) }) { _ in
+                            Value(TodoDates.text(item.meta) ?? "", color: TodoDates.overdue(item.meta) ? Theme.danger : Theme.warning.mark)
+                        }
+                    }
                     ForEach(life) { notice in
                         PanelRow(icon: .symbol(notice.symbol), title: notice.title, subtitle: notice.detail,
                                  action: { state.go(notice.id.hasPrefix("budget:") ? .budget : .dates) }) { _ in

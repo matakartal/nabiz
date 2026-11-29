@@ -552,8 +552,10 @@ final class LauncherModel {
         }
 
         // "note buy milk", "not süt al": saved as a note right away, without opening an empty one.
-        let note = Self.quickNote(query)
-        if let note {
+        let note = Self.quickNote(query) ?? Self.quickTodo(query)
+        if let todo = Self.quickTodo(query) {
+            sections.append(LauncherSection(id: "quicktodo", title: L("Yapılacak", "To-do"), items: [quickTodoItem(todo)]))
+        } else if let note {
             sections.append(LauncherSection(id: "quicknote", title: L("Not", "Note"), items: [quickNoteItem(note)]))
         }
 
@@ -1031,6 +1033,39 @@ final class LauncherModel {
         guard let word = ["note ", "not "].first(where: { lower.hasPrefix($0) }) else { return nil }
         let rest = query.dropFirst(word.count).trimmingCharacters(in: .whitespaces)
         return rest.isEmpty ? nil : rest
+    }
+
+    /// "todo call Ali tomorrow 3pm", "yapılacak faturayı öde yarın 10:00 !" → the to-do; the bare word stays the command.
+    static func quickTodo(_ query: String) -> String? {
+        let lower = query.lowercased(with: Locale(identifier: "tr"))
+        guard let word = ["todo ", "to-do ", "yapılacak ", "görev "].first(where: { lower.hasPrefix($0) }) else { return nil }
+        let rest = query.dropFirst(word.count).trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? nil : rest
+    }
+
+    /// The to-do with what was understood of its day and priority; ↩ adds it to the "To-dos" note, ⌘↩ adds it and
+    /// opens the to-do page.
+    private func quickTodoItem(_ typed: String) -> LauncherItem {
+        let meta = TodoQuick.parse(typed)
+        let title = meta.title.isEmpty ? typed : meta.title
+        let detail = [TodoDates.text(meta), meta.priority == .none ? nil : meta.priority.title].compactMap { $0 }.joined(separator: " · ")
+        let add = { NoteStore.shared.addTodo((meta.title.isEmpty ? TodoMeta(title: typed) : meta).body()); NoteStore.shared.saveNow() }
+        var item = LauncherItem(id: "quicktodo", icon: .symbol("checklist"), title: title,
+                                subtitle: detail.isEmpty ? L("yeni yapılacak", "new to-do") : detail, accessory: L("Yapılacak", "To-do"),
+                                primaryTitle: L("Yapılacaklara ekle", "Add to To-dos"),
+                                primary: { [weak self] in
+                                    self?.close()
+                                    add()
+                                    Monitor.panelActions.flash(L("Yapılacak eklendi", "To-do added"))
+                                },
+                                remember: false)
+        item.secondaryTitle = L("Ekle ve Yapılacaklar'ı aç", "Add and open To-dos")
+        item.secondary = { [weak self] in
+            self?.close()
+            add()
+            KomutaWindow.show(.todos)
+        }
+        return item
     }
 
     private func quickNoteItem(_ body: String) -> LauncherItem {

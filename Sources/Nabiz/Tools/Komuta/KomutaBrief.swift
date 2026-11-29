@@ -72,6 +72,13 @@ final class KomutaBrief {
                     : L("Bugün \(today.count) toplantın var; ilki \(time)'te: \(first.title).", "\(today.count) meetings today; the first at \(time): \(first.title)."))
             }
         }
+        let todos = NoteStore.shared.dueTodos(now: now)
+        if !todos.isEmpty {
+            let names = todos.prefix(3).map(\.meta.title).joined(separator: ", ")
+            let late = todos.filter { TodoDates.overdue($0.meta, now: now) && !TodoDates.isToday($0.meta, now: now) }.count
+            list.append(L("Bugünkü yapılacakların (\(todos.count)): \(names)" + (late > 0 ? "; \(late) tanesi gecikmiş." : "."),
+                          "To-dos for today (\(todos.count)): \(names)" + (late > 0 ? "; \(late) late." : ".")))
+        }
         for notice in CompanyStore.shared.notices.prefix(2) {
             let company = CompanyStore.shared.company(notice.company)?.name ?? ""
             list.append(L("\(company): \(notice.title), \(CompanyDates.text(notice.due)).", "\(company): \(notice.title), \(CompanyDates.text(notice.due))."))

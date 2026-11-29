@@ -15,6 +15,18 @@
   there and it's ticked in its note, add one and it goes to a "To-dos" note, clear the done ones in one click. The
   panel, the menu, the launcher ("to-dos" is a command of its own) and "Save as note" open them in Komuta; ⌃⌥M still
   floats a note over any app, and any note opens in that floating window from its menu.
+- **To-dos with days, times and priority:** type "pay the bill tomorrow 10:00 !" (or "faturayı öde yarın 10:00 !")
+  and the day, time and priority are understood — today, tomorrow, weekdays, "5 dec", 5.12, 15:00, ! and !! — and
+  shown before you press ↩. The page has Today, Upcoming, All and Done (⌘1–4), groups by late, today, tomorrow, this
+  week and later (or by note), ticks with a click or Space and lets the line go a moment later, edits with ↩ or a double
+  click, sets a day or priority from the row, deletes with ⌫ and undoes with ⌘Z, and adds to any note you pick. A
+  reminder comes on the day (at its time, or 9 in the morning) with Done and "In an hour" on it; late and today's
+  to-dos join "Needs you" and the day's brief. Dates are written into the note Obsidian-style (📅 2026-12-01 ⏫), shown
+  small and quiet. "todo …" or "yapılacak …" in the launcher adds one.
+- **Notes, smoother:** pin notes to the top, the list grouped by day and sortable (last edited, created, title) with
+  folding sections, search that marks the words and shows the line they were found in, an Aa menu for headings,
+  bold, italic, code, lists and quotes (⇧⌘H, ⌘B, ⌘I, ⌘E, ⌘L, ⇧⌘L, ⌘'), find in the note with ⌘F, duplicate, and
+  word and character counts.
 - **Companies:** add your companies with their products under them. A company page holds its work with due dates,
   meetings from your calendar and decisions, documents from its own Finder folder (with expiry dates), details like
   the tax number and IBAN copied with one click, links, people and notes; a product page its code folders, links and

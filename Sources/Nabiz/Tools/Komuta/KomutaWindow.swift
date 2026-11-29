@@ -347,6 +347,7 @@ struct KomutaView: View {
             case .chat: AIChatBar(state: chat)
             case .calendar: KomutaCalendarBar(model: state.calendar)
             case .notes: KomutaNotesBar()
+            case .todos: KomutaTodosBar()
             default: KomutaTitleBar(state: state, refresh: refresh)
             }
         }
@@ -627,7 +628,7 @@ private struct KomutaSidebar: View {
     private func row(_ page: KomutaPage, indent: CGFloat = 0) -> some View {
         let badge = badge(page)
         return KomutaSidebarButton(symbol: page.symbol, title: page.title, selected: state.page == page,
-                                   trailing: badge?.text, trailingColor: badge?.color ?? Theme.textMuted, indent: indent) { open(page) }
+                                   trailing: badge?.text, trailingColor: badge?.color ?? Theme.textMuted, indent: indent, logo: page.logo) { open(page) }
     }
 
     /// The short value beside a page's name: what needs you, or how far today got.
@@ -635,6 +636,7 @@ private struct KomutaSidebar: View {
         switch page {
         case .overview:
             let count = KomutaAttention.items(monitor).count + CompanyStore.shared.notices.count + LifeStore.shared.notices().count
+                + NoteStore.shared.dueTodos().count
             return count > 0 ? ("\(count)", Theme.warning.mark) : nil
         case .company(let id):
             let count = CompanyStore.shared.company(id)?.notices().count ?? 0
@@ -673,8 +675,12 @@ private struct KomutaSidebar: View {
             let goals = LifeStore.shared.goals
             return goals.isEmpty ? nil : ("\(goals.count)", Theme.textMuted)
         case .todos:
-            let open = NoteStore.shared.todos.filter { !$0.done }.count
-            return open > 0 ? ("\(open)", Theme.textMuted) : nil
+            let open = NoteStore.shared.todos.filter { !$0.done }.map(\.meta)
+            let late = open.filter { TodoDates.overdue($0) }.count
+            let today = open.filter { TodoDates.isToday($0) && !TodoDates.overdue($0) }.count
+            if late > 0 { return ("\(late + today)", Theme.danger) }
+            if today > 0 { return ("\(today)", Theme.accent) }
+            return open.isEmpty ? nil : ("\(open.count)", Theme.textMuted)
         case .notes:
             let count = NoteStore.shared.notes.filter { !$0.isEmpty }.count
             return count > 0 ? ("\(count)", Theme.textMuted) : nil

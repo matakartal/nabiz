@@ -8,6 +8,19 @@ struct Note: Codable, Identifiable, Equatable, Sendable {
     var text: String
     var created = Date()
     var modified = Date()
+    /// Kept at the top of the notes list.
+    var pinned = false
+
+    init(text: String) { self.text = text }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
+        modified = try c.decodeIfPresent(Date.self, forKey: .modified) ?? created
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+    }
 
     var title: String {
         let line = text.split(separator: "\n").first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.map(String.init) ?? ""
@@ -41,12 +54,15 @@ struct Note: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
-/// One checklist line of a note: "- [ ] buy milk".
+/// One checklist line of a note: "- [ ] buy milk 📅 2026-12-01 15:00 ⏫". What follows the box is `body`; its date,
+/// time and priority are read from it (`TodoMeta`), in the Obsidian Tasks style so the note stays plain text.
 struct NoteTodo: Identifiable, Hashable, Sendable {
     let note: UUID
     let noteTitle: String
     let line: Int
-    let text: String
+    /// The whole line as it is in the note, to check it's still there before changing it.
+    let raw: String
+    let body: String
     let done: Bool
 
     var id: String { "\(note):\(line)" }
@@ -59,8 +75,16 @@ struct NoteTodo: Identifiable, Hashable, Sendable {
         self.note = note.id
         noteTitle = note.title
         self.line = line
-        self.text = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
+        raw = text
+        body = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
         done = box != "[ ]"
+    }
+
+    /// The line with another body, keeping its indent, marker and box.
+    func line(body newBody: String) -> String {
+        let indent = raw.prefix { $0 == " " || $0 == "\t" }
+        let head = raw.dropFirst(indent.count).prefix(5)
+        return indent + head + " " + newBody
     }
 }
 
@@ -108,6 +132,25 @@ final class NoteStore {
 
     /// Last edited first.
     var sorted: [Note] { notes.sorted { $0.modified > $1.modified } }
+
+    func setPinned(_ id: UUID, _ pinned: Bool) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[index].pinned = pinned
+        scheduleSave()
+    }
+
+    /// A copy of a note, opened; its title says it's a copy.
+    func duplicate(_ id: UUID) {
+        guard let note = notes.first(where: { $0.id == id }) else { return }
+        var lines = note.text.components(separatedBy: "\n")
+        if let first = lines.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
+            lines[first] += L(" (kopya)", " (copy)")
+        }
+        let copy = Note(text: lines.joined(separator: "\n"))
+        notes.append(copy)
+        currentID = copy.id
+        scheduleSave()
+    }
 
     var current: Note? { notes.first { $0.id == currentID } }
 
@@ -200,25 +243,69 @@ final class NoteStore {
 
     /// Ticks or unticks one checklist line, if it is still the line it was.
     func toggle(_ todo: NoteTodo) {
+        editLine(todo) { line in
+            guard let box = NoteMarkdown.checkbox(in: line) else { return line }
+            let ns = line as NSString
+            let mark = NSRange(location: box.location + 1, length: 1)
+            return ns.replacingCharacters(in: mark, with: ns.substring(with: mark) == " " ? "x" : " ")
+        }
+    }
+
+    /// Gives a to-do a new body (its words, date, priority), keeping where it is.
+    func setBody(_ todo: NoteTodo, _ body: String) {
+        let body = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return }
+        editLine(todo) { _ in todo.line(body: body) }
+    }
+
+    /// Takes a to-do's line out of its note; `restore` puts it back.
+    func removeLine(_ todo: NoteTodo) {
         guard let index = notes.firstIndex(where: { $0.id == todo.note }) else { return }
         var lines = notes[index].text.components(separatedBy: "\n")
-        guard lines.indices.contains(todo.line), let box = NoteMarkdown.checkbox(in: lines[todo.line]) else { return }
-        let ns = lines[todo.line] as NSString
-        let mark = NSRange(location: box.location + 1, length: 1)
-        lines[todo.line] = ns.replacingCharacters(in: mark, with: ns.substring(with: mark) == " " ? "x" : " ")
+        guard lines.indices.contains(todo.line), lines[todo.line] == todo.raw else { return }
+        lines.remove(at: todo.line)
+        notes[index].text = lines.joined(separator: "\n")
+        notes[index].modified = Date()
+        scheduleSave()
+    }
+
+    func restore(_ todo: NoteTodo) {
+        guard let index = notes.firstIndex(where: { $0.id == todo.note }) else { return }
+        var lines = notes[index].text.components(separatedBy: "\n")
+        lines.insert(todo.raw, at: min(todo.line, lines.count))
+        notes[index].text = lines.joined(separator: "\n")
+        notes[index].modified = Date()
+        scheduleSave()
+    }
+
+    /// The to-do whose line is still `raw` in that note (a notification's to-do, found again after edits).
+    func todo(note: UUID, raw: String) -> NoteTodo? {
+        todos.first { $0.note == note && $0.raw == raw }
+    }
+
+    private func editLine(_ todo: NoteTodo, _ change: (String) -> String) {
+        guard let index = notes.firstIndex(where: { $0.id == todo.note }) else { return }
+        var lines = notes[index].text.components(separatedBy: "\n")
+        guard lines.indices.contains(todo.line), lines[todo.line] == todo.raw else { return }
+        let changed = change(lines[todo.line])
+        guard changed != lines[todo.line] else { return }
+        lines[todo.line] = changed
         notes[index].text = lines.joined(separator: "\n")
         notes[index].modified = Date()
         scheduleSave()
     }
 
     /// Adds "- [ ] text" to the "To-dos" note (started the first time, and again if it was deleted), without
-    /// switching notes.
-    func addTodo(_ text: String) {
+    /// switching notes. `text` may carry a date and priority already (`TodoMeta.body`).
+    func addTodo(_ text: String, to target: UUID? = nil) {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
         let key = "todosNote"
         let line = "- [ ] " + body
-        if let id = UserDefaults.standard.string(forKey: key).flatMap(UUID.init(uuidString:)),
+        if let target, let index = notes.firstIndex(where: { $0.id == target }) {
+            notes[index].text = notes[index].text.trimmingCharacters(in: .newlines) + "\n" + line
+            notes[index].modified = Date()
+        } else if let id = UserDefaults.standard.string(forKey: key).flatMap(UUID.init(uuidString:)),
            let index = notes.firstIndex(where: { $0.id == id }) {
             notes[index].text = notes[index].text.trimmingCharacters(in: .newlines) + "\n" + line
             notes[index].modified = Date()
@@ -281,6 +368,7 @@ final class NoteStore {
         } catch {
             Log.storage.error("notes couldn't be saved: \(error.localizedDescription, privacy: .public)")
         }
+        TodoReminders.sync(todos)
     }
 }
 

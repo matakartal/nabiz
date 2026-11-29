@@ -417,6 +417,9 @@ struct NoteEditor: NSViewRepresentable {
         textView.drawsBackground = false
         textView.isRichText = false
         textView.allowsUndo = true
+        // ⌘F: the note's own find bar.
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
@@ -526,6 +529,7 @@ final class NoteTextView: NSTextView {
     private static let code = try! NSRegularExpression(pattern: #"`[^`\n]+`"#)
     private static let bold = try! NSRegularExpression(pattern: #"\*\*[^*\n]+\*\*"#)
     private static let italic = try! NSRegularExpression(pattern: #"(?<![\w*])_[^_\n]+_(?!\w)"#)
+    private static let todoMeta = try! NSRegularExpression(pattern: #"📅\s*\d{4}-\d{2}-\d{2}(?:\s+\d{1,2}:\d{2})?|⏫|🔼"#)
     private static let links = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
     /// Re-applies the look from the text; only attributes change, so undo and the cursor are untouched.
@@ -582,6 +586,11 @@ final class NoteTextView: NSTextView {
         }
         for match in Self.links?.matches(in: string, range: all) ?? [] {
             if let url = match.url { storage.addAttributes([.link: url, .cursor: NSCursor.pointingHand], range: match.range) }
+        }
+        // A to-do's date and priority (📅 2026-12-01 15:00, ⏫, 🔼): small and quiet, so the words lead.
+        for match in Self.todoMeta.matches(in: string, range: all) {
+            storage.addAttributes([.font: Theme.nsFont(size: Theme.noteText - 3), .foregroundColor: NSColor.secondaryLabelColor],
+                                  range: match.range)
         }
         storage.endEditing()
         typingAttributes = baseAttributes
