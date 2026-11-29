@@ -211,19 +211,26 @@ final class ShotSelector {
     }
 
     private static func windowList() -> [Target] {
-        let own = ProcessInfo.processInfo.processIdentifier
+        // Nabız's own windows (Komuta, Settings, the AI chat) are taken like any other; only the capture's extras stay
+        // out. Leaving all of Nabız out made a click on one of its windows take the window behind it.
+        let ownUI = Set(NSApp.windows.filter { $0.isVisible && isCaptureUI($0) }.compactMap { CGWindowID(exactly: $0.windowNumber) })
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
         return list.compactMap { info in
-            guard (info[kCGWindowLayer as String] as? Int) == 0,
-                  (info[kCGWindowOwnerPID as String] as? Int32) != own,
-                  ((info[kCGWindowAlpha as String] as? Double) ?? 1) > 0.01,
-                  let number = info[kCGWindowNumber as String] as? CGWindowID,
-                  let bounds = info[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: bounds), rect.width > 40, rect.height > 30 else { return nil }
-            let pid = info[kCGWindowOwnerPID as String] as? Int32
-            let bundle = pid.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
-            return Target(id: number, rect: rect, isPrivate: ScreenPrivacy.isPrivate(bundle: bundle))
+            guard let window = takeable(info, excluding: ownUI) else { return nil }
+            let bundle = window.pid.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
+            return Target(id: window.id, rect: window.rect, isPrivate: ScreenPrivacy.isPrivate(bundle: bundle))
         }
+    }
+
+    /// A window the picker may take: an ordinary one (layer 0), not see-through, not tiny, and not one of the
+    /// capture's own extras (`excluding`).
+    nonisolated static func takeable(_ info: [String: Any], excluding ownUI: Set<CGWindowID>) -> (id: CGWindowID, rect: CGRect, pid: Int32?)? {
+        guard (info[kCGWindowLayer as String] as? Int) == 0,
+              ((info[kCGWindowAlpha as String] as? Double) ?? 1) > 0.01,
+              let number = info[kCGWindowNumber as String] as? CGWindowID, !ownUI.contains(number),
+              let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+              let rect = CGRect(dictionaryRepresentation: bounds), rect.width > 40, rect.height > 30 else { return nil }
+        return (number, rect, info[kCGWindowOwnerPID as String] as? Int32)
     }
 
     /// Whether a private app's window shows anywhere on `screen` (whole-screen captures).

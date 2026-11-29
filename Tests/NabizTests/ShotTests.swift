@@ -166,6 +166,24 @@ struct ShotTests {
         #expect(centre == CGRect(x: 440, y: 380, width: 120, height: 40))
     }
 
+    /// Nabız's own windows (Komuta, Settings) can be picked; only the capture's extras and floating windows can't.
+    @Test func ownWindowsCanBeTaken() {
+        let info: [String: Any] = [
+            kCGWindowLayer as String: 0,
+            kCGWindowNumber as String: CGWindowID(42),
+            kCGWindowOwnerPID as String: ProcessInfo.processInfo.processIdentifier,
+            kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 800, height: 600).dictionaryRepresentation,
+        ]
+        #expect(ShotSelector.takeable(info, excluding: [])?.id == 42)
+        #expect(ShotSelector.takeable(info, excluding: [42]) == nil)
+        var floating = info
+        floating[kCGWindowLayer as String] = 3
+        #expect(ShotSelector.takeable(floating, excluding: []) == nil)
+        var tiny = info
+        tiny[kCGWindowBounds as String] = CGRect(x: 0, y: 0, width: 20, height: 20).dictionaryRepresentation
+        #expect(ShotSelector.takeable(tiny, excluding: []) == nil)
+    }
+
     @Test func newFileNeverReusesAName() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
