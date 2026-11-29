@@ -629,8 +629,11 @@ final class LauncherModel {
         // Every shown row's points and its bare match, so the clear winner can head the list as the top hit.
         var candidates: [TopHitCandidate] = []
         func ranked(_ items: [LauncherItem], keywords: (LauncherItem) -> String, limit: Int) -> [LauncherItem] {
-            let kept = items.compactMap { item -> (match: Int, score: Int, item: LauncherItem)? in
-                let best = [Fuzzy.score(query, item.title), Fuzzy.keyword(query, keywords(item))].compactMap { $0 }.max()
+            // The keywords are read first, outside the closure: newer compilers see the closure parameter used
+            // inside another closure as a possible data race.
+            let words = items.map(keywords)
+            let kept = zip(items, words).compactMap { item, word -> (match: Int, score: Int, item: LauncherItem)? in
+                let best = [Fuzzy.score(query, item.title), Fuzzy.keyword(query, word)].compactMap { $0 }.max()
                 return best.map { ($0, $0 + lift(item.id), item) }
             }
             .sorted { $0.score > $1.score }
