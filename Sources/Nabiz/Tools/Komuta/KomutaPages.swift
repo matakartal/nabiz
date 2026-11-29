@@ -8,16 +8,25 @@ struct KomutaOverview: View {
     let state: KomutaState
     let monitor: Monitor
     @AppStorage(Prefs.calendarEnabled) private var calendarOn = false
+    @AppStorage(Prefs.showMarkets) private var showMarkets = true
+    @AppStorage(Prefs.watchedMarkets) private var watchedMarkets = ""
+    @AppStorage(Prefs.showCurrency) private var showCurrency = true
+    @AppStorage(Prefs.baseCurrency) private var base = Prefs.defaultBaseCurrency
+    @AppStorage(Prefs.watchedCurrencies) private var watched = "USD,EUR,GBP"
     private let habits = HabitStore.shared
     private let reading = ReadingStore.shared
     private let agenda = CalendarAgenda.shared
+    private let limits = AILimitsStore.shared
     private let actions = PanelActions()
+
+    /// The overview's cards, in the order they fill the columns.
+    private enum Card: Hashable { case life, companies, mac, money, ai, projects }
 
     var body: some View {
         let attention = KomutaAttention.items(monitor)
         KomutaScroll {
             ShellPageHeader(symbol: KomutaPage.overview.symbol, title: greeting, subtitle: subtitle(attention.count))
-            HStack(spacing: Theme.Spacing.s) {
+            KomutaTiles {
                 macTile(attention)
                 habitsTile
                 calendarTile
@@ -28,12 +37,31 @@ struct KomutaOverview: View {
                     AdviceSection(monitor: monitor, advice: attention)
                 }
             }
-            KomutaColumns(most: 3) {
-                lifeCard
-                companiesCard
-                macCard
+            KomutaMasonry(items: cards) { card in
+                switch card {
+                case .life: lifeCard
+                case .companies: companiesCard
+                case .mac: macCard
+                case .money: moneyCard
+                case .ai: aiCard
+                case .projects: KomutaCard(L("Projeler", "Projects")) { ProjectSection() }
+                }
             }
         }
+    }
+
+    private var marketIDs: [String] { showMarkets ? watchedMarkets.split(separator: ",").map(String.init) : [] }
+    private var currencyCodes: [String] {
+        showCurrency ? watched.split(separator: ",").map(String.init).filter { $0 != base } : []
+    }
+
+    /// Life, companies and the Mac always; money, AI and projects when there is something in them.
+    private var cards: [Card] {
+        var list: [Card] = [.life, .companies, .mac]
+        if !marketIDs.isEmpty || !currencyCodes.isEmpty { list.append(.money) }
+        if !limits.statuses.isEmpty { list.append(.ai) }
+        if !ProjectStore.shared.projects.isEmpty { list.append(.projects) }
+        return list
     }
 
     private var greeting: String {
@@ -153,10 +181,27 @@ struct KomutaOverview: View {
                     Value(L("\(containers) çalışıyor", "\(containers) running"))
                 }
             }
-            if let featured = AILimitsStore.shared.featured {
-                PanelRow(icon: .symbol("sparkles"), title: featured.status.provider.name, subtitle: featured.limit.label,
+        }
+    }
+
+    private var moneyCard: some View {
+        KomutaCard(L("Para", "Money")) {
+            if !marketIDs.isEmpty { MarketsSection(ids: marketIDs, actions: actions) }
+            if !currencyCodes.isEmpty { CurrencySection(codes: currencyCodes, base: base, actions: actions) }
+        }
+    }
+
+    /// Each AI account's main limit in one line; the page has the rest.
+    private var aiCard: some View {
+        KomutaCard(L("Yapay zekâ", "AI")) {
+            ForEach(limits.statuses) { status in
+                let limit = status.limits.first(where: \.primary) ?? status.limits.first
+                PanelRow(icon: .symbol("sparkles"), title: status.provider.name,
+                         subtitle: [limits.label(status), limit?.label].compactMap { $0 }.joined(separator: " · "),
                          action: { state.go(.ai) }) { _ in
-                    Value(Format.percent(featured.limit.used), color: featured.limit.used >= 0.8 ? Theme.warning.mark : Theme.textMuted)
+                    if let limit {
+                        Value(Format.percent(limit.used), color: limit.used >= 0.8 ? Theme.warning.mark : Theme.textMuted)
+                    }
                 }
             }
         }
@@ -272,7 +317,7 @@ struct KomutaCalendarPage: View {
                     KomutaEmpty(symbol: "calendar", title: L("Önümüzdeki hafta boş", "The week ahead is free"),
                                 text: L("Yedi gün içinde etkinlik yok.", "No events in the next seven days."))
                 }
-                ForEach(days.keys.sorted(), id: \.self) { day in
+                KomutaMasonry(items: days.keys.sorted(), most: 3) { day in
                     KomutaCard(dayTitle(day)) {
                         ForEach(days[day] ?? []) { event in
                             PanelRow(icon: .dot(event.color), title: event.title, subtitle: event.calendar,
@@ -320,10 +365,11 @@ struct KomutaHealthPage: View {
         let advice = monitor.advice
         KomutaScroll {
             ShellPageHeader(symbol: KomutaPage.health.symbol, title: KomutaPage.health.title, subtitle: uptime)
-            KomutaCard { MetersView(monitor: monitor) }
-            KomutaColumns(most: 2) {
-                KomutaCard(L("Durum", "Status")) { StatusSection(monitor: monitor) }
-                if !advice.isEmpty {
+            KomutaCard { MetersView(monitor: monitor, header: false) }
+            KomutaMasonry(items: advice.isEmpty ? ["status"] : ["status", "advice"], most: 2) { card in
+                if card == "status" {
+                    KomutaCard(L("Durum", "Status")) { StatusSection(monitor: monitor) }
+                } else {
                     KomutaCard(L("Öneriler", "Suggestions"), summary: "\(advice.count)", summaryColor: Theme.warning.mark) {
                         AdviceSection(monitor: monitor, advice: advice)
                     }
@@ -334,7 +380,8 @@ struct KomutaHealthPage: View {
 
     private var uptime: String {
         guard let boot = monitor.system?.bootDate else { return KomutaPage.health.subtitle }
-        return L("\(Format.uptime(since: boot)) açık", "Up \(Format.uptime(since: boot))")
+        let text = Format.uptime(since: boot)
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 }
 
@@ -344,12 +391,11 @@ struct KomutaAppsPage: View {
     var body: some View {
         KomutaScroll {
             ShellPageHeader(symbol: KomutaPage.apps.symbol, title: KomutaPage.apps.title, subtitle: KomutaPage.apps.subtitle)
-            KomutaColumns(most: 2) {
-                KomutaCard(L("En çok bellek", "Top memory")) {
-                    ForEach(monitor.top(by: .memory, count: 10)) { AppRow(group: $0, value: Format.bytes($0.memory), monitor: monitor) }
-                }
-                KomutaCard(L("En çok işlemci", "Top CPU")) {
-                    ForEach(monitor.top(by: .cpu, count: 10)) { AppRow(group: $0, value: Format.percent($0.cpu), monitor: monitor) }
+            KomutaMasonry(items: [SortKey.memory, .cpu], most: 2) { key in
+                KomutaCard(key == .memory ? L("En çok bellek", "Top memory") : L("En çok işlemci", "Top CPU")) {
+                    ForEach(monitor.top(by: key, count: 12)) {
+                        AppRow(group: $0, value: key == .memory ? Format.bytes($0.memory) : Format.percent($0.cpu), monitor: monitor)
+                    }
                 }
             }
         }
@@ -364,15 +410,11 @@ struct KomutaDeveloperPage: View {
     var body: some View {
         KomutaScroll {
             ShellPageHeader(symbol: KomutaPage.developer.symbol, title: KomutaPage.developer.title, subtitle: KomutaPage.developer.subtitle)
-            KomutaColumns(most: 2) {
-                if !projects.projects.isEmpty {
-                    KomutaCard(L("Projeler", "Projects"), summary: unpushed.text, summaryColor: unpushed.color) { ProjectSection() }
-                }
-                if !docker.groups.isEmpty {
-                    KomutaCard("Docker", summary: docker.summary) { DockerSection() }
-                }
-                if !ClaudeSessionStore.shared.sessions.isEmpty {
-                    KomutaCard("Claude Code") { ClaudeSessionSection() }
+            KomutaMasonry(items: cards, most: 3) { card in
+                switch card {
+                case "projects": KomutaCard(L("Projeler", "Projects"), summary: unpushed.text, summaryColor: unpushed.color) { ProjectSection() }
+                case "docker": KomutaCard("Docker", summary: docker.summary) { DockerSection() }
+                default: KomutaCard("Claude Code") { ClaudeSessionSection() }
                 }
             }
             if projects.projects.isEmpty && docker.groups.isEmpty && ClaudeSessionStore.shared.sessions.isEmpty {
@@ -381,6 +423,14 @@ struct KomutaDeveloperPage: View {
                                     "Your code folders, Docker and Claude Code sessions show here."))
             }
         }
+    }
+
+    private var cards: [String] {
+        var list: [String] = []
+        if !projects.projects.isEmpty { list.append("projects") }
+        if !docker.groups.isEmpty { list.append("docker") }
+        if !ClaudeSessionStore.shared.sessions.isEmpty { list.append("claude") }
+        return list
     }
 
     private var unpushed: (text: String, color: Color) {
@@ -403,13 +453,11 @@ struct KomutaMarketsPage: View {
         let codes = watched.split(separator: ",").map(String.init).filter { $0 != base }
         KomutaScroll {
             ShellPageHeader(symbol: KomutaPage.markets.symbol, title: KomutaPage.markets.title, subtitle: KomutaPage.markets.subtitle)
-            KomutaColumns(most: 2) {
-                KomutaCard(L("Piyasalar", "Markets")) { MarketsSection(ids: ids, actions: actions) }
-                if !codes.isEmpty {
-                    KomutaCard(L("Döviz", "Exchange rates")) { CurrencySection(codes: codes, base: base, actions: actions) }
-                }
-                if !address.isEmpty {
-                    KomutaCard(L("Pozisyonlar", "Positions")) { PositionsSection(actions: actions) }
+            KomutaMasonry(items: ["markets"] + (codes.isEmpty ? [] : ["rates"]) + (address.isEmpty ? [] : ["positions"]), most: 3) { card in
+                switch card {
+                case "markets": KomutaCard(L("Piyasalar", "Markets")) { MarketsSection(ids: ids, actions: actions) }
+                case "rates": KomutaCard(L("Döviz", "Exchange rates")) { CurrencySection(codes: codes, base: base, actions: actions) }
+                default: KomutaCard(L("Pozisyonlar", "Positions")) { PositionsSection(actions: actions) }
                 }
             }
         }
@@ -420,9 +468,10 @@ struct KomutaAIPage: View {
     var body: some View {
         KomutaScroll {
             ShellPageHeader(symbol: KomutaPage.ai.symbol, title: KomutaPage.ai.title, subtitle: KomutaPage.ai.subtitle)
-            KomutaColumns(most: 2) {
-                KomutaCard(L("Abonelikler", "Subscriptions")) { AISection(actions: PanelActions()) }
-                if !ClaudeSessionStore.shared.sessions.isEmpty {
+            KomutaMasonry(items: ClaudeSessionStore.shared.sessions.isEmpty ? ["limits"] : ["limits", "claude"], most: 2) { card in
+                if card == "limits" {
+                    KomutaCard(L("Abonelikler", "Subscriptions")) { AISection(actions: PanelActions()) }
+                } else {
                     KomutaCard("Claude Code") { ClaudeSessionSection() }
                 }
             }
