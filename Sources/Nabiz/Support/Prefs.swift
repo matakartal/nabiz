@@ -333,6 +333,8 @@ enum Prefs {
     static let chatBackground = "chatBackground"
     static let noteBackground = "noteBackground"
     static let launcherBackground = "launcherBackground"
+    /// The launcher sections folded shut by clicking their title (by section id).
+    static let launcherCollapsed = "launcherCollapsedSections"
     /// Menu bar item ids, comma separated, in the order they show.
     static let barOrder = "barOrder"
     /// "barLabel.cpu" etc.: the user's own short label for a menu bar value.

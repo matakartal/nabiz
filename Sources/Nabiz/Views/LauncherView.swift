@@ -232,6 +232,7 @@ struct LauncherView: View {
     @Bindable var model: LauncherModel
     enum Field { case search, palette }
     @FocusState private var focus: Field?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let rates = RateStore.shared
     private let clipboard = ClipboardHistory.shared
 
@@ -239,7 +240,7 @@ struct LauncherView: View {
         // Reading these makes the list follow new rates, copies and file results while it is open.
         let _ = (rates.table, rates.failed, clipboard.items.count, FileSearch.shared.results.count, FileSearch.shared.searching)
         let sections = model.sections
-        let items = sections.flatMap(\.items)
+        let items = sections.filter { !model.collapsed.contains($0.id) }.flatMap(\.items)
         let selectedID = model.resolvedSelection(items)
         VStack(spacing: 0) {
             field
@@ -397,13 +398,31 @@ struct LauncherView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if sections.isEmpty { empty }
                     ForEach(sections) { section in
-                        Text(verbatim: section.title)
+                        let folded = model.collapsed.contains(section.id)
+                        Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { model.toggleSection(section.id) } } label: {
+                            HStack(spacing: Theme.Spacing.xs) {
+                                Image(systemName: "chevron.right")
+                                    .font(Theme.small.weight(.semibold))
+                                    .rotationEffect(.degrees(folded ? 0 : 90))
+                                Text(verbatim: section.title).lineLimit(1)
+                                if folded {
+                                    Text(verbatim: "\(section.items.count)").monospacedDigit()
+                                }
+                                Spacer(minLength: 0)
+                            }
                             .font(Theme.smallStrong).foregroundStyle(Theme.textMuted)
-                            .padding(.horizontal, Theme.Spacing.l)
-                            .padding(.top, Theme.Spacing.s)
-                            .padding(.bottom, Theme.Spacing.xs)
-                            .id("section-" + section.id)
-                        ForEach(section.items) { item in
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .focusable(false)
+                        .help(folded ? L("Bölümü aç", "Show this section") : L("Bölümü kapat", "Hide this section"))
+                        .accessibilityLabel(section.title)
+                        .accessibilityValue(folded ? L("Kapalı", "Collapsed") : L("Açık", "Expanded"))
+                        .padding(.horizontal, Theme.Spacing.l)
+                        .padding(.top, Theme.Spacing.s)
+                        .padding(.bottom, Theme.Spacing.xs)
+                        .id("section-" + section.id)
+                        ForEach(folded ? [] : section.items) { item in
                             Button {
                                 model.selectedID = item.id
                                 model.runPrimary()

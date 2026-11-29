@@ -330,7 +330,16 @@ final class LauncherModel {
         return commandItems().first { $0.id == id }
     }
 
-    var items: [LauncherItem] { sections.flatMap(\.items) }
+    var items: [LauncherItem] { sections.filter { !collapsed.contains($0.id) }.flatMap(\.items) }
+
+    /// The sections folded shut by clicking their title; their rows stay out of the list and the arrow keys.
+    var collapsed = Set(UserDefaults.standard.stringArray(forKey: Prefs.launcherCollapsed) ?? []) {
+        didSet { UserDefaults.standard.set(Array(collapsed).sorted(), forKey: Prefs.launcherCollapsed) }
+    }
+
+    func toggleSection(_ id: String) {
+        if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
+    }
 
     var selected: LauncherItem? {
         let items = items
