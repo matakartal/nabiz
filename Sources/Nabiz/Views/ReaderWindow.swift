@@ -21,12 +21,9 @@ enum ReaderWindow {
         if window == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: ReaderView(state: state)))
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.isMovableByWindowBackground = true
+            // The same window shell as the chat and Settings: one bar, the window buttons centred in it.
+            WindowChrome.apply(window)
             window.isReleasedWhenClosed = false
-            window.backgroundColor = .clear
-            window.isOpaque = false
             window.minSize = NSSize(width: 720, height: 480)
             window.setContentSize(NSSize(width: 980, height: 720))
             window.setFrameAutosaveName("NabizReader")
@@ -178,14 +175,16 @@ private struct ReaderTitleBar: View {
                         showOriginal.toggle()
                     }
                 }
-                BarButton(symbol: "textformat.size.smaller", help: L("Yazıyı küçült (⌘−)", "Smaller text (⌘−)")) {
-                    textSize = max(textSize - 1, 0)
+                BarMenu(symbol: "textformat.size", help: L("Yazı boyutu", "Text size")) {
+                    Button(L("Büyüt", "Larger"), systemImage: "plus.magnifyingglass") { textSize = min(textSize + 1, 5) }
+                        .keyboardShortcut("+", modifiers: .command)
+                        .disabled(textSize >= 5)
+                    Button(L("Küçült", "Smaller"), systemImage: "minus.magnifyingglass") { textSize = max(textSize - 1, 0) }
+                        .keyboardShortcut("-", modifiers: .command)
+                        .disabled(textSize <= 0)
+                    Button(L("Normal boyut", "Actual size"), systemImage: "textformat.size") { textSize = 2 }
+                        .disabled(textSize == 2)
                 }
-                .disabled(textSize <= 0).opacity(textSize <= 0 ? 0.35 : 1)
-                BarButton(symbol: "textformat.size.larger", help: L("Yazıyı büyüt (⌘+)", "Larger text (⌘+)")) {
-                    textSize = min(textSize + 1, 5)
-                }
-                .disabled(textSize >= 5).opacity(textSize >= 5 ? 0.35 : 1)
                 BarMenu(symbol: "ellipsis", help: L("Daha fazla", "More")) {
                     if case .quote(let quote) = state.content, let link = quote.link {
                         Button(L("Tarayıcıda aç", "Open in browser"), systemImage: "safari") { NSWorkspace.shared.open(link) }
@@ -201,8 +200,9 @@ private struct ReaderTitleBar: View {
 
 // MARK: - Sidebar
 
-/// Search, today's reading and the quote of the day on the chat's "New chat" grid, then the book's chapters; at the
-/// bottom, which book.
+/// Laid out like Settings' sidebar: the search, then one list with small headings, each row a 22 pt icon column and
+/// the name after it. Today's reading and the quote of the day first, then the book's chapters; at the bottom, which
+/// book.
 private struct ReaderSidebar: View {
     let state: ReaderState
     let bookID: BookID?
@@ -211,6 +211,11 @@ private struct ReaderSidebar: View {
     private let books = BookStore.shared
     private let reading = ReadingStore.shared
 
+    /// What a sidebar row opens.
+    enum Row: Hashable {
+        case today, quote, chapter(Int)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SidebarSearchField(text: Binding(get: { state.query }, set: { state.query = $0 })) {
@@ -218,30 +223,15 @@ private struct ReaderSidebar: View {
             }
             .padding(.horizontal, Theme.sidebarInset)
             .padding(.top, Theme.Spacing.s)
-            .padding(.bottom, Theme.Spacing.xs)
-            Group {
-                if reading.plan != nil {
-                    ReaderNavRow(symbol: "book.pages", title: L("Bugünkü okuma", "Today's reading"),
-                                 trailing: reading.progress, active: state.content == .today) { state.go(.today) }
-                }
-                if let quote = DailyQuote.today(sources) {
-                    ReaderNavRow(symbol: "quote.opening", title: L("Günün sözü", "Quote of the day"), trailing: nil,
-                                 active: isQuote) { state.go(.quote(quote)) }
-                }
-            }
-            .padding(.horizontal, Theme.sidebarInset)
-            .padding(.bottom, Theme.Spacing.xs)
+            .padding(.bottom, Theme.Spacing.s)
             list
             footer
         }
     }
 
-    private var isQuote: Bool {
-        if case .quote = state.content { return true }
-        return false
-    }
-
     private var book: Book? { bookID.flatMap { books.cached($0) } }
+
+    private var searching: Bool { !state.query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     /// Chapters whose name matches the search, without accents, by word beginnings.
     private var matches: [Int] {
@@ -254,58 +244,88 @@ private struct ReaderSidebar: View {
         }
     }
 
-    private var current: Int? {
-        if case .chapter(let id, let index, _) = state.content, id == bookID { return index }
-        return nil
-    }
-
-    @ViewBuilder private var list: some View {
-        if let book, let id = bookID {
-            let searching = !state.query.trimmingCharacters(in: .whitespaces).isEmpty
-            List(selection: Binding(get: { current }, set: { index in
-                if let index { state.go(.chapter(id, index, highlight: nil)) }
-            })) {
-                if searching {
-                    Section {
-                        ForEach(matches, id: \.self) { chapterRow(book, id, $0) }
-                    } header: { header(L("\(matches.count) sonuç", "\(matches.count) results")) }
-                } else if book.chapters.first?.ref == nil {
-                    Section(isExpanded: expanded(id.rawValue)) {
-                        ForEach(book.chapters.indices, id: \.self) { chapterRow(book, id, $0) }
-                    } header: { header(L("Sureler", "Suras")) }
-                } else {
-                    ForEach(Self.groups(book), id: \.code) { group in
-                        Section(isExpanded: expanded("\(id.rawValue):\(group.code)", open: group.indexes.contains(current ?? -1))) {
-                            ForEach(group.indexes, id: \.self) { chapterRow(book, id, $0) }
-                        } header: { header(group.name) }
-                    }
-                }
-            }
-            .listStyle(.sidebar)
-            .scrollIndicators(.never)
-            .scrollContentBackground(.hidden)
-        } else {
-            Text(L("Bölümleri görmek için bir kitap indir.", "Download a book to see its chapters."))
-                .font(Theme.small).foregroundStyle(Theme.textMuted)
-                .padding(.horizontal, Theme.sidebarInset + Theme.Spacing.s)
-                .padding(.top, Theme.Spacing.s)
-            Spacer()
+    private var selected: Row? {
+        switch state.content {
+        case .today: .today
+        case .quote: .quote
+        case .chapter(let id, let index, _): id == bookID ? .chapter(index) : nil
         }
     }
 
-    /// A chapter on the chat row's grid: its number in the icon column, its name in the text column, how many
-    /// verses at the end; selected like a chat.
-    private func chapterRow(_ book: Book, _ id: BookID, _ index: Int) -> some View {
+    private func open(_ row: Row?) {
+        switch row {
+        case .today: state.go(.today)
+        case .quote: if let quote = DailyQuote.today(sources) { state.go(.quote(quote)) }
+        case .chapter(let index): if let id = bookID { state.go(.chapter(id, index, highlight: nil)) }
+        case nil: break
+        }
+    }
+
+    private var list: some View {
+        List(selection: Binding(get: { selected }, set: { open($0) })) {
+            if searching {
+                if let book {
+                    Section {
+                        ForEach(matches, id: \.self) { chapterRow(book, $0) }
+                    } header: { header(L("\(matches.count) sonuç", "\(matches.count) results")) }
+                }
+            } else {
+                if reading.plan != nil || DailyQuote.today(sources) != nil {
+                    Section {
+                        if reading.plan != nil {
+                            ReaderSidebarRow(symbol: "book.pages", title: L("Bugünkü okuma", "Today's reading"), trailing: reading.progress)
+                                .tag(Row.today)
+                        }
+                        if DailyQuote.today(sources) != nil {
+                            ReaderSidebarRow(symbol: "quote.opening", title: L("Günün sözü", "Quote of the day"), trailing: nil)
+                                .tag(Row.quote)
+                        }
+                    } header: { header(L("Bugün", "Today")) }
+                }
+                if let book, let id = bookID {
+                    if book.chapters.first?.ref == nil {
+                        Section(isExpanded: expanded(id.rawValue)) {
+                            ForEach(book.chapters.indices, id: \.self) { chapterRow(book, $0) }
+                        } header: { header(L("Sureler", "Suras")) }
+                    } else {
+                        ForEach(Self.groups(book), id: \.code) { group in
+                            Section(isExpanded: expanded("\(id.rawValue):\(group.code)", open: group.indexes.contains(currentChapter ?? -1))) {
+                                ForEach(group.indexes, id: \.self) { chapterRow(book, $0) }
+                            } header: { header(group.name) }
+                        }
+                    }
+                } else {
+                    Section {
+                        Text(L("Bölümleri görmek için bir kitap indir.", "Download a book to see its chapters."))
+                            .font(Theme.small).foregroundStyle(Theme.textMuted)
+                            .selectionDisabled()
+                    } header: { header(L("Kitap", "Book")) }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .scrollIndicators(.never)
+        .scrollContentBackground(.hidden)
+    }
+
+    private var currentChapter: Int? {
+        if case .chapter(let index) = selected { return index }
+        return nil
+    }
+
+    /// A chapter on the same grid: its number where a page's icon sits, its name after it, the verse count at the end.
+    private func chapterRow(_ book: Book, _ index: Int) -> some View {
         let chapter = book.chapters[index]
-        return HStack(spacing: SidebarGrid.gap) {
+        return HStack(spacing: Theme.Spacing.s) {
             Text(verbatim: "\(chapter.n)").font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
-                .fixedSize().frame(width: SidebarGrid.icon, height: SidebarGrid.icon)
-            Text(verbatim: chapter.name).font(Theme.body).foregroundStyle(Theme.text).lineLimit(1)
+                .frame(width: Theme.settingsIcon, height: Theme.settingsIcon)
+            Text(verbatim: chapter.ref == nil ? chapter.name : L("\(chapter.n). bölüm", "Chapter \(chapter.n)"))
+                .font(Theme.body).lineLimit(1)
             Spacer(minLength: 0)
             Text(verbatim: "\(chapter.verses.count)").font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
                 .help(L("\(chapter.verses.count) ayet", "\(chapter.verses.count) verses"))
         }
-        .tag(index)
+        .tag(Row.chapter(index))
     }
 
     private func header(_ title: String) -> some View {
@@ -371,32 +391,23 @@ private struct ReaderSidebar: View {
     }
 }
 
-/// A row above the list on the chat's "New chat" grid: icon column, text column, a note at the end; lit while open.
-private struct ReaderNavRow: View {
+/// A row like Settings' page rows: a white symbol on an accent tile, the name, and a note at the end.
+private struct ReaderSidebarRow: View {
     let symbol: String
     let title: String
     let trailing: String?
-    let active: Bool
-    let action: () -> Void
-    @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: SidebarGrid.gap) {
-                Image(systemName: symbol).font(Theme.body).frame(width: SidebarGrid.icon, height: SidebarGrid.icon)
-                Text(verbatim: title).font(Theme.body)
-                Spacer(minLength: 0)
-                if let trailing { Text(verbatim: trailing).font(Theme.small).foregroundStyle(Theme.textMuted) }
-            }
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, Theme.Spacing.s)
-            .frame(height: SidebarGrid.row + 2)
-            .background(hovering || active ? Theme.hover : .clear,
-                        in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
-            .contentShape(Rectangle())
+        HStack(spacing: Theme.Spacing.s) {
+            Image(systemName: symbol)
+                .font(Theme.small)
+                .foregroundStyle(.white)
+                .frame(width: Theme.settingsIcon, height: Theme.settingsIcon)
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+            Text(verbatim: title).font(Theme.body).lineLimit(1)
+            Spacer(minLength: 0)
+            if let trailing { Text(verbatim: trailing).font(Theme.small).foregroundStyle(Theme.textMuted) }
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
     }
 }
 
@@ -411,6 +422,11 @@ private struct ReaderPage: View {
     private let books = BookStore.shared
     private let reading = ReadingStore.shared
 
+    /// Where a grouped Settings form puts its text: the group's 20 pt inset plus `Theme.formInset` inside it.
+    static let inset: CGFloat = 20 + Theme.formInset
+    /// A settings page's first line sits this far under the bar.
+    static let top: CGFloat = 20
+
     /// The chat's reading size, 2 pt smaller or larger per step.
     private var size: CGFloat { Theme.chatText + CGFloat(min(max(textSize, 0), 5) - 2) * 2 }
 
@@ -424,10 +440,12 @@ private struct ReaderPage: View {
                     case .today: todayPage
                     }
                 }
+                // Left-aligned on Settings' grid: the text starts where a settings page's text does, 30 pt in.
                 .frame(maxWidth: 740, alignment: .leading)
-                .padding(.horizontal, Theme.Spacing.xl)
-                .padding(.vertical, Theme.Spacing.xl)
-                .frame(maxWidth: .infinity)
+                .padding(.leading, ReaderPage.inset)
+                .padding(.trailing, ReaderPage.inset)
+                .padding(.vertical, ReaderPage.top)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .id(pageKey)
             }
             .scrollIndicators(.never)
