@@ -497,7 +497,8 @@ final class Monitor {
         if apps.contains(where: { BoostRules.isProtected($0.bundleIdentifier) }) { return .protected }
         if apps.contains(where: \.isActive) { return .inFront }
         guard let live else { return nil }
-        return live.busyReason(pids: Set(group.pids), main: apps.first?.processIdentifier, bundle: group.bundlePath)
+        return live.busyReason(pids: Set(group.pids), main: apps.first?.processIdentifier, bundle: group.bundlePath,
+                               busyTools: ActivityTracker.shared.busyGroups())
     }
 
     /// Can be quit and isn't working.

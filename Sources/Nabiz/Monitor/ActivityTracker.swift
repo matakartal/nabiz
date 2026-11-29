@@ -21,8 +21,24 @@ final class ActivityTracker {
     private static let key = "boost.lastUsed"
     private static let keep: TimeInterval = 15 * 60
 
+    /// Since when Nabız has watched without a break. What happened before (or while Nabız wasn't running) is unknown,
+    /// so no app counts as unused for longer than this.
+    private let watchingSince: Date
+    private static let sinceKey = "boost.watchingSince", aliveKey = "boost.alive"
+
     private init() {
-        lastUsed = UserDefaults.standard.dictionary(forKey: Self.key) as? [String: Double] ?? [:]
+        let defaults = UserDefaults.standard
+        let month = Date().timeIntervalSince1970 - 30 * 86_400
+        lastUsed = (defaults.dictionary(forKey: Self.key) as? [String: Double] ?? [:]).filter { $0.value > month }
+        // A relaunch within five minutes (an update, a rebuild) carries on the watch; a longer gap starts over.
+        let alive = defaults.double(forKey: Self.aliveKey), since = defaults.double(forKey: Self.sinceKey)
+        if alive > 0, since > 0, Date().timeIntervalSince1970 - alive < 300 {
+            watchingSince = Date(timeIntervalSince1970: since)
+        } else {
+            watchingSince = Date()
+            defaults.set(watchingSince.timeIntervalSince1970, forKey: Self.sinceKey)
+        }
+        defaults.set(Date().timeIntervalSince1970, forKey: Self.aliveKey)
         markFront(NSWorkspace.shared.frontmostApplication)
         observer = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -45,17 +61,21 @@ final class ActivityTracker {
         UserDefaults.standard.set(lastUsed, forKey: Self.key)
     }
 
-    /// When the app was last in front: now if it is in front, else the last time it left the front. An app that was
-    /// launched after that (so it never came to the front since) counts from its launch.
+    /// When the app was last in front: now if it is in front, else the last time it left the front. Never earlier
+    /// than its launch (it was just opened) or than the start of Nabız's watch (it may have been used before that).
     func lastUse(of app: NSRunningApplication) -> Date? {
-        guard let id = app.bundleIdentifier else { return app.launchDate }
+        guard let id = app.bundleIdentifier else { return nil }
         if id == front { return Date() }
         let seen = lastUsed[id].map { Date(timeIntervalSince1970: $0) }
-        guard let launched = app.launchDate else { return seen }
-        return max(seen ?? launched, launched)
+        return Self.lastUse(seen: seen, launched: app.launchDate, watchingSince: watchingSince)
+    }
+
+    nonisolated static func lastUse(seen: Date?, launched: Date?, watchingSince: Date) -> Date {
+        [seen, launched, watchingSince].compactMap { $0 }.max() ?? watchingSince
     }
 
     func record(_ groups: [ProcessGroup], at now: Date = Date()) {
+        UserDefaults.standard.set(now.timeIntervalSince1970, forKey: Self.aliveKey)
         for group in groups {
             var list = samples[group.id] ?? []
             list.append(Sample(at: now, cpu: group.cpu, diskWrite: group.diskWrite))
@@ -67,6 +87,11 @@ final class ActivityTracker {
     }
 
     func history(_ groupID: String) -> [Sample] { samples[groupID] ?? [] }
+
+    /// Groups that did real work in the last ten minutes (a sample at 5% of the machine or more), by id.
+    func busyGroups(now: Date = Date()) -> Set<String> {
+        Set(samples.filter { $0.value.contains { now.timeIntervalSince($0.at) <= BoostRules.watchFor && $0.cpu >= BoostRules.idlePeakCPU } }.keys)
+    }
 }
 
 /// What an app is doing right now, read from the system at the moment of the check (not remembered).
@@ -158,23 +183,33 @@ struct LiveActivity: Sendable {
     }
 
     /// What keeps an app busy right now, the first found: the microphone, sound, a sleep block, a job it started.
-    func busyReason(pids: Set<pid_t>, main: pid_t?, bundle: String?) -> KeepReason? {
+    func busyReason(pids: Set<pid_t>, main: pid_t?, bundle: String?, busyTools: Set<String>) -> KeepReason? {
         if !pids.isDisjoint(with: usingMic) { return .microphone }
         if !pids.isDisjoint(with: playingAudio) { return .sound }
         if let block = pids.lazy.compactMap({ sleepBlocks[$0] }).first { return .sleepBlock(block) }
-        if let main, let bundle, let job = job(under: main, bundle: bundle) { return .runningJob(job) }
+        if let main, let bundle, let job = job(under: main, bundle: bundle, busyTools: busyTools) { return .runningJob(job) }
         return nil
     }
 
-    /// The first thing an app started that isn't part of it or a plain shell: a build in a terminal, Claude Code,
-    /// a language server.
-    func job(under pid: pid_t, bundle: String) -> String? {
+    /// Work an app has started outside itself: a command typed in its terminal, a coding agent or build tool, or any
+    /// helper that used the processor in the last minutes. Its own helpers, idle language servers and a browser
+    /// extension's companion (a native messaging host) don't count.
+    func job(under pid: pid_t, bundle: String, busyTools: Set<String>) -> String? {
         for child in descendants(of: pid) {
-            guard let name = names[child], !BoostRules.shells.contains(name) else { continue }
-            if let path = ProcInfo.executable(child), path.hasPrefix(bundle + "/") { continue }
-            return name
+            guard let path = ProcInfo.executable(child), !path.hasPrefix(bundle + "/") else { continue }
+            let name = (path as NSString).lastPathComponent
+            guard !BoostRules.shells.contains(name) else { continue }
+            if ProcInfo.arguments(child).contains(where: Self.isNativeHostArgument) { continue }
+            let typed = parents[child].flatMap { names[$0] }.map { BoostRules.shells.contains($0) } ?? false
+            if typed || BoostRules.jobNames.contains(name) || busyTools.contains("tool:" + name) { return name }
         }
         return nil
+    }
+
+    /// How a browser starts an extension's companion: with the extension's origin, or a "native host" flag (Claude's).
+    nonisolated static func isNativeHostArgument(_ argument: String) -> Bool {
+        argument.hasPrefix("chrome-extension://") || argument.hasPrefix("moz-extension://") || argument.contains("native-host")
+            || argument.contains("native-messaging")
     }
 
     /// Processes started by `root` (children, grandchildren…).

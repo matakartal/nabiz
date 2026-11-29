@@ -126,7 +126,11 @@ enum BoostRules {
         return nil
     }
 
-    /// Shells and the login wrapper a terminal starts on its own; anything else under an app is a job it runs.
+    /// Coding agents and build tools: started by an app, they are work in progress even without a shell around them.
+    static let jobNames: Set<String> = ["claude", "claude.exe", "codex", "gemini", "aider", "cursor-agent", "opencode", "goose",
+                                        "xcodebuild", "swift-build", "swift-frontend", "cargo", "rustc", "make", "cmake", "ninja",
+                                        "gradle", "ffmpeg", "yt-dlp", "rsync", "git", "docker", "brew"]
+    /// Shells and the login wrapper a terminal starts on its own.
     static let shells: Set<String> = ["zsh", "bash", "sh", "fish", "login", "nu", "pwsh", "dash", "tcsh", "csh", "ksh"]
     /// A build, test or debug session using a simulator.
     static let simulatorJobs: Set<String> = ["xcodebuild", "xctest", "debugserver", "lldb-rpc-server", "simctl",
@@ -153,10 +157,10 @@ enum BoostRules {
         return system.pressure == .normal && !swapFull && !cpuBusy && system.thermal < ProcessInfo.ThermalState.serious.rawValue
     }
 
-    /// Less than 10% of the disk free.
+    /// Nearly full: under 10% free and under 20 GB (80 GB free on a big disk is plenty).
     static func diskLow(free: UInt64?, total: UInt64?) -> Bool {
         guard let free, let total, total > 0 else { return false }
-        return Double(free) / Double(total) < 0.10
+        return Double(free) < min(Double(total) * 0.10, 20 * 1_073_741_824)
     }
 }
 
@@ -316,6 +320,7 @@ final class BoostStore {
         }
         let protected = Dictionary(candidates.map { ($0.path, BoostRules.isProtected($0.bundleID)) }, uniquingKeysWith: { $0 || $1 })
         let histories = Dictionary(uniqueKeysWithValues: Set(candidates.map(\.path)).map { ($0, tracker.history($0)) })
+        let busyTools = tracker.busyGroups()
         let groupByPath = Dictionary(groups.filter { $0.kind == .app }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
         return await Task.detached(priority: .userInitiated) {
@@ -347,7 +352,7 @@ final class BoostStore {
                 facts.microphone = !pids.isDisjoint(with: live.usingMic)
                 facts.sound = !pids.isDisjoint(with: live.playingAudio)
                 facts.sleepBlock = pids.lazy.compactMap { live.sleepBlocks[$0] }.first
-                facts.job = live.job(under: app.pid, bundle: app.path)
+                facts.job = live.job(under: app.pid, bundle: app.path, busyTools: busyTools)
                 let keep = BoostRules.keep(facts, now: now)
                 // Small or background apps aren't worth a row; the rest show, kept ones with their reason.
                 if keep == .small || keep == .background || (keep == .protected && facts.memory < BoostRules.minimumMemory) { continue }
@@ -464,7 +469,9 @@ enum WindowVisibility {
         // Front to back: each normal window is tested against those in front of it (Nabız's own panel doesn't count).
         for (index, window) in windows.enumerated() where window.layer == 0 && window.pid != own
             && window.rect.width >= 120 && window.rect.height >= 120 {
-            let above = windows[..<index].filter { $0.pid != own && $0.layer >= 0 && $0.rect.intersects(window.rect) }.map(\.rect)
+            // The lock screen and screen saver sit above everything; they hide windows only for a moment.
+            let shield = Int(CGShieldingWindowLevel())
+            let above = windows[..<index].filter { $0.pid != own && $0.layer >= 0 && $0.layer < shield && $0.rect.intersects(window.rect) }.map(\.rect)
             if visibleShare(of: window.rect, under: above) >= 0.25 { result.insert(window.pid) }
         }
         return result

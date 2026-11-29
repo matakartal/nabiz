@@ -55,7 +55,9 @@
 - **Speed up:** one tap in the panel (or "speed up" in the launcher) closes apps you haven't used for 2 hours that
   hold over 300 MB and did no work in the last 10 minutes; apps on your never-close list stay. Suggestions no longer
   offer to quit an app that is exporting, playing sound, on a call or running a build, and check again right before
-  quitting. Web pages' helper processes count towards their browser, as in Activity Monitor.
+  quitting. Web pages' helper processes count towards their browser, as in Activity Monitor. It also offers
+  simulators nobody looked at for half an hour, a dev server's forgotten second copy and an idle Docker, lists what
+  stays open and why (on screen, playing sound, running a coding agent…), and Reopen brings back what it closed.
 
 ## 1.12.0
 
