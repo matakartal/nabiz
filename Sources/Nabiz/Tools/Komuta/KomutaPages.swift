@@ -310,50 +310,6 @@ struct KomutaHabitsPage: View {
     }
 }
 
-struct KomutaCalendarPage: View {
-    @AppStorage(Prefs.calendarEnabled) private var calendarOn = false
-    private let agenda = CalendarAgenda.shared
-
-    var body: some View {
-        KomutaScroll {
-            ShellPageHeader(symbol: KomutaPage.calendar.symbol, title: KomutaPage.calendar.title, subtitle: KomutaPage.calendar.subtitle)
-            if !calendarOn || !agenda.authorized {
-                KomutaEmpty(symbol: "calendar", title: L("Takvim kapalı", "Calendar is off"),
-                            text: L("Takvimini açınca bugünkü ve yaklaşan etkinliklerin burada ve genel bakışta görünür.",
-                                    "Turn on the calendar to see today's and upcoming events here and in the overview."),
-                            button: L("Takvimi aç…", "Turn on the calendar…")) { SettingsWindow.show(.calendar) }
-            } else {
-                let days = Dictionary(grouping: agenda.events(days: 7)) { Calendar.current.startOfDay(for: $0.start) }
-                if days.isEmpty {
-                    KomutaEmpty(symbol: "calendar", title: L("Önümüzdeki hafta boş", "The week ahead is free"),
-                                text: L("Yedi gün içinde etkinlik yok.", "No events in the next seven days."))
-                }
-                KomutaMasonry(items: days.keys.sorted(), most: 3) { day in
-                    KomutaCard(dayTitle(day)) {
-                        ForEach(days[day] ?? []) { event in
-                            PanelRow(icon: .dot(event.color), title: event.title, subtitle: event.calendar,
-                                     action: { event.meetingURL != nil ? agenda.join(event) : agenda.openInCalendar() }) { hovering in
-                                if hovering && event.meetingURL != nil {
-                                    Value(L("Katıl", "Join"), color: Palette.green.mark)
-                                } else {
-                                    Value(event.allDay ? L("Tüm gün", "All day") : event.start.formatted(date: .omitted, time: .shortened),
-                                          color: event.isNow ? Theme.accent : Theme.textMuted)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func dayTitle(_ day: Date) -> String {
-        if Calendar.current.isDateInToday(day) { return L("Bugün", "Today") }
-        if Calendar.current.isDateInTomorrow(day) { return L("Yarın", "Tomorrow") }
-        return day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Format.locale))
-    }
-}
-
 // MARK: - Mac
 
 struct KomutaHealthPage: View {

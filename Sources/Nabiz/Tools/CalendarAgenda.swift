@@ -22,6 +22,10 @@ final class CalendarAgenda {
         let color: Color
         let location: String?
         let meetingURL: URL?
+        /// The event's notes, for Komuta's event card.
+        var notes: String?
+        /// Calendar.app's own id for it, to show it there.
+        var eventID: String?
 
         var isNow: Bool { start <= Date() && end > Date() }
     }
@@ -31,6 +35,10 @@ final class CalendarAgenda {
     /// Every event left today, then tomorrow's when today is done.
     private(set) var upcoming: [Event] = []
     private(set) var calendars: [(id: String, title: String, color: Color)] = []
+    /// The calendars new events can go in (not birthdays, holidays or subscriptions).
+    private(set) var writable: [(id: String, title: String, color: Color)] = []
+    /// Bumped whenever the calendars change, so views showing other days read them again.
+    private(set) var revision = 0
     @ObservationIgnored private let store = EKEventStore()
     @ObservationIgnored private var observer: NSObjectProtocol?
     @ObservationIgnored private var loadedAt: Date?
@@ -85,8 +93,10 @@ final class CalendarAgenda {
     func reload() {
         guard authorized else { return }
         loadedAt = Date()
-        calendars = store.calendars(for: .event).map { ($0.calendarIdentifier, $0.title, Color(nsColor: $0.color)) }
-            .sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
+        revision += 1
+        let all = store.calendars(for: .event).sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
+        calendars = all.map { ($0.calendarIdentifier, $0.title, Color(nsColor: $0.color)) }
+        writable = all.filter(\.allowsContentModifications).map { ($0.calendarIdentifier, $0.title, Color(nsColor: $0.color)) }
         let today = events(from: Date(), to: Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))!)
         if today.contains(where: { !$0.allDay }) {
             upcoming = today
@@ -102,7 +112,8 @@ final class CalendarAgenda {
         return events(from: Date(), to: end)
     }
 
-    private func events(from start: Date, to end: Date) -> [Event] {
+    /// Every event between two moments (any days, past or ahead), all-day ones first; hidden calendars left out.
+    func events(from start: Date, to end: Date) -> [Event] {
         guard authorized, start < end else { return [] }
         let hidden = Set(Prefs.string(Prefs.calendarHidden).split(separator: ",").map(String.init))
         let wanted = store.calendars(for: .event).filter { !hidden.contains($0.calendarIdentifier) }
@@ -118,7 +129,9 @@ final class CalendarAgenda {
                       calendar: event.calendar.title, calendarID: event.calendar.calendarIdentifier,
                       color: Color(nsColor: event.calendar.color),
                       location: event.location.flatMap { $0.isEmpty ? nil : $0 },
-                      meetingURL: Self.meetingURL(event.url, event.location, event.notes))
+                      meetingURL: Self.meetingURL(event.url, event.location, event.notes),
+                      notes: event.notes.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 },
+                      eventID: event.eventIdentifier)
             }
     }
 
@@ -150,6 +163,36 @@ final class CalendarAgenda {
 
     func openInCalendar() {
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
+    }
+
+    /// The event itself in Calendar.app; the app alone when it can't be found.
+    func show(_ event: Event) {
+        let id = event.eventID?.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
+        if let id, let url = URL(string: "ical://ekevent/\(id)?method=show&options=more"), NSWorkspace.shared.open(url) { return }
+        openInCalendar()
+    }
+
+    /// The calendar new events go in unless another is picked: the Mac's default when it can take them.
+    var defaultCalendarID: String? {
+        guard authorized else { return nil }
+        if let id = store.defaultCalendarForNewEvents?.calendarIdentifier, writable.contains(where: { $0.id == id }) { return id }
+        return writable.first?.id
+    }
+
+    /// Adds an event you asked for (Komuta's "New event"); nothing is ever added on its own.
+    func add(title: String, start: Date, end: Date, allDay: Bool, calendarID: String?) throws {
+        guard authorized else { throw CocoaError(.featureUnsupported) }
+        let event = EKEvent(eventStore: store)
+        event.title = title
+        event.startDate = start
+        event.endDate = max(end, start.addingTimeInterval(allDay ? 0 : 15 * 60))
+        event.isAllDay = allDay
+        guard let calendar = calendarID.flatMap({ store.calendar(withIdentifier: $0) }) ?? store.defaultCalendarForNewEvents else {
+            throw CocoaError(.featureUnsupported)
+        }
+        event.calendar = calendar
+        try store.save(event, span: .thisEvent, commit: true)
+        reload()
     }
 
     /// Called every second: a notification a minute before each meeting, once.

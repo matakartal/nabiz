@@ -125,6 +125,14 @@ enum Theme {
     static let shellRow: CGFloat = 30
     /// The reading page's own column (chapters) inside Komuta, beside Komuta's sidebar.
     static let readerColumn: CGFloat = 250
+    /// Komuta's calendar: an hour in the day and week grids, the hours' column, the side column, and the shortest an
+    /// event block may be drawn so its title still fits.
+    static let calendarHour: CGFloat = 48
+    static let calendarGutter: CGFloat = 58
+    static let calendarSide: CGFloat = 300
+    static let calendarBlock: CGFloat = 20
+    /// One line of an event in a month's day square.
+    static let calendarChip: CGFloat = 17
     /// A day's square in the habits grid (GitHub-style), the gap between squares and their small rounding.
     static let dayCell: CGFloat = 11
     /// The panel row's strip of the last seven days: smaller squares, so it fits the value column.

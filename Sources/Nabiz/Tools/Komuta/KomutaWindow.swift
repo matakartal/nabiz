@@ -224,6 +224,8 @@ final class KomutaState {
     var query = ""
     /// The sheet open over the window, if any.
     var editing: KomutaEdit?
+    /// The calendar page's view and day, kept while you look at other pages.
+    let calendar = KomutaCalendarModel()
 
     var canGoBack: Bool { !back.isEmpty }
     var canGoForward: Bool { !forward.isEmpty }
@@ -278,10 +280,10 @@ struct KomutaView: View {
             BarButton(symbol: "chevron.right", help: L("İleri (⌘])", "Forward (⌘])")) { goForward() }
                 .disabled(!canGoForward).opacity(canGoForward ? 1 : 0.35)
         } detailBar: {
-            if state.page == .reading {
-                ReaderBar(state: reader)
-            } else {
-                KomutaTitleBar(state: state, refresh: refresh)
+            switch state.page {
+            case .reading: ReaderBar(state: reader)
+            case .calendar: KomutaCalendarBar(model: state.calendar)
+            default: KomutaTitleBar(state: state, refresh: refresh)
             }
         }
         .frame(minWidth: 820, minHeight: 560)
@@ -307,7 +309,7 @@ struct KomutaView: View {
         case .overview: KomutaOverview(state: state, monitor: monitor)
         case .habits: KomutaHabitsPage()
         case .reading: ReaderContent(state: reader)
-        case .calendar: KomutaCalendarPage()
+        case .calendar: KomutaCalendarPage(model: state.calendar)
         case .companies: KomutaCompaniesPage(state: state)
         case .health: KomutaHealthPage(monitor: monitor)
         case .apps: KomutaAppsPage(monitor: monitor)

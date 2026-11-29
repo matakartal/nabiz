@@ -36,7 +36,7 @@ struct KomutaEditor: View {
 }
 
 /// A sheet's shape: its title, a grouped form, and Cancel / Save (and Delete for something that exists).
-private struct KomutaSheet<Content: View>: View {
+struct KomutaSheet<Content: View>: View {
     let title: String
     var height: CGFloat = 320
     var canSave = true

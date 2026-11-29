@@ -806,6 +806,11 @@ enum Snapshot {
             // `--demo-companies`: made-up companies instead of yours, never saved.
             if args.contains("--demo-companies") { CompanyStore.persists = false; CompanyStore.shared.showDemo() }
             let state = KomutaState()
+            // `--demo-calendar [day|week|month|list]`: a made-up week instead of your calendar.
+            if args.contains("--demo-calendar") {
+                state.calendar.demo = KomutaCalendarModel.demoEvents()
+                if let mode = value(after: "--demo-calendar").flatMap(CalendarMode.init(rawValue:)) { state.calendar.mode = mode }
+            }
             let first = CompanyStore.shared.companies.first
             switch page {
             case "company": if let first { state.go(.company(first.id)) }
