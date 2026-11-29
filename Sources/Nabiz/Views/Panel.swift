@@ -178,7 +178,9 @@ struct PanelContent: View {
         case .calendar:
             if calendarOn && CalendarAgenda.shared.authorized {
                 let next = CalendarAgenda.shared.next
-                CollapsibleSection(.calendar, summary: next.map { "\($0.title) · \(CalendarAgenda.untilText($0))" } ?? L("Boş", "Free")) {
+                let due = Reminders.shared.enabled ? Reminders.shared.today.count : 0
+                let free = due > 0 ? L("\(due) hatırlatıcı", "\(due) reminders") : L("Boş", "Free")
+                CollapsibleSection(.calendar, summary: next.map { "\($0.title) · \(CalendarAgenda.untilText($0))" } ?? free) {
                     CalendarSection()
                 }
             }
@@ -687,10 +689,11 @@ private struct WeatherSection: View {
 /// What's left today: each event's time on the right; a meeting with a call link joins it on click.
 private struct CalendarSection: View {
     private let agenda = CalendarAgenda.shared
+    private let reminders = Reminders.shared
 
     var body: some View {
         let events = agenda.upcoming.prefix(5)
-        if events.isEmpty {
+        if events.isEmpty && (!reminders.enabled || reminders.today.isEmpty) {
             PanelRow(icon: .symbol("calendar"), title: L("Bugün başka etkinlik yok", "Nothing else today"),
                      action: { agenda.openInCalendar() }) { _ in EmptyView() }
         }
@@ -705,6 +708,25 @@ private struct CalendarSection: View {
             }
             .help(event.meetingURL != nil ? L("Toplantıya katılmak için tıkla · \(event.calendar)", "Click to join the call · \(event.calendar)")
                                           : [event.location, event.calendar].compactMap { $0 }.joined(separator: " · "))
+        }
+        if reminders.enabled && reminders.authorized {
+            ForEach(reminders.today.prefix(5)) { item in
+                PanelRow(icon: .symbol(item.late ? "exclamationmark.circle" : "circle"), title: item.title,
+                         action: { reminders.complete(item) }) { hovering in
+                    if hovering {
+                        Value(L("Bitti", "Done"), color: Palette.green.mark)
+                    } else if let due = item.due {
+                        Value(item.allDay ? (item.late ? L("gecikti", "late") : L("bugün", "today"))
+                                          : due.formatted(date: .omitted, time: .shortened),
+                              color: item.late ? Theme.warning.mark : Theme.textMuted)
+                    }
+                }
+                .help(L("Tamamlandı olarak işaretlemek için tıkla", "Click to tick it off"))
+            }
+            if reminders.today.count > 5 {
+                PanelRow(icon: .symbol("checklist"), title: L("\(reminders.today.count - 5) hatırlatıcı daha…", "\(reminders.today.count - 5) more reminders…"),
+                         action: { reminders.openApp() }) { _ in EmptyView() }
+            }
         }
     }
 }

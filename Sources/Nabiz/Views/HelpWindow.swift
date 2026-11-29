@@ -177,6 +177,10 @@ struct HelpView: View {
                                      "Select a row in the launcher and press ⌘K for everything you can do with it."))
                     tip("textformat", L("Panodaki metne ⌘K: BÜYÜK HARF, tek satır, JSON, Base64, QR kodu…",
                                         "⌘K on copied text: UPPERCASE, one line, JSON, Base64, QR code…"))
+                    tip("trash", L("Bir uygulamada ⌘K → Kaldır…: uygulama, ayarları ve önbellekleriyle birlikte Çöp Sepeti'ne gider.",
+                                   "⌘K on an app → Uninstall…: the app goes to the Trash with its settings and caches."))
+                    tip("photo", L("Bir resim ya da PDF'te ⌘K, ya da dosya rafının ⋯ menüsü: JPEG/PNG'ye çevir, küçült, PDF yap, PDF'leri birleştir.",
+                                   "⌘K on a picture or PDF, or the file shelf's ⋯ menu: convert to JPEG or PNG, shrink, make a PDF, join PDFs."))
                     tip("arrow.down.circle", L("Bir YouTube ya da Instagram bağlantısını başlatıcıya yapıştır: video ya da ses iner.",
                                                "Paste a YouTube or Instagram link into the launcher to save the video or its sound."))
                     tip("brain.head.profile", L("Pomodoro'yu başlat; odak bloklarında sohbet uygulamaları kendiliğinden gizlenir.",
@@ -335,6 +339,7 @@ struct HelpView: View {
             example(commands, "30 dk sonra uyut", L("uyku zamanlayıcı", "sleep timer")), example(commands, "ekran görüntüsü", L("ekran al", "screenshot")),
             example(commands, L("sunucuyu durdur", "stop server"), L("açık dev sunucusunu kapat", "stop a running dev server")),
             example(commands, L("menü çubuğu", "menu bar"), L("kalabalık simgeleri gizle", "hide crowded icons")),
+            example(commands, L("hatırlat yarın 10'da süt al", "remind tomorrow 10:00 buy milk"), L("Hatırlatıcılar'a ekle", "add to Reminders")),
             example(find, "g nabız", L("Google", "Google")), example(find, "gh swift", "GitHub"), example(find, "/rapor", L("dosya", "files")),
             example(find, ":ateş", "emoji"), example(find, "safari", L("uygulama", "app")),
             example("AI", L("? bu hata ne demek", "? what does this error mean"), L("soru sor", "ask a question")),

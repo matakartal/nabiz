@@ -343,6 +343,7 @@ enum SettingsIndex {
         .init(.weather, "weather.city", "Hava durumu şehri", "Weather city", "konum location şehir city yer place"),
         .init(.calendar, "calendar.main", "Toplantıdan önce bildir", "Notify before a meeting", "hatırlatma reminder zoom meet teams"),
         .init(.calendar, "calendar.calendars", "Gösterilen takvimler", "Calendars shown", "gizle hide"),
+        .init(.calendar, "calendar.main", "Bugünün hatırlatıcıları", "Today's reminders", "hatırlatıcılar reminders yapılacak todo görev task"),
         // Markets
         .init(.markets, "markets.panel", "Paneldeki piyasalar", "Markets in the panel", "btc eth kripto hisse"),
         .init(.markets, "markets.meter", "Üstteki grafik", "Chart at the top", "grafik chart btc meter cpu ram gpu dördüncü fourth"),

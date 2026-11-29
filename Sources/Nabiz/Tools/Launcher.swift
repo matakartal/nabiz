@@ -561,6 +561,10 @@ final class LauncherModel {
                                             items: results.enumerated().map { calcItem($1, index: $0, expression: query) }))
         }
 
+        if let body = ReminderText.body(query) {
+            sections.append(LauncherSection(id: "reminder", title: L("Hatırlatıcı", "Reminder"), items: [reminderItem(ReminderText.parse(body))]))
+        }
+
         if Prefs.bool(Prefs.calendarEnabled) && CalendarAgenda.shared.authorized && query.count >= 3 {
             let word = Fuzzy.fold(query)
             if ["takvim", "calendar", "toplanti", "ajanda", "agenda", "meeting", "etkinlik", "bugun", "today"].contains(where: { $0.hasPrefix(word) }) {
@@ -1075,6 +1079,24 @@ final class LauncherModel {
                                           SoundOutput.setVolume(level)
                                       }, remember: false)
         }
+    }
+
+    /// "hatırlat yarın 10'da süt al": adds it to the Reminders app.
+    private func reminderItem(_ parsed: ReminderText.Parsed) -> LauncherItem {
+        LauncherItem(id: "reminder", icon: .symbol("checklist"), title: parsed.title,
+                     subtitle: parsed.due.map { ReminderText.when($0, hasTime: parsed.hasTime) } ?? L("tarihsiz", "no date"),
+                     accessory: L("Hatırlatıcılar", "Reminders"),
+                     primaryTitle: L("Hatırlatıcı ekle", "Add reminder"),
+                     primary: { [weak self] in
+                         self?.close()
+                         Reminders.shared.add(parsed)
+                     },
+                     secondaryTitle: L("Hatırlatıcılar'ı aç", "Open Reminders"),
+                     secondary: { [weak self] in
+                         self?.close()
+                         Reminders.shared.openApp()
+                     },
+                     remember: false)
     }
 
     private func eventItem(_ event: CalendarAgenda.Event) -> LauncherItem {
@@ -1775,6 +1797,13 @@ extension LauncherModel {
             list.append(LauncherAction(id: "copyPath", title: L("Yolunu kopyala", "Copy path"), symbol: "doc.on.doc", group: main) {
                 copyText(path, L("Kopyalandı", "Copied"))
             })
+            if !path.hasPrefix("/System/") {
+                list.append(LauncherAction(id: "uninstall", title: L("Kaldır…", "Uninstall…"), symbol: "trash", group: main,
+                                           destructive: true) { [weak self] in
+                    self?.close()
+                    AppUninstaller.uninstall(path)
+                })
+            }
         }
 
         if let clip = item.clip {
@@ -1911,6 +1940,16 @@ extension LauncherModel {
             list.append(LauncherAction(id: "copyPath", title: L("Yolunu kopyala", "Copy path"), symbol: "text.cursor", group: main) {
                 copyText(url.path, L("Kopyalandı", "Copied"))
             })
+            let convert = L("Dönüştür", "Convert")
+            for operation in FileConvert.operations(for: [url]) where operation != .imagesToPDF {
+                list.append(LauncherAction(id: "convert-\(operation.rawValue)", title: operation.title, symbol: operation.symbol,
+                                           group: convert) { [weak self] in
+                    self?.close()
+                    FileConvert.perform(operation, on: [url]) { made in
+                        if let first = made.first { NSWorkspace.shared.activateFileViewerSelecting([first]) }
+                    }
+                })
+            }
             list.append(LauncherAction(id: "trash", title: L("Çöp Sepeti'ne taşı", "Move to Trash"), symbol: "trash", group: main,
                                        destructive: true) { [weak self] in
                 NSWorkspace.shared.recycle([url]) { _, error in

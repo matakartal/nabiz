@@ -216,6 +216,8 @@ enum Prefs {
     static let calendarEnabled = "calendarEnabled"
     static let calendarHidden = "calendarHidden"
     static let calendarAlert = "calendarAlert"
+    /// Today's to-dos from the Reminders app in the calendar section (asks for access when turned on).
+    static let remindersEnabled = "remindersEnabled"
     // Dictation: ⌃⌥D (off until turned on), and its language ("system", "tr", "en").
     static let dictationHotkey = "dictationHotkey"
     /// ⌃⌥S: select an area, copy it, show the thumbnail.
@@ -340,7 +342,7 @@ enum Prefs {
             noteOnTop: true, noteHotkey: true, notesApp: "nabiz",
             pomodoroWork: 25, pomodoroShort: 5, pomodoroLong: 15, pomodoroLongEvery: 4, pomodoroAuto: true, pomodoroFocus: true,
             focusBlocked: "", focusHideOthers: false, focusHideDesktop: false, focusShortcutOn: "", focusShortcutOff: "", focusBlockSites: false, focusSites: "", mcpEnabled: false, mcpCommands: true, mcpNotes: true, mcpClipboard: false, mcpClipboardNow: false, mcpScreen: false, mcpScripts: false,
-            calendarEnabled: false, calendarHidden: "", calendarAlert: true, dictationHotkey: false, shotHotkey: true, shotAfter: "preview", shotWindowShadow: true, shotInstant: false, shotWindowHotkey: false, shotScreenHotkey: false, shotPreviousHotkey: false,
+            calendarEnabled: false, calendarHidden: "", calendarAlert: true, remindersEnabled: false, dictationHotkey: false, shotHotkey: true, shotAfter: "preview", shotWindowShadow: true, shotInstant: false, shotWindowHotkey: false, shotScreenHotkey: false, shotPreviousHotkey: false,
             shotScrollHotkey: false, shotCustomSize: "", shotHistory: true, shotHistoryKeep: 30, shotFolder: "", shotFormat: "system",
             shotQuality: 0.85, shotNameApp: false, shotSound: true, shotThumbDelay: 10, recHotkey: true, recHidePrivate: true, recCountdown: 3, recMaxMinutes: 0, recCamera: "", recMicrophone: "", dictationLanguage: "system", autoBackup: false,
             downloadQuality: "best", downloadFolder: "",

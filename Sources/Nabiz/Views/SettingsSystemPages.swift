@@ -762,6 +762,7 @@ struct CalendarPage: View {
     @AppStorage(Prefs.calendarEnabled) private var enabled = false
     @AppStorage(Prefs.calendarHidden) private var hidden = ""
     @AppStorage(Prefs.calendarAlert) private var alert = true
+    @AppStorage(Prefs.remindersEnabled) private var remindersOn = false
     private let agenda = CalendarAgenda.shared
 
     var body: some View {
@@ -779,9 +780,17 @@ struct CalendarPage: View {
                     }
                 }
                 Toggle(L("Toplantıdan 1 dk önce bildir", "Notify 1 min before a meeting"), isOn: $alert).disabled(!enabled)
+                Toggle(L("Bugünün hatırlatıcılarını da göster", "Show today's reminders too"), isOn: $remindersOn).disabled(!enabled)
+                if enabled && remindersOn && Reminders.shared.denied {
+                    HStack {
+                        Text(L("Nabız'ın Hatırlatıcılar izni kapalı.", "Nabız has no access to Reminders."))
+                        Spacer()
+                        Button(L("İzni aç…", "Allow…")) { Reminders.shared.openPrivacy() }
+                    }
+                }
             } footer: {
-                Footnote(L("Panelde bugünün kalan etkinlikleri görünür; görüntülü toplantı bağlantısı (Zoom, Meet, Teams, Webex, FaceTime…) olana tıklayınca katılırsın. Başlatıcıda \"takvim\" ya da \"katıl\" yaz. Takvim yalnızca bu Mac'te okunur.",
-                           "The panel shows what's left today; click one with a call link (Zoom, Meet, Teams, Webex, FaceTime…) to join. Type \"calendar\" or \"join\" in the launcher. The calendar is read only on this Mac."))
+                Footnote(L("Panelde bugünün kalan etkinlikleri görünür; görüntülü toplantı bağlantısı (Zoom, Meet, Teams, Webex, FaceTime…) olana tıklayınca katılırsın. Başlatıcıda \"takvim\" ya da \"katıl\" yaz; hatırlatıcı eklemek için \"hatırlat yarın 10'da …\". Takvim yalnızca bu Mac'te okunur.",
+                           "The panel shows what's left today; click one with a call link (Zoom, Meet, Teams, Webex, FaceTime…) to join. Type \"calendar\" or \"join\" in the launcher, or \"remind tomorrow 10:00 …\" to add a reminder. The calendar is read only on this Mac."))
             }
             if enabled && agenda.authorized {
                 SettingsSection("calendar.calendars") {

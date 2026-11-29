@@ -250,6 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateHotKeys()
         MCPServer.shared.update()
         CalendarAgenda.shared.update()
+        Reminders.shared.update()
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.updateHotKeys()
@@ -258,6 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 BrightnessKeys.shared.update()
                 MCPServer.shared.update()
                 CalendarAgenda.shared.update()
+                Reminders.shared.update()
                 AppearanceMode.apply()
                 ClipboardHistory.shared.update()
                 SnippetExpander.shared.update()
@@ -277,6 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Pomodoro.shared.tick()
                 FocusMode.shared.tick()
                 CalendarAgenda.shared.tick()
+                Reminders.shared.refreshIfNeeded()
                 Backup.autoBackupIfNeeded()
                 let running = CountdownTimer.shared.endsAt != nil || Pomodoro.shared.isActive || FocusMode.shared.isOn
                 // One last refresh when it stops, so the countdown doesn't linger.

@@ -58,6 +58,15 @@
   quitting. Web pages' helper processes count towards their browser, as in Activity Monitor. It also offers
   simulators nobody looked at for half an hour, a dev server's forgotten second copy and an idle Docker, lists what
   stays open and why (on screen, playing sound, running a coding agent…), and Reopen brings back what it closed.
+- **Uninstall an app:** ⌘K on an app in the launcher → Uninstall… lists the app and what it left in your Library
+  (settings, caches, saved windows, support files) with their size, and moves it all to the Trash, so it can be put
+  back. macOS's own apps, Nabız itself, open apps and apps installed with administrator rights are left alone.
+- **Convert files:** ⌘K on a picture in the launcher, or the file shelf's ⋯ menu, turns it into JPEG or PNG, makes it
+  half the size or puts pictures into one PDF; two or more PDFs on the shelf join into one. The new file goes next
+  to the old one, which stays as it was, and new pictures carry no location.
+- **Reminders:** type "remind tomorrow 10:00 buy milk" (or "hatırlat yarın 10'da süt al", "in 30 min", "friday 9")
+  in the launcher to add it to the Reminders app. Turn on Settings → Calendar → Show today's reminders and what is
+  due today, or late, shows in the calendar section; click one to tick it off.
 
 ## 1.12.0
 

@@ -112,6 +112,17 @@ final class FileShelf {
         Monitor.panelActions.flash(L("Dosyalar kopyalandı; Finder'da ⌘V ile yapıştır", "Files copied; paste them in Finder with ⌘V"))
     }
 
+    /// The new files take the place of the ones they were made from, ready to be dragged out.
+    func convert(_ operation: FileConvert.Operation) {
+        let sources = files
+        FileConvert.perform(operation, on: sources) { [weak self] made in
+            guard let self, !made.isEmpty else { return }
+            files.removeAll { sources.contains($0) }
+            for url in made where !files.contains(url) { files.append(url) }
+            resize()
+        }
+    }
+
     func reveal() {
         NSWorkspace.shared.activateFileViewerSelecting(files)
     }
@@ -167,6 +178,13 @@ private struct FileShelfView: View {
                         Button(L("Paylaş…", "Share…")) { shelf.share() }
                         Button(L("Kopyala", "Copy")) { shelf.copy() }
                         Button(L("Finder'da göster", "Show in Finder")) { shelf.reveal() }
+                        let operations = FileConvert.operations(for: shelf.files)
+                        if !operations.isEmpty {
+                            Divider()
+                            ForEach(operations, id: \.self) { operation in
+                                Button(operation.title) { shelf.convert(operation) }
+                            }
+                        }
                         Divider()
                         Button(L("Rafı boşalt", "Empty the shelf")) { shelf.clear() }
                     } label: {
