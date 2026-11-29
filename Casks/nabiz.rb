@@ -1,8 +1,8 @@
 # Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
 # Install: brew install --cask matakartal/nabiz/nabiz   (after: brew tap matakartal/nabiz https://github.com/matakartal/nabiz && brew trust matakartal/nabiz)
 cask "nabiz" do
-  version "1.13.0"
-  sha256 "a9b3c377b34f1e63ce40a47778f5c77bce0f74ef2bc869fa12722ff431a2b920"
+  version "1.14.0"
+  sha256 "580545f341880309595b9ddf111b97458bb86f9aa78cf9a6bfc1e4fad2345651"
 
   url "https://github.com/matakartal/nabiz/releases/download/v#{version}/Nabiz-#{version}.dmg"
   name "Nabız"
