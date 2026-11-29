@@ -83,12 +83,16 @@ final class KeyboardLanguage {
         guard !wanted.isEmpty else { return }
         let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { event in
-            let type = event.type, code = event.keyCode, flags = event.modifierFlags
+            let type = event.type, flags = event.modifierFlags
+            // keyCode exists only on key events; asking a click for it throws and the click is lost.
+            let code = type == .flagsChanged || type == .keyDown ? event.keyCode : 0
             MainActor.assumeIsolated { KeyboardLanguage.shared.key(type, code: code, flags: flags) }
         }) { keyMonitors.append(global) }
         // Nabız's own windows (Settings) don't reach the global monitor.
         if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { event in
-            let type = event.type, code = event.keyCode, flags = event.modifierFlags
+            let type = event.type, flags = event.modifierFlags
+            // keyCode exists only on key events; asking a click for it throws and the click is lost.
+            let code = type == .flagsChanged || type == .keyDown ? event.keyCode : 0
             MainActor.assumeIsolated { KeyboardLanguage.shared.key(type, code: code, flags: flags) }
             return event
         }) { keyMonitors.append(local) }
