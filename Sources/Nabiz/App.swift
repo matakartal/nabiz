@@ -571,7 +571,13 @@ final class StatusPanel {
         window.useMenuMaterial()
         window.onClose = { [weak self] in self?.monitor.panelVisible = false }
         // The status item toggles the panel itself; its click must not count as "outside".
-        window.keepsOpenOnClick = { [weak self] event in event.window != nil && event.window === self?.button?.window }
+        window.keepsOpenOnClick = { [weak self] event in
+            guard let button = self?.button, let buttonWindow = button.window else { return false }
+            if event.window != nil && event.window === buttonWindow { return true }
+            // Seen from outside the app (no window), go by where the pointer is.
+            let frame = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+            return frame.contains(NSEvent.mouseLocation)
+        }
         // Keep the top edge pinned under the menu bar as the content grows or shrinks.
         resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.place() }

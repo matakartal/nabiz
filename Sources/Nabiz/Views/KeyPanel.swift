@@ -90,8 +90,12 @@ final class KeyPanel: NSPanel {
         invalidateShadow()
         guard monitors.isEmpty else { return }
         // Clicks in other apps.
-        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown], handler: { [weak self] _ in
-            MainActor.assumeIsolated { self?.orderOut(nil) }
+        // The menu bar may hand a click on Nabız's own status item to the system first, so it shows up here too; that
+        // click toggles the panel itself, and closing on its mouse-down would only open the panel again on mouse-up.
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown], handler: { [weak self] event in
+            MainActor.assumeIsolated {
+                if let self, !self.keepsOpenOnClick(event) { self.orderOut(nil) }
+            }
         }) { monitors.append(monitor) }
         // Clicks in Nabız's other windows (Settings), but not in this panel or on the status item.
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] event in
