@@ -16,9 +16,9 @@
   Only sayings with a known source, all inside Nabız. Settings → Quote of the Day, off by default.
 - **Books and a reading plan:** download the Quran (Turkish, English, and the Arabic if you like), the Tevrat (the
   whole Old Testament) or the İncil (the New Testament), in Turkish (YTC) or English (World English Bible), when you
-  want them — a verse of the day then opens with the verses around it, and a whole chapter is a click away. Pick a
-  book and 30 to 365 days: the book is split into equal parts, the panel shows "Today's reading", Done moves you on,
-  and a missed day waits where you left off. An optional reminder comes at your hour on days you haven't read. Files
+  want them — a verse of the day then opens with the verses around it, and a whole chapter is a click away. Start a
+  plan of 30 to 365 days for any of them, or all three side by side: each book is split into equal parts, the panel
+  shows one row per book with today's reading, Done moves that book on, and a missed day waits where you left off. An optional reminder comes at your hour on days you haven't read. Files
   come from Nabız's own GitHub releases and are checked before opening; only translations that may be shared freely.
 - **A bottom line that takes turns:** the line at the bottom of the panel still starts with how long the Mac has
   been on and its load (and suggests a restart after two weeks), then slides through the battery, the weather, what

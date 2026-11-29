@@ -90,32 +90,32 @@ private struct ReadingPlanSection: View {
     @AppStorage(Prefs.readingOriginal) private var original = false
     @State private var family: BookID.Family = .quran
     @State private var days = 30
-    @State private var confirmStop = false
+    @State private var stopping: BookID.Family?
     private let reading = ReadingStore.shared
     private let books = BookStore.shared
 
+    /// The books without a plan yet; a new plan is started for one of them.
+    private var free: [BookID.Family] { BookID.Family.allCases.filter { reading.plan($0) == nil } }
+
     var body: some View {
         SettingsSection("quote.reading") {
-            if let plan = reading.plan, let current = reading.family {
-                LabeledContent(current.title) {
-                    Text(verbatim: reading.label.isEmpty ? reading.progress : "\(reading.progress) · \(reading.label)")
-                        .foregroundStyle(Theme.textMuted).lineLimit(1).truncationMode(.middle)
+            // One row per book you're reading: where you are, Read and End.
+            ForEach(reading.plans.compactMap(\.book)) { book in
+                LabeledContent {
+                    HStack(spacing: Theme.Spacing.m) {
+                        Text(verbatim: reading.label(book).isEmpty ? reading.progress(book) : "\(reading.progress(book)) · \(reading.label(book))")
+                            .foregroundStyle(Theme.textMuted).lineLimit(1).truncationMode(.middle)
+                        Button(L("Oku", "Read")) { ReaderWindow.show(.today(book)) }
+                            .disabled(reading.plan(book)?.finished ?? true)
+                        Button(L("Bitir…", "End…")) { stopping = book }
+                    }
+                } label: {
+                    Text(verbatim: book.title)
                 }
-                HStack {
-                    Button(L("Bugünküleri oku", "Read today's")) { ReaderWindow.show(.today) }
-                        .disabled(plan.finished)
-                    Spacer()
-                    Button(L("Planı bitir…", "End the plan…"), role: .destructive) { confirmStop = true }
-                }
-                .confirmationDialog(L("Okuma planı bitirilsin mi?", "End the reading plan?"), isPresented: $confirmStop) {
-                    Button(L("Planı bitir", "End the plan"), role: .destructive) { reading.stop() }
-                } message: {
-                    Text(L("\(plan.done) günlük ilerleme silinir. Kitap indirilmiş olarak kalır.",
-                           "\(plan.done) days of progress are cleared. The book stays downloaded."))
-                }
-            } else {
-                Picker(L("Kitap", "Book"), selection: $family) {
-                    ForEach(BookID.Family.allCases) { Text(verbatim: $0.title).tag($0) }
+            }
+            if !free.isEmpty {
+                Picker(reading.plans.isEmpty ? L("Kitap", "Book") : L("Yeni plan", "New plan"), selection: $family) {
+                    ForEach(free) { Text(verbatim: $0.title).tag($0) }
                 }
                 Picker(L("Süre", "Length"), selection: $days) {
                     ForEach(ReadingStore.lengths, id: \.self) { Text(L("\($0) gün", "\($0) days")).tag($0) }
@@ -124,7 +124,7 @@ private struct ReadingPlanSection: View {
                     if !books.isInstalled(family.reading) { BookDownloadButton(id: family.reading) }
                     Spacer()
                     Button(L("Başlat", "Start")) { reading.start(family, days: days) }
-                        .disabled(!books.isInstalled(family.reading))
+                        .disabled(!books.isInstalled(family.reading) || !free.contains(family))
                 }
             }
             Toggle(L("Okumadığım günler hatırlat", "Remind me on days I haven't read"), isOn: $remind)
@@ -144,9 +144,21 @@ private struct ReadingPlanSection: View {
         } header: {
             SectionTitle(L("Okuma planı", "Reading plan"))
         } footer: {
-            Footnote(L("Kitap seçtiğin gün sayısına eşit parçalara bölünür. Her gün bir parça okursun; bir gün kaçırırsan kaldığın yerden devam eder. Panelde \"Bugünkü okuma\" satırı görünür; başlatıcıda \"oku\" yaz.",
-                       "The book is split into as many equal parts as the days you pick. You read one a day; miss a day and you go on where you left off. The panel shows a \"Today's reading\" row; type \"read\" in the launcher."))
+            Footnote(L("Her kitap için ayrı plan başlatabilirsin; Kur'an, Tevrat ve İncil'i aynı anda okuyabilirsin. Kitap seçtiğin gün sayısına eşit parçalara bölünür; bir gün kaçırırsan kaldığın yerden devam eder. Panelde her kitabın bugünkü okuması bir satırda görünür; başlatıcıda \"oku\" yaz.",
+                       "Start a plan for each book you like, and read the Quran, the Tevrat and the İncil side by side. A book is split into as many equal parts as the days you pick; miss a day and you go on where you left off. The panel shows each book's reading on its own row; type \"read\" in the launcher."))
         }
-        .task(id: reading.plan) { await reading.refresh() }
+        .onAppear { if let first = free.first, !free.contains(family) { family = first } }
+        .onChange(of: reading.plans) { if let first = free.first, !free.contains(family) { family = first } }
+        .confirmationDialog(L("\(stopping?.title ?? "") planı bitirilsin mi?", "End the \(stopping?.title ?? "") plan?"),
+                            isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } })) {
+            Button(L("Planı bitir", "End the plan"), role: .destructive) {
+                if let stopping { reading.stop(stopping) }
+                stopping = nil
+            }
+        } message: {
+            Text(L("\(stopping.flatMap { reading.plan($0)?.done } ?? 0) günlük ilerleme silinir. Kitap indirilmiş olarak kalır.",
+                   "\(stopping.flatMap { reading.plan($0)?.done } ?? 0) days of progress are cleared. The book stays downloaded."))
+        }
+        .task(id: reading.plans) { await reading.refresh() }
     }
 }

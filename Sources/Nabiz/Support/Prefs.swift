@@ -86,8 +86,10 @@ enum Prefs {
     static let footerRotate = "footerRotate"
     static let footerSeconds = "footerSeconds"
     static let footerCities = "footerCities"
-    /// The reading plan (JSON of `ReadingPlan`); missing: none.
+    /// The single reading plan of the first version (JSON of `ReadingPlan`), moved into `readingPlans` once.
     static let readingPlan = "readingPlan"
+    /// One reading plan per book (JSON array of `ReadingPlan`).
+    static let readingPlans = "readingPlans"
     /// A notification at `readingRemindHour` on days you haven't read yet.
     static let readingRemind = "readingRemind"
     static let readingRemindHour = "readingRemindHour"

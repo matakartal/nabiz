@@ -18,8 +18,8 @@ struct QuoteSection: View {
 
     var body: some View {
         let quote = showQuote ? DailyQuote.today(sources) : nil
-        let plan = reading.plan.flatMap { $0.finished ? nil : $0 }
-        if quote != nil || plan != nil {
+        let plans = reading.active.compactMap(\.book).filter { BookStore.shared.isInstalled($0.reading) }
+        if quote != nil || !plans.isEmpty {
             PanelDivider()
         }
         if let quote {
@@ -32,25 +32,26 @@ struct QuoteSection: View {
                 if !panelOpen { open = false; hovering = false }
             }
         }
-        if plan != nil, let id = reading.book, BookStore.shared.isInstalled(id) {
-            readingRow
+        ForEach(plans) { readingRow($0) }
+        if !plans.isEmpty {
+            Color.clear.frame(height: 0).task(id: panelOpen) { if panelOpen { await reading.refresh() } }
         }
     }
 
-    /// "Today's reading  Bakara 1–40          Day 12 of 30": opens the reading window; Done on hover.
-    private var readingRow: some View {
-        PanelRow(icon: .symbol("book.pages"), title: L("Bugünkü okuma", "Today's reading"), subtitle: reading.label,
+    /// One line per book you're reading: "İncil  Matta 5–7          Day 12 of 30"; opens it, Done on hover.
+    private func readingRow(_ family: BookID.Family) -> some View {
+        PanelRow(icon: .symbol("book.pages"), title: family.title, subtitle: reading.label(family),
                  action: {
                      actions.close()
-                     ReaderWindow.show(.today)
+                     ReaderWindow.show(.today(family))
                  }) { hovering in
-            if hovering && !reading.readToday {
-                InlineButton(L("Okudum", "Done")) { reading.markRead() }
+            if hovering && !reading.readToday(family) {
+                InlineButton(L("Okudum", "Done")) { reading.markRead(family) }
             } else {
-                Value(reading.readToday ? L("okundu", "read") : reading.progress)
+                Value(reading.readToday(family) ? L("okundu", "read") : reading.progress(family))
             }
         }
-        .task(id: panelOpen) { if panelOpen { await reading.refresh() } }
+        .help(L("Bugünkü okuma", "Today's reading"))
     }
 
     private func icon(_ quote: Quote) -> String { quote.source.isScripture ? "book" : "quote.opening" }

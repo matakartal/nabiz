@@ -10,7 +10,7 @@ enum ReaderWindow {
     enum Content: Equatable {
         case quote(Quote)
         case chapter(BookID.Family, Int, highlight: ClosedRange<Int>?)
-        case today
+        case today(BookID.Family)
     }
 
     private static var window: NSWindow?
@@ -40,7 +40,7 @@ enum ReaderWindow {
 @MainActor
 @Observable
 final class ReaderState {
-    private(set) var content: ReaderWindow.Content = .today
+    private(set) var content: ReaderWindow.Content = .today(.quran)
     private var back: [ReaderWindow.Content] = []
     private var forward: [ReaderWindow.Content] = []
     var query = ""
@@ -114,14 +114,14 @@ struct ReaderView: View {
     /// The book this content reads from (the Quran, the Tevrat or the İncil); otherwise the plan's.
     private var family: BookID.Family? {
         switch state.content {
-        case .quote(let quote): quote.ref?.family ?? reading.family
+        case .quote(let quote): quote.ref?.family ?? reading.plan?.book
         case .chapter(let family, _, _): family
-        case .today: reading.family
+        case .today(let family): family
         }
     }
 
     private var loadKey: String {
-        "\(family?.rawValue ?? "")|\(family?.reading.rawValue ?? "")|\(books.states.description)|\(showOriginal)|\(language)|\(reading.plan?.done ?? -1)"
+        "\(family?.rawValue ?? "")|\(family?.reading.rawValue ?? "")|\(books.states.description)|\(showOriginal)|\(language)|\(reading.plans.map(\.done))"
     }
 
     private func load() async {
@@ -163,8 +163,11 @@ private struct ReaderTitleBar: View {
                     Text(verbatim: "/").font(Theme.body).foregroundStyle(Theme.textMuted.opacity(0.6))
                     Text(verbatim: book.chapters[index].name).font(Theme.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
                 }
-            case .today:
-                Text(L("Bugünkü okuma", "Today's reading")).font(Theme.bodyStrong).foregroundStyle(Theme.text)
+            case .today(let family):
+                Label(L("Bugünkü okuma", "Today's reading"), systemImage: "book.pages")
+                    .font(Theme.body).foregroundStyle(Theme.textMuted).lineLimit(1)
+                Text(verbatim: "/").font(Theme.body).foregroundStyle(Theme.textMuted.opacity(0.6))
+                Text(verbatim: family.title).font(Theme.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
             case .quote:
                 Text(L("Günün sözü", "Quote of the day")).font(Theme.bodyStrong).foregroundStyle(Theme.text)
             }
@@ -213,7 +216,7 @@ private struct ReaderSidebar: View {
 
     /// What a sidebar row opens.
     enum Row: Hashable {
-        case today, quote, chapter(Int)
+        case today(BookID.Family), quote, chapter(Int)
     }
 
     var body: some View {
@@ -246,7 +249,7 @@ private struct ReaderSidebar: View {
 
     private var selected: Row? {
         switch state.content {
-        case .today: .today
+        case .today(let family): .today(family)
         case .quote: .quote
         case .chapter(let id, let index, _): id == family ? .chapter(index) : nil
         }
@@ -254,7 +257,7 @@ private struct ReaderSidebar: View {
 
     private func open(_ row: Row?) {
         switch row {
-        case .today: state.go(.today)
+        case .today(let family): state.go(.today(family))
         case .quote: if let quote = DailyQuote.today(sources) { state.go(.quote(quote)) }
         case .chapter(let index): if let family { state.go(.chapter(family, index, highlight: nil)) }
         case nil: break
@@ -270,11 +273,13 @@ private struct ReaderSidebar: View {
                     } header: { header(L("\(matches.count) sonuç", "\(matches.count) results")) }
                 }
             } else {
-                if reading.plan != nil || DailyQuote.today(sources) != nil {
+                if !reading.plans.isEmpty || DailyQuote.today(sources) != nil {
                     Section {
-                        if reading.plan != nil {
-                            ReaderSidebarRow(symbol: "book.pages", title: L("Bugünkü okuma", "Today's reading"), trailing: reading.progress)
-                                .tag(Row.today)
+                        // One row per book you're reading, its day on the right.
+                        ForEach(reading.plans.compactMap(\.book)) { book in
+                            ReaderSidebarRow(symbol: "book.pages", title: book.title,
+                                             trailing: reading.readToday(book) ? L("okundu", "read") : reading.progress(book))
+                                .tag(Row.today(book))
                         }
                         if DailyQuote.today(sources) != nil {
                             ReaderSidebarRow(symbol: "quote.opening", title: L("Günün sözü", "Quote of the day"), trailing: nil)
@@ -438,7 +443,7 @@ private struct ReaderPage: View {
                     switch state.content {
                     case .quote(let quote): quotePage(quote)
                     case .chapter(let id, let index, let highlight): chapterPage(id, index, highlight: highlight, proxy: proxy)
-                    case .today: todayPage
+                    case .today(let family): todayPage(family)
                     }
                 }
                 // Left-aligned on Settings' grid: the text starts where a settings page's text does, 30 pt in.
@@ -465,7 +470,7 @@ private struct ReaderPage: View {
         switch state.content {
         case .quote(let quote): "q:\(quote.id)"
         case .chapter(let id, let index, _): "c:\(id.rawValue):\(index)"
-        case .today: "t:\(reading.plan?.done ?? -1)"
+        case .today(let family): "t:\(family.rawValue):\(reading.plan(family)?.done ?? -1)"
         }
     }
 
@@ -546,24 +551,24 @@ private struct ReaderPage: View {
     }
 
     @ViewBuilder
-    private var todayPage: some View {
-        if let plan = reading.plan, let current = reading.family, let id = reading.book {
+    private func todayPage(_ current: BookID.Family) -> some View {
+        if let plan = reading.plan(current) {
+            let id = current.reading
             if plan.finished {
                 Prompt(symbol: "checkmark.seal", title: L("Planı bitirdin", "You've finished the plan"),
                        detail: L("\(current.title), \(plan.days) günde. Yenisini Ayarlar → Günün sözü'nden başlat.",
                                  "\(current.title), in \(plan.days) days. Start a new one in Settings → Quote of the Day."))
             } else if !books.isInstalled(id) {
                 DownloadPrompt(id: id, why: L("Okuma planın için kitabı indir.", "Download the book for your reading plan."))
-            } else if let book, let portion = reading.portion {
+            } else if let book, let portion = reading.portion(current) {
                 let items = portion.verses(in: book)
                 let minutes = ReaderPage.minutes(items.map(\.verse))
-                Text(verbatim: "\(reading.progress) · " + L("yaklaşık \(minutes) dakika", "about \(minutes) min"))
+                Text(verbatim: "\(reading.progress(current)) · " + L("yaklaşık \(minutes) dakika", "about \(minutes) min"))
                     .font(Theme.body).foregroundStyle(Theme.textMuted)
-                Text(verbatim: reading.label)
+                Text(verbatim: reading.label(current))
                     .font(Theme.scaled(Theme.chatText * 1.73, weight: .semibold)).foregroundStyle(Theme.text)
                     .padding(.top, Theme.Spacing.xs)
-                PlanProgress(done: plan.done, days: plan.days).padding(.top, Theme.Spacing.m)
-                if reading.readToday {
+                if reading.readToday(current) {
                     Text(L("Bugünkünü okudun; bu, yarınki. İstersen şimdi oku.", "You've read today's; this is tomorrow's, if you'd like to go on."))
                         .font(Theme.body).foregroundStyle(Theme.textMuted).padding(.top, Theme.Spacing.m)
                 }
@@ -573,16 +578,16 @@ private struct ReaderPage: View {
                         .padding(.top, Theme.Spacing.xl + 4)
                     verses(group.verses, chapter: group.chapter, highlight: nil)
                 }
-                ChipButton(chip: StarterChip(title: reading.readToday ? L("Bunu da okudum", "Done with this one too")
-                                                                     : L("Bugünkünü okudum", "I've read today's"),
-                                             symbol: "checkmark") { reading.markRead() })
+                ChipButton(chip: StarterChip(title: reading.readToday(current) ? L("Bunu da okudum", "Done with this one too")
+                                                                              : L("Bugünkünü okudum", "I've read today's"),
+                                             symbol: "checkmark") { reading.markRead(current) })
                     .padding(.top, Theme.Spacing.xl + 4)
             } else {
                 ProgressView().controlSize(.small)
             }
         } else {
-            Prompt(symbol: "book.pages", title: L("Okuma planın yok", "No reading plan"),
-                   detail: L("Ayarlar → Günün sözü'nden bir kitap ve süre seçip başlat.", "Pick a book and a length in Settings → Quote of the Day."))
+            Prompt(symbol: "book.pages", title: L("\(current.title) için plan yok", "No plan for \(current.title)"),
+                   detail: L("Ayarlar → Günün sözü'nden süre seçip başlat.", "Pick a length in Settings → Quote of the Day."))
         }
     }
 
@@ -723,25 +728,6 @@ private struct ReaderPage: View {
             return Character(arabic)
         }
         return "\u{FD3F}\(String(digits))\u{FD3E}"
-    }
-}
-
-/// The plan's progress: a thin bar in the track colour, filled with the accent.
-private struct PlanProgress: View {
-    let done: Int
-    let days: Int
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Theme.track)
-                Capsule().fill(Theme.accent)
-                    .frame(width: max(Theme.Spacing.xs, geometry.size.width * CGFloat(done) / CGFloat(max(days, 1))))
-            }
-        }
-        .frame(width: 240, height: Theme.Spacing.xs)
-        .accessibilityElement()
-        .accessibilityLabel(L("\(days) günün \(done) günü okundu", "\(done) of \(days) days read"))
     }
 }
 

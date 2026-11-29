@@ -818,7 +818,7 @@ enum Snapshot {
             case "quote": if let quote = DailyQuote.all.first(where: { $0.ref?.family == .quran }) { state.go(.quote(quote)) }
             case "chapter", "arabic": state.go(.chapter(family, 1, highlight: 255...255))
             case "incil": state.go(.chapter(family, 4, highlight: 9...9))
-            default: break
+            default: state.go(.today(ReadingStore.shared.plan?.book ?? .quran))
             }
             await ReadingStore.shared.refresh()
             root = AnyView(ReaderView(state: state).frame(width: 980, height: 720))

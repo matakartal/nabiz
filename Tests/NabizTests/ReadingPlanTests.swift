@@ -75,6 +75,35 @@ struct ReadingPlanTests {
         #expect(BookRef("quran:2:5-3") == nil)
     }
 
+    @MainActor
+    @Test func aSinglePlanFromBeforeBecomesOneOfSeveral() throws {
+        let defaults = UserDefaults.standard
+        let savedOne = defaults.data(forKey: Prefs.readingPlan), savedMany = defaults.data(forKey: Prefs.readingPlans)
+        defer {
+            defaults.set(savedOne, forKey: Prefs.readingPlan)
+            defaults.set(savedMany, forKey: Prefs.readingPlans)
+        }
+        defaults.removeObject(forKey: Prefs.readingPlans)
+        let old = ReadingPlan(family: "incil", days: 90, done: 4, started: Date(), lastRead: nil)
+        defaults.set(try JSONEncoder().encode(old), forKey: Prefs.readingPlan)
+        let store = ReadingStore()
+        #expect(store.plans == [old])
+        #expect(store.plan(.incil)?.done == 4)
+        #expect(store.plan(.quran) == nil)
+        #expect(store.progress(.incil) == L("Gün 5/90", "Day 5 of 90"))
+
+        // Several at once, always in the books' order; a plan from a book that no longer exists is dropped.
+        let many = [ReadingPlan(family: "incil", days: 30, done: 0, started: Date(), lastRead: nil),
+                    ReadingPlan(family: "bible", days: 30, done: 0, started: Date(), lastRead: nil),
+                    ReadingPlan(family: "quran", days: 30, done: 30, started: Date(), lastRead: Date())]
+        defaults.set(try JSONEncoder().encode(many), forKey: Prefs.readingPlans)
+        let both = ReadingStore()
+        #expect(both.plans.map(\.family) == ["quran", "incil"])
+        #expect(both.active.map(\.family) == ["incil"])
+        #expect(both.plan?.family == "incil")
+        #expect(!both.readToday)
+    }
+
     @Test func theBibleReadsAsTevratAndIncil() throws {
         #expect(BookID.Family.bible("GEN") == .tevrat)
         #expect(BookID.Family.bible("PSA") == .tevrat)

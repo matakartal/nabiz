@@ -85,7 +85,8 @@ enum ReadingSplit {
     static func weights(_ book: Book) -> [[Int]] { book.chapters.map { $0.verses.map { $0.t.count } } }
 }
 
-/// What you chose in Settings: which book, in how many days, and how far you've read.
+/// What you chose in Settings: which book, in how many days, and how far you've read. One per book, so the Quran,
+/// the Tevrat and the İncil can each be read at their own pace.
 struct ReadingPlan: Codable, Equatable, Sendable {
     var family: String
     var days: Int
@@ -95,6 +96,8 @@ struct ReadingPlan: Codable, Equatable, Sendable {
     var lastRead: Date?
 
     var finished: Bool { done >= days }
+    var book: BookID.Family? { BookID.Family(rawValue: family) }
+    var readToday: Bool { lastRead.map { Calendar.current.isDateInToday($0) } ?? false }
 }
 
 @MainActor
@@ -104,83 +107,121 @@ final class ReadingStore {
     static let lengths = [30, 60, 90, 180, 365]
     private static let reminderID = "reading-reminder"
 
-    private(set) var plan: ReadingPlan?
-    /// Today's portion and its label, worked out once the book is loaded.
-    private(set) var portion: ReadingPortion?
-    private(set) var label = ""
-    @ObservationIgnored private var portions: [ReadingPortion] = []
-    @ObservationIgnored private var portionsKey = ""
+    /// Every plan, in the books' order (Quran, Tevrat, İncil).
+    private(set) var plans: [ReadingPlan] = []
+    /// Each book's portion for today and its label, worked out once the book is loaded.
+    private(set) var portions: [BookID.Family: ReadingPortion] = [:]
+    private(set) var labels: [BookID.Family: String] = [:]
+    @ObservationIgnored private var splits: [String: [ReadingPortion]] = [:]
 
     init() {
-        if let data = UserDefaults.standard.data(forKey: Prefs.readingPlan) {
-            plan = try? JSONDecoder().decode(ReadingPlan.self, from: data)
+        if let data = UserDefaults.standard.data(forKey: Prefs.readingPlans),
+           let list = try? JSONDecoder().decode([ReadingPlan].self, from: data) {
+            plans = Self.sorted(list)
+        } else if let data = UserDefaults.standard.data(forKey: Prefs.readingPlan),
+                  let old = try? JSONDecoder().decode(ReadingPlan.self, from: data), old.book != nil {
+            // A single plan from before there could be one per book.
+            plans = [old]
         }
     }
 
-    var family: BookID.Family? { plan.flatMap { BookID.Family(rawValue: $0.family) } }
-    /// The downloaded file the plan reads from (the Tevrat and the İncil share the Bible's).
-    var book: BookID? { family?.reading }
+    private static func sorted(_ list: [ReadingPlan]) -> [ReadingPlan] {
+        func order(_ plan: ReadingPlan) -> Int { BookID.Family.allCases.firstIndex { $0.rawValue == plan.family } ?? 0 }
+        return list.filter { $0.book != nil }.sorted { order($0) < order($1) }
+    }
+
+    // MARK: - One book's plan
+
+    func plan(_ family: BookID.Family) -> ReadingPlan? { plans.first { $0.family == family.rawValue } }
+
+    /// The plans still going, in the books' order.
+    var active: [ReadingPlan] { plans.filter { !$0.finished } }
 
     /// "Day 12 of 30".
-    var progress: String {
-        guard let plan else { return "" }
+    func progress(_ family: BookID.Family) -> String {
+        guard let plan = plan(family) else { return "" }
         return plan.finished ? L("Tamamlandı", "Finished") : L("Gün \(plan.done + 1)/\(plan.days)", "Day \(plan.done + 1) of \(plan.days)")
     }
 
-    var readToday: Bool { plan?.lastRead.map { Calendar.current.isDateInToday($0) } ?? false }
+    func readToday(_ family: BookID.Family) -> Bool { plan(family)?.readToday ?? false }
+    func portion(_ family: BookID.Family) -> ReadingPortion? { portions[family] }
+    func label(_ family: BookID.Family) -> String { labels[family] ?? "" }
 
     func start(_ family: BookID.Family, days: Int) {
-        save(ReadingPlan(family: family.rawValue, days: days, done: 0, started: Date(), lastRead: nil))
+        var list = plans.filter { $0.family != family.rawValue }
+        list.append(ReadingPlan(family: family.rawValue, days: days, done: 0, started: Date(), lastRead: nil))
+        save(list)
     }
 
-    func stop() {
-        save(nil)
+    func stop(_ family: BookID.Family) {
+        save(plans.filter { $0.family != family.rawValue })
     }
 
+    func markRead(_ family: BookID.Family) {
+        guard let index = plans.firstIndex(where: { $0.family == family.rawValue }), !plans[index].finished else { return }
+        var list = plans
+        list[index].done += 1
+        list[index].lastRead = Date()
+        save(list)
+    }
+
+    // MARK: - All plans together (the habit, the reminder)
+
+    /// Some plan is still going.
+    var plan: ReadingPlan? { active.first }
+
+    /// Every plan still going has been read today.
+    var readToday: Bool { !active.isEmpty && active.allSatisfy(\.readToday) }
+
+    /// Marks today's reading done in every plan not read yet today (the reading habit's tick).
     func markRead() {
-        guard var plan, !plan.finished else { return }
-        plan.done += 1
-        plan.lastRead = Date()
-        save(plan)
+        for plan in active where !plan.readToday {
+            if let family = plan.book { markRead(family) }
+        }
     }
 
-    /// Loads the book if needed and works out today's portion; call when the panel, window or Settings shows it.
+    /// Loads the books and works out each plan's portion; call when the panel, window or Settings shows them.
     func refresh() async {
-        guard let plan, let family, let id = book else { portion = nil; label = ""; return }
-        guard let loaded = await BookStore.shared.load(family) else { portion = nil; label = ""; return }
-        let key = "\(family.rawValue)/\(id.rawValue)/\(plan.days)"
-        if key != portionsKey {
-            portions = ReadingSplit.portions(ReadingSplit.weights(loaded), days: plan.days)
-            portionsKey = key
+        var newPortions: [BookID.Family: ReadingPortion] = [:]
+        var newLabels: [BookID.Family: String] = [:]
+        for plan in plans {
+            guard let family = plan.book, let loaded = await BookStore.shared.load(family) else { continue }
+            let key = "\(family.rawValue)/\(family.reading.rawValue)/\(plan.days)"
+            let split = splits[key] ?? ReadingSplit.portions(ReadingSplit.weights(loaded), days: plan.days)
+            splits[key] = split
+            if !plan.finished, split.indices.contains(plan.done) {
+                newPortions[family] = split[plan.done]
+                newLabels[family] = split[plan.done].label(in: loaded)
+            }
         }
-        let today = !plan.finished && portions.indices.contains(plan.done) ? portions[plan.done] : nil
-        portion = today
-        label = today?.label(in: loaded) ?? ""
+        portions = newPortions
+        labels = newLabels
         scheduleReminder()
     }
 
-    private func save(_ plan: ReadingPlan?) {
-        self.plan = plan
-        if let plan, let data = try? JSONEncoder().encode(plan) {
-            UserDefaults.standard.set(data, forKey: Prefs.readingPlan)
-        } else {
-            UserDefaults.standard.removeObject(forKey: Prefs.readingPlan)
-        }
+    private func save(_ list: [ReadingPlan]) {
+        plans = Self.sorted(list)
+        if let data = try? JSONEncoder().encode(plans) { UserDefaults.standard.set(data, forKey: Prefs.readingPlans) }
+        UserDefaults.standard.removeObject(forKey: Prefs.readingPlan)
         Task { await refresh() }
-        if plan == nil { scheduleReminder() }
+        if plans.isEmpty { scheduleReminder() }
     }
 
     // MARK: - Reminder
 
-    /// One notification at the chosen hour on the next day you haven't read yet; reading moves it to tomorrow.
+    /// One notification at the chosen hour on the next day something is left, naming what; reading it all moves it to
+    /// tomorrow.
     func scheduleReminder(now: Date = Date()) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [Self.reminderID])
-        guard let plan, !plan.finished, Prefs.bool(Prefs.readingRemind),
+        guard !active.isEmpty, Prefs.bool(Prefs.readingRemind),
               let when = Self.nextReminder(hour: Prefs.int(Prefs.readingRemindHour), readToday: readToday, now: now) else { return }
         let content = UNMutableNotificationContent()
         content.title = L("Bugünkü okuma", "Today's reading")
-        content.body = label.isEmpty ? progress : "\(label) · \(progress)"
+        content.body = active.compactMap(\.book).map { family in
+            let label = label(family)
+            return label.isEmpty ? "\(family.title): \(progress(family))" : "\(family.title): \(label)"
+        }.joined(separator: " · ")
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: when)
         center.add(UNNotificationRequest(identifier: Self.reminderID, content: content,
                                          trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))

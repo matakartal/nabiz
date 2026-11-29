@@ -610,20 +610,24 @@ final class LauncherModel {
             }
         }
 
-        if query.count >= 3, let plan = ReadingStore.shared.plan, !plan.finished {
+        if query.count >= 3, !ReadingStore.shared.active.isEmpty {
             let word = Fuzzy.fold(query)
-            let words = ["oku", "okuma", "bugunku okuma", "read", "reading", "todays reading", "today's reading"]
+            let words = ["oku", "okuma", "bugunku okuma", "read", "reading", "todays reading", "today's reading",
+                         "kuran", "quran", "tevrat", "incil", "bible"]
             if words.contains(where: { $0.hasPrefix(word) }) {
                 let reading = ReadingStore.shared
-                var item = LauncherItem(id: "reading:today", icon: .symbol("book.pages"),
-                                        title: L("Bugünkü okuma", "Today's reading"), subtitle: reading.label,
-                                        accessory: reading.progress, primaryTitle: L("Oku", "Read"),
-                                        primary: { ReaderWindow.show(.today) }, remember: false)
-                if !reading.readToday {
-                    item.secondaryTitle = L("Okudum", "Done reading")
-                    item.secondary = { reading.markRead() }
+                let items = reading.active.compactMap(\.book).map { family in
+                    var item = LauncherItem(id: "reading:\(family.rawValue)", icon: .symbol("book.pages"),
+                                            title: family.title, subtitle: reading.label(family),
+                                            accessory: reading.progress(family), primaryTitle: L("Oku", "Read"),
+                                            primary: { ReaderWindow.show(.today(family)) }, remember: false)
+                    if !reading.readToday(family) {
+                        item.secondaryTitle = L("Okudum", "Done reading")
+                        item.secondary = { reading.markRead(family) }
+                    }
+                    return item
                 }
-                sections.append(LauncherSection(id: "reading", title: L("Okuma planı", "Reading plan"), items: [item]))
+                sections.append(LauncherSection(id: "reading", title: L("Bugünkü okuma", "Today's reading"), items: items))
             }
         }
 
