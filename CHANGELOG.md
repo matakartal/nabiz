@@ -2,6 +2,23 @@
 
 ## 1.13.0
 
+- **Themes:** Settings → Appearance has eight ready-made themes (Nabız, Night, Calm, Terminal, Ocean, Warm, Easy
+  reading, Wallpaper) that change the colour, background, text, rows and icon together. Save your own look, share it
+  as a `.nabiztheme` file and import someone else's; saved themes go into the iCloud backup with the rest.
+- **An icon in your colour:** the app icon takes the accent colour and comes in four looks (Classic, Dark, Glass,
+  Mono), in the Dock, the app switcher and Nabız's own windows. Finder keeps the original, so the app's signature stays
+  intact.
+- **Colour from the wallpaper:** the accent can follow your desktop picture and changes when it does (never orange or
+  red, which mean warnings). A colour of your own that's too light or too dark is adjusted in text so it stays
+  readable.
+- **Themes that change by themselves:** a day and a night theme, switched with macOS's light and dark or at the hours
+  you pick, and a theme for while Focus or a Pomodoro block is on. Anything you change by hand stays until the next
+  switch.
+- **Finer control:** frosted glass can carry some solid colour (Fill), the AI chat and notes have their own text size,
+  and the AI chat, notes and launcher their own background. A live preview at the top of the page shows every change.
+- **Menu bar order and labels:** put the menu bar's values in any order and give them labels of your own (up to six
+  letters), in Settings → Menu Bar.
+
 - **Window layouts grow up:** with window shortcuts on (Settings → Windows), the arrows build on each other —
   ⌃⌥← then ⌃⌥↑ puts the window in the top left quarter, on a quarter the arrows step to the one beside it, and the
   same arrow again makes it ½, ⅔ or ⅓ wide. ⌃⌥1–4 go straight to a quarter, ⌃⌥⌫ (or ⌃⌥↩ again on a full-screen

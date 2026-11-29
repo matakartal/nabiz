@@ -33,7 +33,14 @@ enum MenuBarText {
     /// `weather` and `rate` default to the live stores; tests pass fixed ones.
     static func parts(monitor: Monitor?, weather: WeatherStore.Report? = WeatherStore.shared.report,
                       rate: (_ from: String, _ to: String) -> Double? = { RateStore.shared.convert(1, from: $0, to: $1) }) -> [MenuBarPart] {
-        var parts = MenuBarItem.allCases.filter { Prefs.bool($0.key) }.compactMap { part(for: $0, monitor: monitor, weather: weather, rate: rate) }
+        var parts = MenuBarItem.ordered(Prefs.string(Prefs.barOrder)).filter { Prefs.bool($0.key) }
+            .compactMap { part(for: $0, monitor: monitor, weather: weather, rate: rate) }
+            .map { part in
+                // The user's own label, when they wrote one; the value is never touched.
+                guard part.item.labelEditable else { return part }
+                let own = MenuBarItem.cleanLabel(Prefs.string(Prefs.barLabel(part.item)))
+                return own.isEmpty ? part : MenuBarPart(item: part.item, label: own, value: part.value, tone: part.tone, symbol: part.symbol)
+            }
         // A running timer always shows first: it is what the user is waiting on.
         if let left = CountdownTimer.shared.remainingText {
             parts.insert(MenuBarPart(item: .timer, label: L("Süre", "Timer"), value: left), at: 0)

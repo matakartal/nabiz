@@ -403,6 +403,7 @@ struct MenuBarPage: View {
                     : L("AI limitini göstermek için önce AI limitleri sayfasından bir sağlayıcı aç.",
                         "To show an AI limit, first turn on a provider on the AI Limits page."))
             }
+            MenuBarOrderSection()
             SettingsSection("menuBar.hider") {
                 Toggle(L("Kalabalık simgeleri gizle", "Hide crowded icons"), isOn: $hider)
                 Picker(L("Kendiliğinden gizle", "Hide again"), selection: $hiderDelay) {
@@ -437,6 +438,97 @@ struct MenuBarPage: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// The values shown in the menu bar, in their order, each with a label of the user's own.
+struct MenuBarOrderSection: View {
+    @AppStorage(Prefs.barOrder) private var orderRaw = ""
+    // Read so the list follows the switches above.
+    @AppStorage(Prefs.barCPU) private var cpu = false
+    @AppStorage(Prefs.barRAM) private var ram = false
+    @AppStorage(Prefs.barGPU) private var gpu = false
+    @AppStorage(Prefs.barSwap) private var swap = false
+    @AppStorage(Prefs.barNetwork) private var network = false
+    @AppStorage(Prefs.barDisk) private var disk = false
+    @AppStorage(Prefs.barBattery) private var battery = false
+    @AppStorage(Prefs.barAI) private var ai = false
+    @AppStorage(Prefs.barClaudeCost) private var claudeCost = false
+    @AppStorage(Prefs.barMarket) private var market = false
+    @AppStorage(Prefs.barCurrency) private var currency = false
+    @AppStorage(Prefs.barWeather) private var weather = false
+
+    private var shown: [MenuBarItem] { MenuBarItem.ordered(orderRaw).filter { $0 != .timer && Prefs.bool($0.key) } }
+
+    var body: some View {
+        let items = shown
+        if items.count > 0 {
+            SettingsSection("menuBar.order") {
+                ForEach(Array(items.enumerated()), id: \.element) { index, item in
+                    BarOrderRow(item: item, first: index == 0, last: index == items.count - 1) { move(item, by: $0) }
+                }
+                .onMove { from, to in
+                    var list = items
+                    list.move(fromOffsets: from, toOffset: to)
+                    save(list)
+                }
+            } header: {
+                SectionTitle(L("Sıra ve etiketler", "Order and labels"))
+            } footer: {
+                Footnote(L("Okla ya da sürükleyerek sırala. Etiket en çok 6 harf olur ve iki satırda değerin üstünde durur; boş bırakınca Nabız'ınki kullanılır.",
+                           "Reorder with the arrows or by dragging. A label is at most 6 characters and sits above the value in two lines; leave it empty for Nabız's own."))
+            }
+        }
+    }
+
+    private func move(_ item: MenuBarItem, by step: Int) {
+        var list = shown
+        guard let index = list.firstIndex(of: item), list.indices.contains(index + step) else { return }
+        list.swapAt(index, index + step)
+        save(list)
+    }
+
+    /// Shown items in their new order, then the hidden ones where they were, so turning one on later keeps its place.
+    private func save(_ list: [MenuBarItem]) {
+        let rest = MenuBarItem.ordered(orderRaw).filter { $0 != .timer && !list.contains($0) }
+        orderRaw = (list + rest).map(\.rawValue).joined(separator: ",")
+    }
+}
+
+private struct BarOrderRow: View {
+    let item: MenuBarItem
+    let first: Bool
+    let last: Bool
+    let move: (Int) -> Void
+    @AppStorage private var label: String
+
+    init(item: MenuBarItem, first: Bool, last: Bool, move: @escaping (Int) -> Void) {
+        self.item = item
+        self.first = first
+        self.last = last
+        self.move = move
+        _label = AppStorage(wrappedValue: "", Prefs.barLabel(item))
+    }
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Image(systemName: "line.3.horizontal").foregroundStyle(Theme.textMuted).accessibilityHidden(true)
+            Text(item.title).lineLimit(1)
+            Spacer(minLength: Theme.Spacing.s)
+            if item.labelEditable {
+                TextField("", text: Binding(get: { label }, set: { label = MenuBarItem.cleanLabel($0) }), prompt: Text(L("Etiket", "Label")))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: Theme.limitLabelColumn + Theme.Spacing.xl)
+                    .accessibilityLabel(L("\(item.title) etiketi", "\(item.title) label"))
+            }
+            Button { move(-1) } label: { Image(systemName: "chevron.up") }
+                .buttonStyle(.borderless).disabled(first)
+                .accessibilityLabel(L("Yukarı taşı", "Move up"))
+            Button { move(1) } label: { Image(systemName: "chevron.down") }
+                .buttonStyle(.borderless).disabled(last)
+                .accessibilityLabel(L("Aşağı taşı", "Move down"))
+        }
     }
 }
 
@@ -828,7 +920,7 @@ struct AboutPage: View {
 
     var body: some View {
         VStack(spacing: Theme.Spacing.m) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
+            AppIconView(size: 64)
             Text(verbatim: "Nabız").font(Theme.title).foregroundStyle(Theme.text)
             Text(verbatim: L("Sürüm", "Version") + " " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"))
                 .font(Theme.small).foregroundStyle(Theme.textMuted)
@@ -893,122 +985,6 @@ struct UpdateRow: View {
         if let error = updater.lastError {
             Text(verbatim: error).font(Theme.small).foregroundStyle(Theme.warning.mark)
         }
-    }
-}
-
-struct AppearancePage: View {
-    @AppStorage(Prefs.accentColor) private var accent = "green"
-    @AppStorage(Prefs.customAccent) private var customHex = "#1DB954"
-    @AppStorage(Prefs.panelStyle) private var style = "material"
-    @AppStorage(Prefs.panelWidth) private var width = 320
-    @AppStorage(Prefs.textSize) private var textSize = "normal"
-    @AppStorage(Prefs.fontDesign) private var fontDesign = "standard"
-    @AppStorage(Prefs.density) private var density = "normal"
-    @AppStorage(Prefs.meterStyle) private var meterStyle = "thin"
-    @AppStorage(Prefs.appearanceMode) private var mode = "system"
-    @AppStorage(Prefs.barColors) private var barColors = false
-    @AppStorage(Prefs.barAnimate) private var barAnimate = true
-
-    var body: some View {
-        Form {
-            Section {} header: { PageHeader(page: .appearance) }
-            SettingsSection("appearance.accent") {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(Theme.settingsIcon + Theme.Spacing.s), spacing: Theme.Spacing.s),
-                                         count: 9), alignment: .leading, spacing: Theme.Spacing.s) {
-                    ForEach(AccentChoice.swatches) { Swatch(choice: $0, selected: accent == $0.rawValue) { accent = $0.rawValue } }
-                }
-                .padding(.vertical, Theme.Spacing.xs)
-                LabeledContent(L("Sistemin vurgu rengi", "System accent colour")) {
-                    Swatch(choice: .system, selected: accent == AccentChoice.system.rawValue) { accent = $0.rawValue }
-                }
-                LabeledContent(L("Kendi rengin", "Your own colour")) {
-                    HStack(spacing: Theme.Spacing.m) {
-                        if accent == AccentChoice.custom.rawValue {
-                            Text(verbatim: customHex.uppercased()).font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
-                        }
-                        ColorPicker("", selection: customBinding, supportsOpacity: false).labelsHidden()
-                    }
-                }
-            } header: {
-                SectionTitle(L("Vurgu rengi", "Accent colour"))
-            } footer: {
-                Footnote(L("Göstergeler, düğmeler, açık araçlar, başlatıcı ve grafikler bu rengi alır. Turuncu ve kırmızı uyarılar için ayrıldı; çok açık bir renk seçersen yazılar zor okunabilir.",
-                           "Meters, buttons, active tools, the launcher and charts take this colour. Orange and red are kept for warnings; a very light colour can make text hard to read."))
-            }
-            SettingsSection("appearance.theme", title: L("Tema", "Theme")) {
-                Picker(L("Görünüm", "Appearance"), selection: $mode) {
-                    Text(L("Sistem", "System")).tag("system")
-                    Text(L("Açık", "Light")).tag("light")
-                    Text(L("Koyu", "Dark")).tag("dark")
-                }
-                .pickerStyle(.segmented)
-                Picker(L("Arka plan", "Background"), selection: $style) {
-                    Text(L("Buzlu cam", "Frosted")).tag("material")
-                    Text(L("Opak", "Opaque")).tag("opaque")
-                }
-                .pickerStyle(.segmented)
-            }
-            SettingsSection("appearance.text", title: L("Yazı", "Text")) {
-                Picker(L("Yazı tipi", "Typeface"), selection: $fontDesign) {
-                    Text(L("Standart", "Standard")).tag("standard")
-                    Text(L("Yuvarlak", "Rounded")).font(.system(.body, design: .rounded)).tag("rounded")
-                    Text(L("Eşit aralıklı", "Monospaced")).font(.system(.body, design: .monospaced)).tag("mono")
-                }
-                .pickerStyle(.segmented)
-                Picker(L("Yazı boyutu", "Text size"), selection: $textSize) {
-                    Text(L("Normal", "Normal")).tag("normal")
-                    Text(L("Büyük", "Large")).tag("large")
-                }
-                .pickerStyle(.segmented)
-            }
-            SettingsSection("appearance.panel", title: L("Panel", "Panel")) {
-                Picker(L("Genişlik", "Width"), selection: $width) {
-                    Text(L("Dar", "Narrow")).tag(300)
-                    Text(L("Normal", "Normal")).tag(320)
-                    Text(L("Geniş", "Wide")).tag(360)
-                }
-                .pickerStyle(.segmented)
-                Picker(L("Satırlar", "Rows"), selection: $density) {
-                    Text(L("Sıkı", "Compact")).tag("compact")
-                    Text(L("Normal", "Normal")).tag("normal")
-                    Text(L("Ferah", "Roomy")).tag("roomy")
-                }
-                .pickerStyle(.segmented)
-                Picker(L("Çubuklar", "Bars"), selection: $meterStyle) {
-                    Text(L("İnce", "Thin")).tag("thin")
-                    Text(L("Kalın", "Thick")).tag("thick")
-                }
-                .pickerStyle(.segmented)
-            }
-            SettingsSection("appearance.menuBar") {
-                Toggle(L("Değerleri renklendir", "Colour the values"), isOn: $barColors)
-                Toggle(L("Değişen rakamları kaydır", "Roll changing digits"), isOn: $barAnimate)
-            } header: {
-                SectionTitle(L("Menü çubuğu", "Menu bar"))
-            } footer: {
-                Footnote(L("Dikkat isteyen değer turuncu ya da kırmızı olur (yoğun CPU, sıkışık bellek, azalan pil, biten AI limiti); bol kalan AI limiti yeşil, piyasalar yükselişte yeşil, düşüşte kırmızı. Her şey yolundaysa menü çubuğu sade kalır. Simge biçimi Menü çubuğu sayfasında.",
-                           "A value that needs attention turns orange or red (busy CPU, tight memory, low battery, an AI limit running out); an AI limit with plenty left is green, markets go green when up and red when down. When all is well the menu bar stays plain. The icon style is on the Menu Bar page."))
-            }
-            SettingsSection("appearance.reset") {
-                Button(L("Görünümü sıfırla", "Reset appearance")) {
-                    for key in [Prefs.accentColor, Prefs.customAccent, Prefs.panelStyle, Prefs.panelWidth, Prefs.textSize, Prefs.fontDesign,
-                                Prefs.density, Prefs.meterStyle, Prefs.appearanceMode, Prefs.barColors, Prefs.barAnimate] {
-                        UserDefaults.standard.removeObject(forKey: key)
-                    }
-                }
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    /// The colour well: picking a colour also makes it the accent.
-    private var customBinding: Binding<Color> {
-        Binding(get: { Color(hex: customHex) ?? Palette.green.fill }, set: { color in
-            guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
-            customHex = String(format: "#%02X%02X%02X", Int((rgb.redComponent * 255).rounded()),
-                               Int((rgb.greenComponent * 255).rounded()), Int((rgb.blueComponent * 255).rounded()))
-            accent = AccentChoice.custom.rawValue
-        })
     }
 }
 

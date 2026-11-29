@@ -25,6 +25,15 @@ enum Theme {
     // Two sizes and two weights per screen, at macOS menu scale (iOS 16/13 → macOS 13/11).
     // "Large text" in Settings → Appearance adds one point to each; the typeface can be rounded or monospaced.
     private static var bump: CGFloat { UserDefaults.standard.string(forKey: "textSize") == "large" ? 1 : 0 }
+    /// The AI chat and notes can have a text size of their own ("same" follows the one above).
+    private static func bump(for key: String) -> CGFloat {
+        switch UserDefaults.standard.string(forKey: key) {
+        case "normal": 0
+        case "large": 1
+        case "larger": 3
+        default: bump
+        }
+    }
     private static var design: Font.Design {
         switch UserDefaults.standard.string(forKey: "fontDesign") {
         case "rounded": .rounded
@@ -43,7 +52,7 @@ enum Theme {
     static var input: Font { .system(size: 20, weight: .regular, design: design) }
     static var inputStrong: Font { .system(size: 20, weight: .semibold, design: design) }
     /// The AI chat's reading size (13 in the launcher), with "Large text" added; its other sizes scale from it.
-    static var chatText: CGFloat { 15 + bump }
+    static var chatText: CGFloat { 15 + bump(for: "chatTextSize") }
     static var chatCompactText: CGFloat { 13 + bump }
     /// A size worked out from `chatText` (a heading, a caption), in the chosen typeface.
     static func scaled(_ size: CGFloat, weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight, design: design) }
@@ -122,9 +131,9 @@ enum Theme {
     static let dictationWidth: CGFloat = 460
     /// Notes: a header row, and text a little bigger than menu text for writing.
     static let noteHeader: CGFloat = 36
-    static var noteText: CGFloat { 14 + bump }
-    static var noteHeading: CGFloat { 20 + bump }
-    static var noteSubheading: CGFloat { 16 + bump }
+    static var noteText: CGFloat { 14 + bump(for: "noteTextSize") }
+    static var noteHeading: CGFloat { 20 + bump(for: "noteTextSize") }
+    static var noteSubheading: CGFloat { 16 + bump(for: "noteTextSize") }
 
     /// An AppKit font in the chosen typeface (standard, rounded or monospaced), for text views.
     static func nsFont(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
@@ -156,12 +165,45 @@ enum Theme {
             RGBA(r: CGFloat((v >> 16) & 0xFF) / 255, g: CGFloat((v >> 8) & 0xFF) / 255, b: CGFloat(v & 0xFF) / 255, a: 1)
         }
         var nsColor: NSColor { NSColor(srgbRed: r, green: g, blue: b, alpha: a) }
+
+        /// "#1DB954" or "#FFF"; nil for anything else.
+        init?(hex: String) {
+            var value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+            if value.hasPrefix("#") { value.removeFirst() }
+            if value.count == 3 { value = value.map { "\($0)\($0)" }.joined() }
+            guard value.count == 6, let number = UInt32(value, radix: 16) else { return nil }
+            self = .hex(number)
+        }
+
+        init(r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) {
+            self.r = r
+            self.g = g
+            self.b = b
+            self.a = a
+        }
+
+        /// The sRGB components of an AppKit colour (light appearance for a dynamic one).
+        init?(_ color: NSColor) {
+            guard let c = color.usingColorSpace(.sRGB) else { return nil }
+            self.init(r: c.redComponent, g: c.greenComponent, b: c.blueComponent, a: c.alphaComponent)
+        }
+
+        var hexString: String {
+            String(format: "#%02X%02X%02X", Int((min(max(r, 0), 1) * 255).rounded()), Int((min(max(g, 0), 1) * 255).rounded()),
+                   Int((min(max(b, 0), 1) * 255).rounded()))
+        }
+
+        func mixed(with other: RGBA, _ amount: CGFloat) -> RGBA {
+            RGBA(r: r + (other.r - r) * amount, g: g + (other.g - g) * amount, b: b + (other.b - b) * amount, a: a)
+        }
     }
 
-    static func dynamic(light: RGBA, dark: RGBA) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
+    static func dynamic(light: RGBA, dark: RGBA) -> Color { Color(nsColor: dynamicNS(light: light, dark: dark)) }
+
+    static func dynamicNS(light: RGBA, dark: RGBA) -> NSColor {
+        NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark.nsColor : light.nsColor
-        })
+        }
     }
 }
 
@@ -277,45 +319,61 @@ struct MenuMaterial: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
-/// The accent colours on offer, plus the system accent and one of your own.
+/// The accent colours on offer, plus the system accent, one taken from the wallpaper and one of your own.
 /// Orange and red are left out on purpose: they mean "running low" and "danger".
 enum AccentChoice: String, CaseIterable, Identifiable {
     case green, mint, lime, teal, cyan, sky, blue, cobalt, indigo, violet, purple, magenta, pink, gold, cocoa, slate, graphite
-    case system, custom
+    case system, wallpaper, custom
 
     var id: String { rawValue }
 
-    /// The swatches in the grid; system and custom have their own rows.
-    static var swatches: [AccentChoice] { allCases.filter { $0 != .system && $0 != .custom } }
+    /// The swatches in the grid; system, wallpaper and custom have their own rows.
+    static var swatches: [AccentChoice] { allCases.filter { ![.system, .wallpaper, .custom].contains($0) } }
 
     static var current: AccentChoice {
         AccentChoice(rawValue: UserDefaults.standard.string(forKey: "accentColor") ?? "") ?? .green
     }
 
-    var color: Color {
+    /// A swatch's light and dark shades; nil for the ones worked out at run time.
+    var shades: (light: Theme.RGBA, dark: Theme.RGBA)? {
         switch self {
-        case .green: Palette.green.fill
-        case .mint: Theme.dynamic(light: .hex(0x00B386), dark: .hex(0x34D3A6))
-        case .lime: Theme.dynamic(light: .hex(0x6BA80F), dark: .hex(0x9AD62E))
-        case .teal: Theme.dynamic(light: .hex(0x14A89A), dark: .hex(0x2DC4B4))
-        case .cyan: Theme.dynamic(light: .hex(0x0AA3BF), dark: .hex(0x32C5DD))
-        case .sky: Theme.dynamic(light: .hex(0x0A9BD8), dark: .hex(0x38B6EE))
-        case .blue: Theme.dynamic(light: .hex(0x2F6FEB), dark: .hex(0x4C8BFF))
-        case .cobalt: Theme.dynamic(light: .hex(0x1F4FC2), dark: .hex(0x5A7EF0))
-        case .indigo: Theme.dynamic(light: .hex(0x5350D6), dark: .hex(0x7471F0))
-        case .violet: Theme.dynamic(light: .hex(0x8A4FE0), dark: .hex(0xA374F2))
-        case .purple: Theme.dynamic(light: .hex(0xA43FC4), dark: .hex(0xC265E0))
-        case .magenta: Theme.dynamic(light: .hex(0xC2389E), dark: .hex(0xE25DBE))
-        case .pink: Theme.dynamic(light: .hex(0xDB3E8A), dark: .hex(0xF060A6))
-        case .gold: Theme.dynamic(light: .hex(0xB8901A), dark: .hex(0xE0B83E))
-        case .cocoa: Theme.dynamic(light: .hex(0x8B6346), dark: .hex(0xB78B6A))
-        case .slate: Theme.dynamic(light: .hex(0x4F6B84), dark: .hex(0x7F9AB3))
-        case .graphite: Theme.dynamic(light: .hex(0x6E6E73), dark: .hex(0x98989D))
-        case .system: Color(nsColor: .controlAccentColor)
-        case .custom:
-            Color(hex: UserDefaults.standard.string(forKey: "customAccent") ?? "") ?? Palette.green.fill
+        case .green: (.hex(0x1DB954), .hex(0x1DB954))
+        case .mint: (.hex(0x00B386), .hex(0x34D3A6))
+        case .lime: (.hex(0x6BA80F), .hex(0x9AD62E))
+        case .teal: (.hex(0x14A89A), .hex(0x2DC4B4))
+        case .cyan: (.hex(0x0AA3BF), .hex(0x32C5DD))
+        case .sky: (.hex(0x0A9BD8), .hex(0x38B6EE))
+        case .blue: (.hex(0x2F6FEB), .hex(0x4C8BFF))
+        case .cobalt: (.hex(0x1F4FC2), .hex(0x5A7EF0))
+        case .indigo: (.hex(0x5350D6), .hex(0x7471F0))
+        case .violet: (.hex(0x8A4FE0), .hex(0xA374F2))
+        case .purple: (.hex(0xA43FC4), .hex(0xC265E0))
+        case .magenta: (.hex(0xC2389E), .hex(0xE25DBE))
+        case .pink: (.hex(0xDB3E8A), .hex(0xF060A6))
+        case .gold: (.hex(0xB8901A), .hex(0xE0B83E))
+        case .cocoa: (.hex(0x8B6346), .hex(0xB78B6A))
+        case .slate: (.hex(0x4F6B84), .hex(0x7F9AB3))
+        case .graphite: (.hex(0x6E6E73), .hex(0x98989D))
+        case .system, .wallpaper, .custom: nil
         }
     }
+
+    /// The accent as an AppKit colour that follows light and dark.
+    var nsColor: NSColor {
+        if let shades { return Theme.dynamicNS(light: shades.light, dark: shades.dark) }
+        switch self {
+        case .system: return .controlAccentColor
+        case .wallpaper:
+            // A wallpaper's colour can be anything: keep it readable on both backgrounds.
+            let picked = Theme.RGBA(hex: UserDefaults.standard.string(forKey: "wallpaperAccent") ?? "") ?? .hex(0x1DB954)
+            return Theme.dynamicNS(light: Readable.adjust(picked, dark: false), dark: Readable.adjust(picked, dark: true))
+        default:
+            let picked = Theme.RGBA(hex: UserDefaults.standard.string(forKey: "customAccent") ?? "") ?? .hex(0x1DB954)
+            return Theme.dynamicNS(light: Readable.adjust(picked, dark: false), dark: Readable.adjust(picked, dark: true))
+        }
+    }
+
+    var color: Color { Color(nsColor: nsColor) }
 
     var title: String {
         switch self {
@@ -337,6 +395,7 @@ enum AccentChoice: String, CaseIterable, Identifiable {
         case .slate: L("Arduvaz", "Slate")
         case .graphite: L("Grafit", "Graphite")
         case .system: L("Sistem", "System")
+        case .wallpaper: L("Duvar kağıdı", "Wallpaper")
         case .custom: L("Özel", "Custom")
         }
     }
@@ -354,13 +413,28 @@ struct AppearanceRoot: ViewModifier {
     @AppStorage("meterStyle") private var meterStyle = "thin"
     @AppStorage("panelWidth") private var width = 320
     @AppStorage("panelStyle") private var style = "material"
+    @AppStorage("panelOpacity") private var opacity = 0.0
+    @AppStorage("wallpaperAccent") private var wallpaperAccent = ""
+    @AppStorage("chatTextSize") private var chatTextSize = "same"
+    @AppStorage("noteTextSize") private var noteTextSize = "same"
+    @AppStorage private var windowStyle: String
     var opaqueFill = Theme.surfaceRaised
+
+    /// `backgroundKey`: a window with a background setting of its own ("same", "material" or "opaque").
+    init(opaqueFill: Color, backgroundKey: String?) {
+        self.opaqueFill = opaqueFill
+        // Without a key of its own, a key nobody writes: always "same".
+        _windowStyle = AppStorage(wrappedValue: "same", backgroundKey ?? "appearanceRoot.none")
+    }
+
+    private var effectiveStyle: String { windowStyle == "same" ? style : windowStyle }
 
     func body(content: Content) -> some View {
         content
-            .background(style == "opaque" ? opaqueFill : Color.clear)
+            // Frosted glass can carry some of the solid colour, for a calmer look over a busy desktop.
+            .background(effectiveStyle == "opaque" ? opaqueFill : opaqueFill.opacity(min(max(opacity, 0), 0.9)))
             .tint(Theme.accent)
-            .id("\(language)-\(accent)-\(customAccent)-\(textSize)-\(fontDesign)-\(density)-\(meterStyle)-\(width)-\(style)")
+            .id("\(language)-\(accent)-\(customAccent)-\(wallpaperAccent)-\(textSize)-\(fontDesign)-\(density)-\(meterStyle)-\(width)-\(effectiveStyle)-\(opacity)-\(chatTextSize)-\(noteTextSize)")
     }
 }
 
@@ -377,5 +451,7 @@ enum AppearanceMode {
 }
 
 extension View {
-    func appearanceRoot(opaqueFill: Color = Theme.surfaceRaised) -> some View { modifier(AppearanceRoot(opaqueFill: opaqueFill)) }
+    func appearanceRoot(opaqueFill: Color = Theme.surfaceRaised, backgroundKey: String? = nil) -> some View {
+        modifier(AppearanceRoot(opaqueFill: opaqueFill, backgroundKey: backgroundKey))
+    }
 }

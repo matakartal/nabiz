@@ -76,7 +76,7 @@ struct WelcomeView: View {
     private var intro: some View {
         VStack(spacing: Theme.Spacing.xl) {
             VStack(spacing: Theme.Spacing.m) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 88, height: 88)
+                AppIconView(size: 88)
                 Text(L("Nabız'a hoş geldin", "Welcome to Nabız")).font(Theme.title).foregroundStyle(Theme.text)
                 Text(L("Mac'inin nabzı artık menü çubuğunda.", "Your Mac's pulse, now in the menu bar."))
                     .font(Theme.body).foregroundStyle(Theme.textMuted)

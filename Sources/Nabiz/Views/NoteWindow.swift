@@ -202,7 +202,7 @@ struct NoteView: View {
         .ignoresSafeArea(edges: .top)
         .frame(minWidth: 280, minHeight: 220)
         .background(MenuMaterial().ignoresSafeArea())
-        .appearanceRoot(opaqueFill: Theme.surface)
+        .appearanceRoot(opaqueFill: Theme.surface, backgroundKey: Prefs.noteBackground)
     }
 
     private var header: some View {

@@ -247,7 +247,7 @@ struct UpdateView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             HStack(spacing: Theme.Spacing.m) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 48, height: 48)
+                AppIconView(size: 48)
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs / 2) {
                     Text(L("Nabız \(release.version) çıktı", "Nabız \(release.version) is out")).font(Theme.title).foregroundStyle(Theme.text)
                     Text(L("Sende \(Updater.current) var. Yenilikler:", "You have \(Updater.current). What's new:"))

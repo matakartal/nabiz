@@ -277,6 +277,37 @@ enum Prefs {
     static let barSymbol = "barSymbol"
     /// "#RRGGBB" for the custom accent.
     static let customAccent = "customAccent"
+    /// "#RRGGBB" worked out from the desktop picture, and which picture (path and date) it came from.
+    static let wallpaperAccent = "wallpaperAccent"
+    static let wallpaperAccentSource = "wallpaperAccentSource"
+    /// "classic", "dark", "glass" or "mono": the app icon's look; its colour follows the accent.
+    static let appIconStyle = "appIconStyle"
+    /// 0…0.9: how much of the solid background shows through the frosted glass.
+    static let panelOpacity = "panelOpacity"
+    /// Themes the user saved (JSON list of ThemePreset).
+    static let savedThemes = "savedThemes"
+    /// "off", "appearance" (with macOS light and dark) or "hours".
+    static let themeAuto = "themeAuto"
+    static let themeDay = "themeDay"
+    static let themeNight = "themeNight"
+    /// Minutes since midnight when the day and night themes start.
+    static let themeDayStart = "themeDayStart"
+    static let themeNightStart = "themeNightStart"
+    /// A theme for while focus mode is on ("" for none).
+    static let themeFocus = "themeFocus"
+    /// The theme last switched to automatically, so it isn't applied again over the user's tweaks.
+    static let themeAutoLast = "themeAutoLast"
+    /// "same" (as the panel), "normal", "large" or "larger" in the AI chat and notes.
+    static let chatTextSize = "chatTextSize"
+    static let noteTextSize = "noteTextSize"
+    /// "same", "material" or "opaque" for the AI chat, notes and launcher windows.
+    static let chatBackground = "chatBackground"
+    static let noteBackground = "noteBackground"
+    static let launcherBackground = "launcherBackground"
+    /// Menu bar item ids, comma separated, in the order they show.
+    static let barOrder = "barOrder"
+    /// "barLabel.cpu" etc.: the user's own short label for a menu bar value.
+    static func barLabel(_ item: MenuBarItem) -> String { "barLabel." + item.rawValue }
     /// Panel section ids, comma separated, in the order they show.
     static let sectionOrder = "sectionOrder"
     /// "Ask AI" in the launcher and AI actions on text.
@@ -346,6 +377,9 @@ enum Prefs {
             downloadQuality: "best", downloadFolder: "",
             appearanceMode: "system", fontDesign: "standard", density: "normal", meterStyle: "thin",
             barSymbol: "gauge.with.dots.needle.33percent", customAccent: "#1DB954", sectionOrder: "",
+            wallpaperAccent: "", appIconStyle: "classic", panelOpacity: 0.0, themeAuto: "off", themeDay: "nabiz", themeNight: "night",
+            themeDayStart: 420, themeNightStart: 1140, themeFocus: "", chatTextSize: "same", noteTextSize: "same", chatBackground: "same",
+            noteBackground: "same", launcherBackground: "same", barOrder: "",
             aiAsk: true, aiEngine: "onDevice", aiHistory: true, aiHotkey: true, aiChatHotkey: true, aiClaudeSessions: true, aiAutoArchiveDays: 7, aiNotify: true, aiSuggest: true, aiWebSearch: true, aiReadsMac: false, aiInstructions: "", showInDock: false, seenVersion: "",
         ])
         defaults.register(defaults: [showClaudeSessions: true, claudeSessionNotify: true, claudeUsage: true, "expanded.claudeCode": true, barClaudeCost: false])
@@ -483,6 +517,21 @@ enum MenuBarItem: String, CaseIterable, Identifiable {
     case cpu, ram, gpu, swap, network, disk, battery, ai, claudeCost, market, currency, weather
     /// Not a setting: shown automatically while a timer runs.
     case timer
+    /// The items in the order the user dragged them into; anything not listed keeps its usual place after them.
+    static func ordered(_ raw: String) -> [MenuBarItem] {
+        var seen = Set<MenuBarItem>()
+        let listed = raw.split(separator: ",").compactMap { MenuBarItem(rawValue: String($0)) }.filter { $0 != .timer && seen.insert($0).inserted }
+        return listed + allCases.filter { !seen.contains($0) }
+    }
+
+    /// Network shows arrows, a rate its currency, a market its ticker: those labels carry meaning and stay.
+    var labelEditable: Bool { ![.network, .currency, .market, .timer].contains(self) }
+
+    /// A label fits above a value in two lines: at most 6 characters, one line.
+    static func cleanLabel(_ text: String) -> String {
+        String(text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(6))
+    }
+
 
     var id: String { rawValue }
 

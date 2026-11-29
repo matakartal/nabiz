@@ -573,7 +573,7 @@ struct AIChatView: View {
         }
         .frame(minWidth: 720, minHeight: 480)
         .background(MenuMaterial().ignoresSafeArea())
-        .appearanceRoot(opaqueFill: Theme.surface)
+        .appearanceRoot(opaqueFill: Theme.surface, backgroundKey: Prefs.chatBackground)
         .background {
             Group {
                 Button("") { state.newChat() }.keyboardShortcut("n", modifiers: .command)

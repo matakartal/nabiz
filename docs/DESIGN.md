@@ -23,6 +23,8 @@ The source of truth is the code: tokens in `Sources/Nabiz/DesignSystem/Theme.swi
 - `PanelRow(icon:title:subtitle:)`: the subtitle sits on the same line, `Theme.small`, muted, truncating first, with
   the full text as a tooltip. No second line, no per-row vertical padding.
 - Anything longer (paths, durations, explanations) goes in `.help(…)`.
+- One exception: the quote of the day unfolds into more lines when clicked, and folds back when the panel closes.
+  It is text to read, not a reading.
 
 ## 3. The trailing column: a value, or actions on hover
 
@@ -45,7 +47,11 @@ The source of truth is the code: tokens in `Sources/Nabiz/DesignSystem/Theme.swi
 - Surfaces near-white / near-black (`surface`, `surfaceRaised`, `field`); text `text` / `textMuted`; lines
   `hairline`; fills `hover` and `track`.
 - **One accent** (`Theme.accent`, picked by the user, green by default). It means good or on. Read it live; never
-  store it.
+  store it. A colour the user or their wallpaper picks goes through `Readable.adjust`, so it keeps 3:1 contrast on
+  both backgrounds; the wallpaper accent turns orange into gold and red into pink.
+- Hover and selection fills stay neutral (`hover`), whatever the accent; never tint a surface with it.
+- The app icon is drawn by `AppIconArt` from the accent and the chosen style; show it with `AppIconView`, never
+  `NSApp.applicationIconImage` directly. A theme (`ThemePreset`) only sets keys listed in `ThemePreset.keys`.
 - **Orange means running low** (`Theme.warning`). **Red means alarm or destructive**, nothing else. Neither is ever an
   accent choice.
 - Brand colours only for brand marks (AI providers' real logos), never a provider's first colour alone.

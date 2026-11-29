@@ -1701,7 +1701,7 @@ struct MetersView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             HStack(spacing: Theme.Spacing.s) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: Theme.headerIcon, height: Theme.headerIcon)
+                AppIconView(size: Theme.headerIcon)
                 Text(verbatim: "Nabız").font(Theme.bodyStrong).foregroundStyle(Theme.text)
                 Spacer()
                 StatusPill(monitor: monitor)

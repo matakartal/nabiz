@@ -256,7 +256,7 @@ struct LauncherView: View {
             }
         }
         .frame(width: Theme.launcherWidth, height: Theme.launcherHeight)
-        .appearanceRoot()
+        .appearanceRoot(backgroundKey: Prefs.launcherBackground)
 
         .overlay(alignment: .bottomTrailing) {
             if model.paletteOpen {

@@ -219,6 +219,7 @@ final class FocusMode {
             return
         }
         isOn = true
+        ThemeSchedule.shared.evaluate()
         self.byPomodoro = byPomodoro
         blockedCount = 0
         until = minutes.map { Date().addingTimeInterval(Double($0) * 60) }
@@ -258,6 +259,7 @@ final class FocusMode {
     func stop(onlyIfPomodoro: Bool = false) {
         guard isOn, !onlyIfPomodoro || byPomodoro else { return }
         isOn = false
+        ThemeSchedule.shared.evaluate()
         until = nil
         byPomodoro = false
         if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
