@@ -147,7 +147,7 @@ final class ShotSelector {
     private let previous: NSRunningApplication?
     private let done: (Result?) -> Void
     private var windows: [ShotSelectorWindow] = []
-    /// Other apps' windows, front to back, in global top-left coordinates.
+    /// The windows a click can take, front to back, in global top-left coordinates.
     private let windowRects: [Target]
 
     /// The pointer, in global (bottom-left) screen coordinates.
@@ -212,12 +212,15 @@ final class ShotSelector {
 
     private static func windowList() -> [Target] {
         let own = ProcessInfo.processInfo.processIdentifier
+        // Nabız's own windows (Settings, the AI chat, the reading window…) can be taken too, not its capture extras;
+        // otherwise a click on one takes the window behind it.
+        let ownWindows = Set(NSApp.windows.filter { $0.isVisible && !isCaptureUI($0) }.compactMap { CGWindowID(exactly: $0.windowNumber) })
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
         return list.compactMap { info in
             guard (info[kCGWindowLayer as String] as? Int) == 0,
-                  (info[kCGWindowOwnerPID as String] as? Int32) != own,
                   ((info[kCGWindowAlpha as String] as? Double) ?? 1) > 0.01,
                   let number = info[kCGWindowNumber as String] as? CGWindowID,
+                  (info[kCGWindowOwnerPID as String] as? Int32) != own || ownWindows.contains(number),
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds), rect.width > 40, rect.height > 30 else { return nil }
             let pid = info[kCGWindowOwnerPID as String] as? Int32
