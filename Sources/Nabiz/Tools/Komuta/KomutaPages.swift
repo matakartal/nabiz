@@ -26,16 +26,23 @@ struct KomutaOverview: View {
     var body: some View {
         let attention = KomutaAttention.items(monitor)
         let notices = companies.notices
+        let life = LifeStore.shared.notices()
         KomutaScroll {
-            ShellPageHeader(symbol: KomutaPage.overview.symbol, title: greeting, subtitle: subtitle(attention.count + notices.count))
+            ShellPageHeader(symbol: KomutaPage.overview.symbol, title: greeting, subtitle: subtitle(attention.count + notices.count + life.count))
             KomutaTiles {
                 macTile(attention)
                 habitsTile
                 calendarTile
                 if companies.companies.isEmpty { readingTile } else { companiesTile(notices) }
             }
-            if !attention.isEmpty || !notices.isEmpty {
-                KomutaCard(L("Dikkat isteyenler", "Needs you"), summary: "\(attention.count + notices.count)", summaryColor: Theme.warning.mark) {
+            if !attention.isEmpty || !notices.isEmpty || !life.isEmpty {
+                KomutaCard(L("Dikkat isteyenler", "Needs you"), summary: "\(attention.count + notices.count + life.count)", summaryColor: Theme.warning.mark) {
+                    ForEach(life) { notice in
+                        PanelRow(icon: .symbol(notice.symbol), title: notice.title, subtitle: notice.detail,
+                                 action: { state.go(notice.id.hasPrefix("budget:") ? .budget : .dates) }) { _ in
+                            Value(notice.id.hasPrefix("budget:") ? "" : CompanyDates.text(notice.due), color: Theme.warning.mark)
+                        }
+                    }
                     ForEach(notices) { notice in
                         PanelRow(icon: .dot(Theme.warning.fill), title: notice.title,
                                  subtitle: companies.company(notice.company)?.name,
@@ -146,6 +153,17 @@ struct KomutaOverview: View {
             ForEach(reading.active, id: \.family) { plan in
                 if let family = plan.book {
                     KomutaReadingRow(family: family)
+                }
+            }
+            if let next = LifeStore.shared.upcoming().first(where: { $0.next >= Calendar.current.startOfDay(for: Date()) }) {
+                PanelRow(icon: .symbol(next.date.kind.symbol), title: next.date.title, action: { state.go(.dates) }) { _ in
+                    Value(CompanyDates.text(next.next))
+                }
+            }
+            if let goal = LifeStore.shared.goals.first {
+                let value = LifeStore.shared.value(goal)
+                PanelRow(icon: .symbol("target"), title: goal.title, action: { state.go(.goals) }) { _ in
+                    Value(Format.percent(goal.fraction(value)))
                 }
             }
             if calendarOn, let next = agenda.upcoming.first {

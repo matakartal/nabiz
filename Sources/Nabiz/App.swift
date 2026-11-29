@@ -256,6 +256,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MCPServer.shared.update()
         CalendarAgenda.shared.update()
         KomutaMorning.start()
+        // A repeating date's next reminder is set when the last one has passed.
+        if LifeStore.hasSaved { LifeStore.shared.scheduleReminders() }
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.updateHotKeys()
@@ -313,6 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ClipboardHistory.shared.saveNow()
         AIChatStore.shared.saveNow()
         if CompanyStore.started { CompanyStore.shared.saveNow() }
+        if LifeStore.started { LifeStore.shared.saveNow() }
         FocusMode.shared.stop()
         // Caps Lock goes back to being Caps Lock.
         HyperKey.shared.stop()
@@ -810,8 +813,9 @@ enum Snapshot {
                 .frame(width: value(after: "--width").flatMap(Double.init) ?? 1240, height: value(after: "--height").flatMap(Double.init) ?? 760))
         } else if let page = value(after: "--komuta") {
             // `--komuta overview|habits|health|…`: Komuta on that page, with this Mac's readings.
-            // `--demo-companies`: made-up companies instead of yours, never saved.
+            // `--demo-companies`, `--demo-life`: made-up companies, goals, dates, days and spending instead of yours, never saved.
             if args.contains("--demo-companies") { CompanyStore.persists = false; CompanyStore.shared.showDemo() }
+            if args.contains("--demo-life") { LifeStore.persists = false; LifeStore.shared.showDemo() }
             let state = KomutaState()
             // `--demo-calendar [day|week|month|list]`: a made-up week instead of your calendar.
             if args.contains("--demo-calendar") {

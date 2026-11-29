@@ -14,6 +14,11 @@
   meetings from your calendar and decisions, documents from its own Finder folder (with expiry dates), details like
   the tax number and IBAN copied with one click, links, people and notes; a product page its code folders, links and
   notes. Work due soon and documents running out join "Needs you". Everything stays on the Mac, encrypted.
+- **Goals, dates, a journal and a budget:** goals show how far you've got (a number you move, or the days of a
+  habit) and whether you're on track. Coming up lists subscriptions, bills, taxes, domains and birthdays by how
+  many days are left, monthly or yearly, with a reminder days before. The journal is a line a day and how it felt,
+  coloured into a year of days. The budget adds up the month's income and spending by category, with limits and
+  the fixed costs from your dates. What comes up soon or runs over joins "Needs you"; all on the Mac, encrypted.
 - **A real calendar:** day and week on an hour grid (overlapping events side by side, a line at the present moment),
   a month of day squares and a five-week list. Each event opens a card with when, where, notes and Join; beside it a
   small month, the day's free time between 9 and 6 and the hours in meetings. Add an event with ⌘N or a double
