@@ -86,7 +86,7 @@ enum KomutaPage: Hashable, Identifiable {
     case company(UUID)
     case product(UUID, UUID)
 
-    static let fixed: [KomutaPage] = [.overview, .habits, .reading, .calendar, .companies, .health, .apps, .developer, .markets, .chat, .ai]
+    static let fixed: [KomutaPage] = [.overview, .chat, .habits, .reading, .calendar, .companies, .health, .apps, .developer, .markets, .ai]
 
     /// The name `--komuta <name>` takes.
     var name: String {
@@ -122,12 +122,13 @@ enum KomutaPage: Hashable, Identifiable {
 
     var group: KomutaGroup? {
         switch self {
-        case .overview: nil
+        // The chat sits at the top with the overview, used as often as it is.
+        case .overview, .chat: nil
         case .habits, .reading, .calendar: .life
         case .companies, .company, .product: .companies
         case .health, .apps, .developer: .mac
         case .markets: .money
-        case .chat, .ai: .ai
+        case .ai: .ai
         }
     }
 
@@ -484,6 +485,7 @@ private struct KomutaSidebar: View {
                         ForEach(hits) { row($0) }
                     } else {
                         row(.overview)
+                        row(.chat)
                         ForEach(KomutaGroup.allCases) { group in
                             Text(verbatim: group.title).font(Theme.smallStrong).foregroundStyle(Theme.textMuted)
                                 .padding(.leading, Theme.Spacing.xs)
