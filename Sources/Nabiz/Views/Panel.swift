@@ -1473,8 +1473,9 @@ private struct StatusPill: View {
             : L("\(advice.count) öneri", advice.count == 1 ? "1 suggestion" : "\(advice.count) suggestions")
         HStack(spacing: Theme.Spacing.xs) {
             Circle().fill(color).frame(width: Theme.dot, height: Theme.dot)
-            Text(verbatim: text).font(Theme.smallStrong).foregroundStyle(Theme.text)
+            Text(verbatim: text).font(Theme.smallStrong).foregroundStyle(Theme.text).lineLimit(1)
         }
+        .fixedSize()
         .padding(.horizontal, Theme.Spacing.s)
         .padding(.vertical, Theme.pillPadding)
         .background(Theme.track, in: Capsule())
@@ -1496,6 +1497,7 @@ private struct PanelFooter: View {
                     HStack(spacing: Theme.Spacing.xs) {
                         if Updater.shared.installing { ProgressView().controlSize(.mini) }
                         Text(L("\(release.version) sürümüne güncelle", "Update to \(release.version)")).font(Theme.smallStrong)
+                            .lineLimit(1).fixedSize()
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, Theme.Spacing.s)
@@ -1669,6 +1671,7 @@ struct Chip: View {
     var body: some View {
         Button(action: action) {
             Text(verbatim: title).font(Theme.small).foregroundStyle(Theme.text)
+                .lineLimit(1).fixedSize()
                 .padding(.horizontal, Theme.Spacing.s)
                 .padding(.vertical, Theme.Spacing.xs)
                 .background(Theme.hover, in: Capsule())

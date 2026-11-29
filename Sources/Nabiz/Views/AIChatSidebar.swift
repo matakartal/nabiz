@@ -91,8 +91,9 @@ struct AIChatSidebar: View {
         return Button { withAnimation(.easeOut(duration: 0.15)) { engineFilter = engine } } label: {
             HStack(spacing: 4) {
                 if let engine { AIBrandMark(engine: engine, size: 10) }
-                Text(verbatim: title)
+                Text(verbatim: title).lineLimit(1)
             }
+            .fixedSize()
             .font(Theme.small)
             .foregroundStyle(on ? Theme.text : Theme.textMuted)
             .padding(.horizontal, Theme.Spacing.s).frame(height: 22)
@@ -207,9 +208,9 @@ struct AIChatSidebar: View {
                 Button { withAnimation(.easeOut(duration: 0.2)) { state.showArchive.toggle() } } label: {
                     HStack(spacing: Theme.Spacing.s) {
                         Image(systemName: state.showArchive ? "tray.full" : "archivebox")
-                        Text(state.showArchive ? L("Sohbetlere dön", "Back to chats") : L("Arşiv", "Archive"))
+                        Text(state.showArchive ? L("Sohbetlere dön", "Back to chats") : L("Arşiv", "Archive")).lineLimit(1)
                         if count > 0 && !state.showArchive {
-                            Text(verbatim: "\(count)").monospacedDigit()
+                            Text(verbatim: "\(count)").monospacedDigit().fixedSize()
                                 .padding(.horizontal, 6).padding(.vertical, 1)
                                 .background(Theme.track, in: Capsule())
                         }

@@ -89,6 +89,7 @@ struct RecHoverButton<Label: View>: View {
     var body: some View {
         Button(action: action) {
             label()
+                .lineLimit(1).fixedSize()
                 .foregroundStyle(hovering ? Theme.text : Theme.textMuted)
                 .padding(.horizontal, Theme.Spacing.s).frame(height: 26)
                 .background(hovering ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -157,6 +158,7 @@ private struct RecLanes: View {
                     .offset(x: hover, y: RecTimeline.ruler).allowsHitTesting(false)
                 Text(verbatim: RecFormat.time(time(hover)))
                     .font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(Theme.text)
+                    .fixedSize()
                     .padding(.horizontal, 5).padding(.vertical, 1)
                     .background(MenuMaterial(blending: .withinWindow).clipShape(Capsule()))
                     .overlay(Capsule().strokeBorder(Theme.hairline))

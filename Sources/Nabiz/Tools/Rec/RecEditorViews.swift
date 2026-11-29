@@ -606,7 +606,7 @@ struct RecListRow: View {
                 Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(Theme.accent).frame(width: 16)
                 Text(title).font(Theme.body).foregroundStyle(Theme.text).lineLimit(1)
                 Spacer()
-                Text(verbatim: detail).font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
+                Text(verbatim: detail).font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted).lineLimit(1).fixedSize()
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.textMuted)
             }
             .padding(.horizontal, Theme.Spacing.s).frame(height: 28)

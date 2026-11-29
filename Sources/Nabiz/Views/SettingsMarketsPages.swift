@@ -405,6 +405,7 @@ struct PriceAlertsSection: View {
                     Button { set(percent: step) } label: {
                         Text(verbatim: (step > 0 ? "+" : "−") + Format.percent(Double(abs(step)) / 100))
                             .font(Theme.small).monospacedDigit()
+                            .lineLimit(1).fixedSize()
                             .padding(.horizontal, Theme.Spacing.s)
                             .padding(.vertical, Theme.Spacing.xs / 2)
                             .background(Theme.track, in: Capsule())

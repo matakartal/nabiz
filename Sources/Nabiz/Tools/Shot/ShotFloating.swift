@@ -197,7 +197,7 @@ struct ShotThumbnailView: View {
 
     private func pill(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(Theme.smallStrong).foregroundStyle(.white)
+            Text(title).font(Theme.smallStrong).foregroundStyle(.white).lineLimit(1)
                 .padding(.horizontal, Theme.Spacing.m).frame(minWidth: 96).frame(height: 24)
                 .background(.ultraThinMaterial, in: Capsule())
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.18)))

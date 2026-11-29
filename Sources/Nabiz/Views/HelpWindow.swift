@@ -465,7 +465,8 @@ private struct ExampleChip: View {
         Button { LauncherPanel.shared.show(text: item.example ?? item.title) } label: {
             HStack(spacing: Theme.Spacing.s) {
                 Text(verbatim: item.title).font(.system(.body, design: .monospaced).weight(.medium)).foregroundStyle(Theme.text)
-                Text(verbatim: item.detail).font(Theme.small).foregroundStyle(Theme.textMuted)
+                    .lineLimit(1).fixedSize()
+                Text(verbatim: item.detail).font(Theme.small).foregroundStyle(Theme.textMuted).lineLimit(1)
             }
             .padding(.horizontal, Theme.Spacing.m)
             .frame(height: Theme.toolTile)
