@@ -289,7 +289,10 @@ struct LauncherView: View {
                     .background(Theme.track, in: Capsule())
                     .fixedSize()
             }
-            TextField(placeholder, text: $model.text)
+            TextField(showsHints ? "" : placeholder, text: $model.text)
+                .overlay(alignment: .leading) {
+                    if showsHints { LauncherTypingHint(fallback: placeholder).allowsHitTesting(false) }
+                }
                 .textFieldStyle(.plain)
                 .font(Theme.input)
                 .foregroundStyle(Theme.text)
@@ -316,6 +319,9 @@ struct LauncherView: View {
         .padding(.horizontal, Theme.Spacing.l)
         .frame(height: Theme.launcherField)
     }
+
+    /// An empty main search types out examples of what it understands, so they are learned by watching.
+    private var showsHints: Bool { model.mode == .all && model.argument == nil && model.text.isEmpty }
 
     private var placeholder: String {
         if let argument = model.argument { return argument.placeholder }
@@ -928,5 +934,47 @@ extension Color {
         if value.count == 3 { value = value.map { "\($0)\($0)" }.joined() }
         guard value.count == 6, let number = UInt32(value, radix: 16) else { return nil }
         self.init(nsColor: Theme.RGBA.hex(number).nsColor)
+    }
+}
+
+/// Types an example into the empty search, holds it, deletes it, then the next one. Still text with Reduce Motion.
+private struct LauncherTypingHint: View {
+    let fallback: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let examples = [
+        "Safari", "12 * 8 + 4", "100 USD", "5 km", "#ff8800", "1700000000",
+        L("pano", "clipboard"), L("Ayarlar", "Settings"),
+    ]
+    private static let typeStep = 0.08, holdTime = 1.4, eraseStep = 0.035, gap = 0.4
+
+    var body: some View {
+        if reduceMotion {
+            label(fallback)
+        } else {
+            TimelineView(.periodic(from: .now, by: 0.035)) { context in
+                label(L("Dene: ", "Try: ") + Self.frame(at: context.date.timeIntervalSinceReferenceDate) + "▏")
+            }
+        }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(verbatim: text).font(Theme.input).foregroundStyle(Theme.textMuted).lineLimit(1)
+    }
+
+    /// The visible part of the example for a moment in time; one cycle per example.
+    private static func frame(at time: Double) -> String {
+        let cycles = examples.map { Double($0.count) * (typeStep + eraseStep) + holdTime + gap }
+        var t = time.truncatingRemainder(dividingBy: cycles.reduce(0, +))
+        for (word, cycle) in zip(examples, cycles) {
+            guard t >= cycle else {
+                let n = Double(word.count), typing = n * typeStep
+                let shown: Int = if t < typing { Int(t / typeStep) }
+                    else if t < typing + holdTime { word.count }
+                    else { max(0, word.count - Int((t - typing - holdTime) / eraseStep)) }
+                return String(word.prefix(shown))
+            }
+            t -= cycle
+        }
+        return ""
     }
 }
