@@ -37,8 +37,7 @@ enum ShotExport {
         if doc.replacesSource, let source = doc.source {
             url = source
         } else {
-            let fresh = Capture.newFile()
-            url = fresh.deletingPathExtension().appendingPathExtension(fileType == "jpeg" ? "jpg" : fileType)
+            url = Capture.newFile()
         }
         let type = url.pathExtension.lowercased()
         guard let data = ShotRenderer.encode(image, type: type, scale: doc.scale), (try? data.write(to: url, options: .atomic)) != nil else {
@@ -53,7 +52,7 @@ enum ShotExport {
         panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff]
         panel.directoryURL = Capture.folder
         // The type the system saves screenshots in (png unless changed with `defaults write com.apple.screencapture type`).
-        panel.nameFieldStringValue = Capture.newFile().deletingPathExtension().lastPathComponent + "." + (fileType == "jpeg" ? "jpg" : fileType)
+        panel.nameFieldStringValue = Capture.newFile().lastPathComponent
         panel.canCreateDirectories = true
         panel.beginSheetModal(for: window) { response in
             MainActor.assumeIsolated {
@@ -80,26 +79,37 @@ enum ShotExport {
     }
 
     static func temporaryFile(_ image: CGImage, scale: CGFloat) -> URL? {
+        cleanCacheNow()
         let folder = cacheFolder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent(Capture.newFile().deletingPathExtension().lastPathComponent).appendingPathExtension("png")
-        guard let data = ShotRenderer.encode(image, type: "png", scale: scale), (try? data.write(to: url)) != nil else { return nil }
+        let url = Capture.newFile(extension: "png", in: folder)
+        guard let data = ShotRenderer.encode(image, type: "png", scale: scale), (try? data.write(to: url, options: .atomic)) != nil else { return nil }
         return url
     }
 
-    /// Captures waiting in the thumbnail, drag files and the like; emptied at launch and once a day.
+    /// When the cache was last emptied of old files.
+    private static var lastClean = Date.distantPast
+
+    /// Empties old files as new ones are written, at most every ten minutes.
+    private static func cleanCacheNow() {
+        guard Date().timeIntervalSince(lastClean) > 600 else { return }
+        lastClean = Date()
+        cleanCache()
+    }
+
+    /// Captures waiting to be dragged out or shared; emptied at launch and as new ones are written.
     static var cacheFolder: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Nabiz/Shots", isDirectory: true)
     }
 
-    /// Removes cached captures older than a day.
-    static func cleanCache() {
+    /// Removes cached captures older than `age` (an hour: long enough for a drop or a share to finish reading one).
+    static func cleanCache(olderThan age: TimeInterval = 3600) {
         let folder = cacheFolder
         Task.detached(priority: .background) {
             let manager = FileManager.default
             guard let entries = try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
-            let limit = Date().addingTimeInterval(-86_400)
+            let limit = Date().addingTimeInterval(-age)
             for entry in entries {
                 let date = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
                 if date < limit { try? manager.removeItem(at: entry) }

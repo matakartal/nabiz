@@ -26,7 +26,11 @@ enum ShotRenderer {
         }
         drawImage(doc.image, bounds: doc.bounds, in: ctx)
         for item in doc.items where item.kind == .blur {
-            if let hidden = doc.hidden(pixelate: item.style == 1) {
+            if item.style == 2 {
+                // Redact: a solid black box, the only kind nothing can be read back from.
+                ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+                ctx.fill(item.rect)
+            } else if let hidden = doc.hidden(pixelate: item.style == 1, block: ShotDocument.pixelBlock(for: item.rect)) {
                 ctx.saveGState()
                 ctx.clip(to: item.rect)
                 drawImage(hidden, bounds: doc.bounds, in: ctx)

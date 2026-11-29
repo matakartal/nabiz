@@ -131,6 +131,7 @@ struct ShortcutsPage: View {
 struct ScreenshotPage: View {
     @AppStorage(Prefs.shotHotkey) private var shotHotkey = true
     @AppStorage(Prefs.shotAfter) private var shotAfter = "preview"
+    @AppStorage(Prefs.shotWindowShadow) private var windowShadow = true
     @AppStorage(Prefs.recHotkey) private var recHotkey = true
 
     var body: some View {
@@ -143,6 +144,7 @@ struct ScreenshotPage: View {
                     Text(L("Düzenleyiciyi aç", "Open the editor")).tag("editor")
                     Text(L("Hiçbir şey", "Nothing")).tag("none")
                 }
+                Toggle(L("Pencere görüntülerinde gölge", "Shadow on window shots"), isOn: $windowShadow)
             } footer: {
                 Footnote(L("Kısayola bas, alanı seç: önizlemeden düzenleyiciyi açar, ok, metin, bulanıklık ve çerçeve eklersin.",
                            "Press the shortcut and pick an area: from the thumbnail open the editor to add arrows, text, blur and a frame."))

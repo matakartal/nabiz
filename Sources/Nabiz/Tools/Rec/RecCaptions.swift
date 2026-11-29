@@ -2,20 +2,23 @@
 import AVFoundation
 import Speech
 
-/// Captions from what was said, recognised on this Mac (nothing is uploaded when macOS can do it on device):
+/// Captions from what was said, recognised on this Mac only (a Mac that can't do it on device says so instead of
+/// sending the sound to Apple):
 /// the microphone if there is one, else the Mac's sound; split into short lines at pauses and sentence ends.
 enum RecCaptions {
-    enum Failure: Error { case noAudio, notAllowed, unavailable }
+    enum Failure: Error { case noAudio, notAllowed, unavailable, notOnDevice }
 
     static func transcribe(_ meta: RecMeta, locale: Locale) async throws -> [RecCaption] {
         guard await allowed() else { throw Failure.notAllowed }
         guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else { throw Failure.unavailable }
+        // The editor promises the sound never leaves the Mac, so a recogniser that would need Apple's servers isn't used.
+        guard recognizer.supportsOnDeviceRecognition else { throw Failure.notOnDevice }
         let audio = try await extractAudio(meta)
         defer { try? FileManager.default.removeItem(at: audio) }
         let request = SFSpeechURLRecognitionRequest(url: audio)
         request.shouldReportPartialResults = false
         request.addsPunctuation = true
-        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+        request.requiresOnDeviceRecognition = true
         let segments: [(String, Double, Double)] = try await withCheckedThrowingContinuation { continuation in
             var finished = false
             recognizer.recognitionTask(with: request) { result, error in

@@ -166,6 +166,7 @@ enum SettingsIndex {
         // Screenshots
         .init(.screenshot, "screenshot.keys", "Ekran görüntüsü kısayolu", "Screenshot shortcut", "screen capture ss yakala"),
         .init(.screenshot, "screenshot.keys", "Ekran görüntüsünden sonra", "After a screenshot", "önizleme preview düzenleyici editor"),
+        .init(.screenshot, "screenshot.keys", "Pencere görüntülerinde gölge", "Shadow on window shots", "gölge shadow pencere window"),
         .init(.screenshot, "screenshot.record", "Ekran kaydı", "Screen recording", "video kayıt record screen studio mp4 gif zoom"),
         .init(.screenshot, "screenshot.record", "Son kaydı aç", "Open the last recording", "video kayıt düzenle edit"),
         .init(.screenshot, "screenshot.library", "Geçmiş kayıtlar", "Past recordings", "video kayıt sil delete boyut size disk eski old"),

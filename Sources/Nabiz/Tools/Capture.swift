@@ -33,7 +33,7 @@ enum CaptureMode: String, CaseIterable, Identifiable {
         case .areaFile: L("Alan → dosya", "Area → file")
         case .screenFile: L("Ekran → dosya", "Screen → file")
         case .timed: L("5 sn", "5 s")
-        case .toolbar: L("Kayıt", "Record")
+        case .toolbar: L("macOS araçları", "macOS tools")
         case .text: L("Metin", "Text")
         }
     }
@@ -71,17 +71,32 @@ enum Capture {
         return ["png", "jpg", "jpeg", "heic", "pdf", "tiff", "gif"].contains(saved ?? "") ? saved! : "png"
     }
 
-    /// "Ekran Resmi 2026-11-26 09.41.23.png", the way macOS names them.
-    static func newFile() -> URL {
+    /// The extension saved screenshots get: the system's type, with PDF and GIF as PNG.
+    static var saveExtension: String { ShotExport.fileType == "jpeg" ? "jpg" : ShotExport.fileType }
+
+    /// "Ekran Resmi 2026-11-26 09.41.23.png", the way macOS names them, never the name of a file already there
+    /// with the same extension (a second capture in the same second becomes "… 2").
+    static func newFile(extension ext: String = saveExtension, in place: URL? = nil, now: Date = Date()) -> URL {
+        let place = place ?? folder
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let name = L("Ekran Resmi", "Screenshot") + " " + formatter.string(from: Date())
-        var url = folder.appendingPathComponent(name).appendingPathExtension(type)
+        let name = L("Ekran Resmi", "Screenshot") + " " + formatter.string(from: now)
+        var url = place.appendingPathComponent(name).appendingPathExtension(ext)
         var index = 2
         while FileManager.default.fileExists(atPath: url.path) {
-            url = folder.appendingPathComponent("\(name) \(index)").appendingPathExtension(type)
+            url = place.appendingPathComponent("\(name) \(index)").appendingPathExtension(ext)
             index += 1
         }
+        return url
+    }
+
+    /// Encodes and writes a capture in one step (never half a file), as a new file in the screenshots folder.
+    static func writeNew(_ image: CGImage, scale: CGFloat) throws -> URL {
+        let url = newFile()
+        guard let data = ShotRenderer.encode(image, type: url.pathExtension, scale: scale) else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "couldn't encode \(url.pathExtension)"])
+        }
+        try data.write(to: url, options: .atomic)
         return url
     }
 
@@ -112,7 +127,11 @@ enum Capture {
             if mode == .timed {
                 // The same big countdown as a recording, over the screen that will be taken; gone before the shot.
                 let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main ?? NSScreen.screens[0]
-                await RecControl.countDown(over: screen.frame, from: 5, step: .seconds(1))
+                // ⎋ during the countdown cancels the shot.
+                guard await RecControl.countDown(over: screen.frame, from: 5, step: .seconds(1)) else {
+                    ShotLog.write("timed shot cancelled")
+                    return
+                }
                 try? await Task.sleep(for: .milliseconds(150))
             }
             switch mode {
@@ -146,23 +165,12 @@ enum Capture {
     private static func save(_ image: CGImage, scale: CGFloat, toFile: Bool, actions: PanelActions) {
         guard toFile else { deliver(image, scale: scale, savedTo: nil, actions: actions); return }
         do {
-            deliver(image, scale: scale, savedTo: try write(image, scale: scale), actions: actions)
+            deliver(image, scale: scale, savedTo: try writeNew(image, scale: scale), actions: actions)
         } catch {
             ShotLog.write("save failed: \(error)")
             deliver(image, scale: scale, savedTo: nil, actions: actions)
             actions.flash(L("Kaydedilemedi, panoya kopyalandı", "Couldn't save, copied instead"))
         }
-    }
-
-    /// Saved into the screenshots folder in the system's file type.
-    private static func write(_ image: CGImage, scale: CGFloat) throws -> URL {
-        let type = ShotExport.fileType == "jpeg" ? "jpg" : ShotExport.fileType
-        let url = newFile().deletingPathExtension().appendingPathExtension(type)
-        guard let data = ShotRenderer.encode(image, type: type, scale: scale) else {
-            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "couldn't encode \(type)"])
-        }
-        try data.write(to: url)
-        return url
     }
 
     /// Text or a QR code in a picked area, onto the clipboard.

@@ -72,9 +72,14 @@ enum ShotOverlay {
             if let file = capture.file {
                 NSWorkspace.shared.activateFileViewerSelecting([file])
             } else {
-                let url = Capture.newFile().deletingPathExtension().appendingPathExtension(ShotExport.fileType == "jpeg" ? "jpg" : ShotExport.fileType)
-                if let data = ShotRenderer.encode(capture.image, type: url.pathExtension, scale: capture.scale), (try? data.write(to: url)) != nil {
+                do {
+                    let url = try Capture.writeNew(capture.image, scale: capture.scale)
                     Monitor.panelActions.flash(L("Kaydedildi: \(url.deletingLastPathComponent().lastPathComponent)", "Saved to \(url.deletingLastPathComponent().lastPathComponent)"))
+                } catch {
+                    ShotLog.write("thumbnail save failed: \(error)")
+                    Monitor.panelActions.flash(L("Kaydedilemedi", "Couldn't save"))
+                    // Kept on screen, so the shot isn't lost with the failed save.
+                    return
                 }
             }
         case .edit:
@@ -355,7 +360,7 @@ final class ShotPinView: NSView {
         let opacity = NSMenuItem(title: L("Saydamlık", "Opacity"), action: nil, keyEquivalent: "")
         let options = NSMenu()
         for percent in [100, 80, 60, 40] {
-            let entry = item("%\(percent)", #selector(setOpacity(_:)))
+            let entry = item(L("%\(percent)", "\(percent)%"), #selector(setOpacity(_:)))
             entry.tag = percent
             entry.state = Int(((window?.alphaValue ?? 1) * 100).rounded()) == percent ? .on : .off
             options.addItem(entry)

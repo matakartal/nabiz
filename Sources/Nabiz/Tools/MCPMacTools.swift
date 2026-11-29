@@ -10,7 +10,7 @@ extension MCPTools {
     static var macTools: [MCPTool] {
         [
             MCPTool(name: "screenshot", title: "Take a screenshot",
-                    description: "A picture of the whole main screen, or of one app's front window (app). Needs macOS's Screen Recording permission for Nabız. Nothing is saved; the picture comes back to you.",
+                    description: "A picture of the whole main screen, or of one app's front window (app). Needs macOS's Screen Recording permission for Nabız. Nabız's own windows, password managers and the apps the user keeps private are left out. Nothing is saved; the picture comes back to you.",
                     group: .screen,
                     properties: ["app": ["type": "string", "description": "An app's name; leave out for the whole screen"],
                                  "width": ["type": "integer", "description": "Longest side in pixels, default 1600", "minimum": 320, "maximum": 3840]],
@@ -68,6 +68,11 @@ extension MCPTools {
                   let window = content.windows.first(where: { $0.windowID == number }) else {
                 throw MCPToolError("No window of \(app) is on screen. Call window_list for what is.")
             }
+            // Password managers, the apps the user keeps out of the clipboard history, and Nabız itself.
+            let owner = window.owningApplication
+            if owner?.processID == ProcessInfo.processInfo.processIdentifier || ScreenPrivacy.isPrivate(bundle: owner?.bundleIdentifier) {
+                throw MCPToolError("For privacy, \(app) can't be captured.")
+            }
             filter = SCContentFilter(desktopIndependentWindow: window)
             size = frame.size
         } else {
@@ -76,7 +81,8 @@ extension MCPTools {
                   let display = content.displays.first(where: { $0.displayID == number }) else {
                 throw MCPToolError("Couldn't find the screen.")
             }
-            filter = SCContentFilter(display: display, excludingWindows: [])
+            filter = SCContentFilter(display: display, excludingApplications: ScreenPrivacy.excludedApps(in: content, hidePrivate: true),
+                                     exceptingWindows: [])
             size = screen.frame.size
         }
         let scale = min(CGFloat(min(max(width, 320), 3840)) / max(size.width, size.height, 1), 2)
@@ -91,6 +97,8 @@ extension MCPTools {
         } catch {
             throw MCPToolError("The screenshot failed: \(error.localizedDescription)")
         }
+        // The user always sees when an AI app looked at the screen.
+        Monitor.panelActions.flash(L("Bir AI uygulaması ekran görüntüsü aldı", "An AI app took a screenshot"))
         guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
             throw MCPToolError("Couldn't make the picture.")
         }

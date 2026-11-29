@@ -19,7 +19,7 @@ enum ShotTool: String, CaseIterable, Identifiable {
         case .highlight: L("Vurgula", "Highlight")
         case .text: L("Yazı", "Text")
         case .counter: L("Adım numarası", "Step number")
-        case .blur: L("Gizle (bulanık / piksel)", "Hide (blur / pixelate)")
+        case .blur: L("Gizle (bulanık / piksel / karart)", "Hide (blur / pixelate / redact)")
         case .spotlight: L("Spot ışığı", "Spotlight")
         case .crop: L("Kırp", "Crop")
         }
@@ -166,7 +166,8 @@ struct ShotItem: Identifiable, Equatable {
         case .rect: [("rectangle", L("Çerçeve", "Outline")), ("rectangle.fill", L("Dolu", "Filled"))]
         case .ellipse: [("circle", L("Çerçeve", "Outline")), ("circle.fill", L("Dolu", "Filled"))]
         case .text: [("character", L("Kenarlıklı", "Outlined")), ("character.textbox", L("Etiket", "Label"))]
-        case .blur: [("drop.halffull", L("Bulanık", "Blur")), ("checkerboard.rectangle", L("Piksel", "Pixelate"))]
+        case .blur: [("drop.halffull", L("Bulanık", "Blur")), ("checkerboard.rectangle", L("Piksel", "Pixelate")),
+                     ("rectangle.fill", L("Karart", "Redact"))]
         default: []
         }
     }

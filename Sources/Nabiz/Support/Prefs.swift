@@ -220,8 +220,19 @@ enum Prefs {
     static let shotHotkey = "shotHotkey"
     /// After a capture: "preview" (the thumbnail), "editor", or "none".
     static let shotAfter = "shotAfter"
+    /// A picked window keeps macOS's shadow around it.
+    static let shotWindowShadow = "shotWindowShadow"
     /// ⌃⌥R: start or stop a screen recording.
     static let recHotkey = "recHotkey"
+    /// Password managers, the apps kept out of the clipboard and notification banners stay out of recordings.
+    static let recHidePrivate = "recHidePrivate"
+    /// Seconds counted down before a recording starts: 0, 3, 5 or 10.
+    static let recCountdown = "recCountdown"
+    /// A recording stops by itself after this many minutes; 0 never.
+    static let recMaxMinutes = "recMaxMinutes"
+    /// The camera and microphone to record with (their unique IDs); empty for the Mac's default.
+    static let recCamera = "recCamera"
+    static let recMicrophone = "recMicrophone"
     static let dictationLanguage = "dictationLanguage"
     /// A copy of the settings, snippets and notes in iCloud Drive once a day.
     static let autoBackup = "autoBackup"
@@ -303,7 +314,7 @@ enum Prefs {
             noteOnTop: true, noteHotkey: true, notesApp: "nabiz",
             pomodoroWork: 25, pomodoroShort: 5, pomodoroLong: 15, pomodoroLongEvery: 4, pomodoroAuto: true, pomodoroFocus: true,
             focusBlocked: "", focusHideOthers: false, focusHideDesktop: false, focusShortcutOn: "", focusShortcutOff: "", focusBlockSites: false, focusSites: "", mcpEnabled: false, mcpCommands: true, mcpNotes: true, mcpClipboard: false, mcpClipboardNow: false, mcpScreen: false, mcpScripts: false,
-            calendarEnabled: false, calendarHidden: "", calendarAlert: true, dictationHotkey: false, shotHotkey: true, shotAfter: "preview", recHotkey: true, dictationLanguage: "system", autoBackup: false,
+            calendarEnabled: false, calendarHidden: "", calendarAlert: true, dictationHotkey: false, shotHotkey: true, shotAfter: "preview", shotWindowShadow: true, recHotkey: true, recHidePrivate: true, recCountdown: 3, recMaxMinutes: 0, recCamera: "", recMicrophone: "", dictationLanguage: "system", autoBackup: false,
             downloadQuality: "best", downloadFolder: "",
             appearanceMode: "system", fontDesign: "standard", density: "normal", meterStyle: "thin",
             barSymbol: "gauge.with.dots.needle.33percent", customAccent: "#1DB954", sectionOrder: "",

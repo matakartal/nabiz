@@ -154,7 +154,7 @@ final class ClipboardHistory {
     @ObservationIgnored private var fileBlocked = false
 
     /// Apps whose copies are never kept.
-    static let defaultExcluded = [
+    nonisolated static let defaultExcluded = [
         "com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop", "com.lastpass.LastPass",
         "com.dashlane.dashlanephonefinal", "com.apple.keychainaccess", "com.apple.Passwords", "org.keepassxc.keepassxc",
     ]

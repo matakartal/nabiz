@@ -10,6 +10,7 @@ import SwiftUI
 enum RecEditor {
     private static var open: [UUID: NSWindow] = [:]
     private static var monitors: [UUID: Any] = [:]
+    private static var closers: [UUID: NSObjectProtocol] = [:]
 
     static func show(_ meta: RecMeta) {
         if let window = open[meta.id] { window.makeKeyAndOrderFront(nil); return }
@@ -38,11 +39,12 @@ enum RecEditor {
             }
             return handled ? nil : event
         }
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
+        closers[meta.id] = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
             MainActor.assumeIsolated {
                 if let monitor = monitors.removeValue(forKey: meta.id) { NSEvent.removeMonitor(monitor) }
                 model.close()
                 open[meta.id] = nil
+                if let closer = closers.removeValue(forKey: meta.id) { NotificationCenter.default.removeObserver(closer) }
             }
         }
         if let front = NSWorkspace.shared.frontmostApplication, front != NSRunningApplication.current {
@@ -148,7 +150,7 @@ final class RecEditorModel {
             canRedo = !future.isEmpty
             if edit.style != oldValue.style { edit.style.save() }
             meta.edit = edit
-            RecStore.save(meta)
+            scheduleSave()
             scheduleRebuild()
         }
     }
@@ -179,6 +181,7 @@ final class RecEditorModel {
     @ObservationIgnored private var built: RecPlan.Built?
     @ObservationIgnored private var builtKey = ""
     @ObservationIgnored private var observer: Any?
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var rebuildTask: Task<Void, Never>?
     @ObservationIgnored private var history: [RecEdit] = []
     @ObservationIgnored private var future: [RecEdit] = []
@@ -536,6 +539,9 @@ final class RecEditorModel {
                 show(L("Konuşma tanıma izni yok", "No speech recognition access"))
             } catch RecCaptions.Failure.noAudio {
                 show(L("Bu kayıtta ses yok", "This recording has no sound"))
+            } catch RecCaptions.Failure.notOnDevice {
+                show(L("Bu dil bu Mac'te tanınamıyor. Sistem Ayarları → Klavye → Dikte'den dili indir.",
+                       "This Mac can't recognise this language on its own. Download it in System Settings → Keyboard → Dictation."))
             } catch {
                 show(L("Altyazı çıkarılamadı", "Couldn't make captions"))
             }
@@ -605,7 +611,26 @@ final class RecEditorModel {
         }
     }
 
+    /// The project file holds every pointer sample, so a slider drag mustn't write it on each step: once things
+    /// settle, off the main thread.
+    private func scheduleSave() {
+        saveTask?.cancel()
+        let meta = meta
+        saveTask = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            await Task.detached(priority: .utility) { RecStore.save(meta) }.value
+        }
+    }
+
     func close() {
+        // Unsaved edits are written now, and an export still running stops with the window.
+        if saveTask != nil {
+            saveTask?.cancel()
+            saveTask = nil
+            RecStore.save(meta)
+        }
+        cancelExport()
         player.pause()
         if let observer { player.removeTimeObserver(observer) }
         observer = nil

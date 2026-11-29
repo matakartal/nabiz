@@ -179,6 +179,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ShotExport.cleanCache()
         ShotLog.write("launch, screen access: \(ScreenAccess.granted)")
         ScreenAccess.checkAfterLaunch()
+        // A recording cut off by a crash or a forced quit goes back in the list.
+        Task {
+            let recovered = await RecStore.recoverUnfinished()
+            if recovered > 0 {
+                Monitor.panelActions.flash(L("Yarım kalan \(recovered) ekran kaydı kurtarıldı", "\(recovered) unfinished screen recordings were recovered"))
+            }
+        }
         if Prefs.bool(Prefs.aiAsk) { AIEngines.shared.refreshIfNeeded() }
         AIRunner.sweepPromptFiles()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -279,6 +286,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         AppMover.offerIfNeeded()
         WelcomeWindow.showIfFirstLaunch { [weak self] in self?.togglePanel() }
+    }
+
+    /// Quitting while recording first closes the video properly, so it plays and stays in the list.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard RecRecorder.shared.isRecording else { return .terminateNow }
+        Task {
+            _ = await RecControl.stopNow(openEditor: false)
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -179,7 +179,14 @@ struct ScreenAccessView: View {
     }
 
     private var subtitle: String {
-        if state.ready { return L("Nabız artık ekranı görebiliyor. ⌘⇧4 ya da ⌃⌥S ile dene.", "Nabız can see the screen now. Try ⌘⇧4 or ⌃⌥S.") }
+        if state.ready {
+            // The shortcut as the user set it, or the launcher when it is turned off.
+            guard Prefs.bool(Prefs.shotHotkey) else {
+                return L("Nabız artık ekranı görebiliyor. Başlatıcıdan \"Ekran görüntüsü\" ile dene.", "Nabız can see the screen now. Try \"Screenshot\" in the launcher.")
+            }
+            let key = HotKey.label(.screenshot)
+            return L("Nabız artık ekranı görebiliyor. \(key) ile dene.", "Nabız can see the screen now. Try \(key).")
+        }
         return L("macOS, ekranı okuyan her uygulama için bir kez sorar. Görüntüler Mac'inden çıkmaz.",
                  "macOS asks once for every app that reads the screen. Your screenshots never leave your Mac.")
     }

@@ -45,7 +45,9 @@ final class ShotDocument {
     /// Counts changes, so closing can tell whether the last one was copied or saved.
     private(set) var changes = 0
     var savedChanges = 0
-    var hasUnsavedChanges: Bool { changes != savedChanges && (!items.isEmpty || crop != nil) }
+    /// A frame turned on or changed counts too; undoing back to how it opened doesn't.
+    var hasUnsavedChanges: Bool { changes != savedChanges && (!items.isEmpty || crop != nil || background != initialBackground) }
+    @ObservationIgnored private var initialBackground = ShotBackground()
 
     private(set) var canUndo = false
     private(set) var canRedo = false
@@ -53,8 +55,11 @@ final class ShotDocument {
     @ObservationIgnored weak var canvas: NSView?
     @ObservationIgnored private var undoStack: [Snapshot] = []
     @ObservationIgnored private var redoStack: [Snapshot] = []
-    @ObservationIgnored private var pixelated: CGImage?
+    /// The whole image pixelated at each block size in use, in pixels.
+    @ObservationIgnored private var pixelated: [Int: CGImage] = [:]
     @ObservationIgnored private var blurred: CGImage?
+    /// The mark the arrow keys last moved and the undo depth after it, so a run of nudges is one undo step.
+    @ObservationIgnored private var lastNudge: (id: UUID, depth: Int, at: Date)?
 
     private struct Snapshot {
         var items: [ShotItem]
@@ -73,6 +78,7 @@ final class ShotDocument {
            let saved = try? JSONDecoder().decode(SavedBackground.self, from: data) {
             background = saved.background
         }
+        initialBackground = background
     }
 
     /// From a file on disk (png, jpg, heic, tiff, pdf's first page), keeping its Retina scale.
@@ -114,11 +120,32 @@ final class ShotDocument {
         if undoStack.count > 200 { undoStack.removeFirst() }
         redoStack.removeAll()
         changes += 1
+        lastNudge = nil
         refreshUndo()
+    }
+
+    /// An undo step that goes back to `items` as they were before a change already made (a text mark typed into).
+    func checkpoint(before items: [ShotItem]) {
+        let now = self.items
+        self.items = items
+        checkpoint()
+        self.items = now
+    }
+
+    /// Moves a mark with the arrow keys: presses close together on the same mark undo as one step.
+    func nudge(_ id: UUID, by delta: CGVector, now: Date = Date()) {
+        if let last = lastNudge, last.id == id, last.depth == undoStack.count, now.timeIntervalSince(last.at) < 1.5 {
+            changes += 1
+        } else {
+            checkpoint()
+        }
+        update(id) { $0 = $0.offset(by: delta) }
+        lastNudge = (id, undoStack.count, now)
     }
 
     func undo() {
         guard let last = undoStack.popLast() else { return }
+        lastNudge = nil
         redoStack.append(Snapshot(items: items, crop: crop, background: background))
         changes += 1
         restore(last)
@@ -236,21 +263,36 @@ final class ShotDocument {
 
     // MARK: Hidden regions
 
-    /// The whole image pixelated or blurred once; a hide mark shows its part of it.
-    func hidden(pixelate: Bool) -> CGImage? {
-        if pixelate, let pixelated { return pixelated }
+    /// The pixel blocks for a pixelate mark, in points: at least 14, and about a third of the mark's height, so
+    /// text under it (as tall as the mark, or less) gets a block or two per letter and can't be read back.
+    nonisolated static func pixelBlock(for rect: CGRect) -> CGFloat {
+        let block = max(14, (rect.height / 3).rounded())
+        // Even sizes only, so dragging a mark doesn't make a new picture for every point.
+        return (block / 2).rounded(.up) * 2
+    }
+
+    /// The whole image pixelated (with blocks of `block` points) or blurred once; a hide mark shows its part of it.
+    func hidden(pixelate: Bool, block: CGFloat = 14) -> CGImage? {
+        let pixels = Int((max(block, 14) * scale).rounded())
+        if pixelate, let made = pixelated[pixels] { return made }
         if !pixelate, let blurred { return blurred }
         let input = CIImage(cgImage: image)
         let output: CIImage = if pixelate {
             input.clampedToExtent()
-                .applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: max(8, 7 * scale), kCIInputCenterKey: CIVector(x: 0, y: 0)])
+                .applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: CGFloat(pixels), kCIInputCenterKey: CIVector(x: 0, y: 0)])
                 .cropped(to: input.extent)
         } else {
             input.clampedToExtent().applyingGaussianBlur(sigma: 9 * scale).cropped(to: input.extent)
         }
         let context = CIContext(options: [.cacheIntermediates: false])
-        let made = context.createCGImage(output, from: input.extent, format: .RGBA8, colorSpace: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!)
-        if pixelate { pixelated = made } else { blurred = made }
+        guard let space = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let made = context.createCGImage(output, from: input.extent, format: .RGBA8, colorSpace: space)
+        if pixelate {
+            if pixelated.count >= 6 { pixelated.removeAll() }
+            pixelated[pixels] = made
+        } else {
+            blurred = made
+        }
         return made
     }
 }

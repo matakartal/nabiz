@@ -33,10 +33,15 @@ enum RecControl {
     private static var outline: NSPanel?
     private static var indicator: NSStatusItem?
     private static var ticker: Timer?
+    /// Set by ⎋ (or the shortcut again) while a countdown runs.
+    private static var countdownCancelled = false
+    /// What the last recording was started with, for "record again".
+    private static var lastStart: (screen: NSScreen, rect: CGRect?, window: CGWindowID?)?
     static let options = RecOptions()
 
-    /// The shortcut and the launcher: open the bar, or stop if a recording is running.
+    /// The shortcut and the launcher: open the bar, or stop if a recording is running (or cancel its countdown).
     static func toggle() {
+        if countdown != nil { cancelCountdown(); return }
         if RecRecorder.shared.isRecording { stop(); return }
         if bar != nil { closeBar(); return }
         guard ScreenAccess.granted else { ScreenAccess.ask(for: .area); return }
@@ -118,18 +123,24 @@ enum RecControl {
         }
     }
 
+    static func cancelCountdown() { countdownCancelled = true }
+
     // MARK: Countdown
 
     private static func count(on screen: NSScreen, rect: CGRect?, window: CGWindowID?) {
         let area = rect ?? CGRect(origin: .zero, size: screen.frame.size)
         // The area in global (bottom-left) coordinates.
         let global = NSRect(x: screen.frame.minX + area.minX, y: screen.frame.maxY - area.maxY, width: area.width, height: area.height)
+        lastStart = (screen, rect, window)
         Task {
-            await countDown(over: global, from: 3, step: .milliseconds(800))
+            let seconds = Prefs.int(Prefs.recCountdown)
+            if seconds > 0 {
+                guard await countDown(over: global, from: seconds, step: .milliseconds(seconds > 3 ? 1000 : 800)) else { return }
+            }
             do {
-                try await RecRecorder.shared.start(screen: screen, rect: rect, window: window, sound: options.sound,
-                                                  microphone: options.microphone, camera: options.camera)
-                showRecording(global: global, whole: rect == nil)
+                try await RecRecorder.shared.start(screen: screen, rect: rect, window: window, wholeApp: window != nil && options.wholeApp,
+                                                  sound: options.sound, microphone: options.microphone, camera: options.camera)
+                showRecording(global: global, whole: rect == nil || (window != nil && options.wholeApp))
             } catch {
                 ShotLog.write("recording failed: \(error)")
                 explain(error)
@@ -138,10 +149,13 @@ enum RecControl {
     }
 
     /// A big number counting down over `global` (bottom-left coordinates), one per `step`; gone when it returns.
-    /// Recordings count 3-2-1; the timed screenshot counts from 5.
-    static func countDown(over global: NSRect, from start: Int, step: Duration) async {
+    /// Recordings count 3-2-1; the timed screenshot counts from 5. ⎋ cancels: then it returns false.
+    @discardableResult
+    static func countDown(over global: NSRect, from start: Int, step: Duration, caption: String? = nil) async -> Bool {
         let state = RecCountdownState()
         state.number = start
+        state.caption = caption
+        countdownCancelled = false
         let panel = NSPanel(contentRect: global, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .screenSaver
         panel.backgroundColor = .clear
@@ -152,12 +166,30 @@ enum RecControl {
         panel.setFrame(global, display: true)
         panel.orderFrontRegardless()
         countdown = panel
+        // ⎋ anywhere: a global monitor for other apps (with Accessibility access), a local one for Nabız's own.
+        let escape: (NSEvent) -> Void = { event in
+            if event.keyCode == 53 { MainActor.assumeIsolated { RecControl.cancelCountdown() } }
+        }
+        var monitors: [Any] = []
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: escape) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { event in
+            escape(event)
+            return event.keyCode == 53 ? nil : event
+        }) { monitors.append(local) }
+        defer {
+            monitors.forEach(NSEvent.removeMonitor)
+            panel.orderOut(nil)
+            if countdown === panel { countdown = nil }
+        }
+        let slices = 10
         for n in stride(from: start, through: 1, by: -1) {
             state.number = n
-            try? await Task.sleep(for: step)
+            for _ in 0..<slices {
+                if countdownCancelled { return false }
+                try? await Task.sleep(for: step / slices)
+            }
         }
-        panel.orderOut(nil)
-        if countdown === panel { countdown = nil }
+        return !countdownCancelled
     }
 
     /// Why a recording didn't start, in words; and the privacy page to open when a permission is missing.
@@ -170,7 +202,24 @@ enum RecControl {
         if microphoneWanted, !microphoneAllowed || (error as? RecError) == .noMicrophoneAccess {
             return (RecError.noMicrophoneAccess.errorDescription ?? "", "Privacy_Microphone")
         }
-        return ((error as? LocalizedError)?.errorDescription ?? error.localizedDescription, nil)
+        return (sentence(describe(error)), nil)
+    }
+
+    /// An error in a few plain words, starting lower-case so it reads inside a sentence.
+    static func describe(_ error: Error) -> String {
+        let text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        let ns = error as NSError
+        // A full disk shows up as a writer error with a cryptic code; say it plainly.
+        if ns.code == AVError.diskFull.rawValue || ns.code == NSFileWriteOutOfSpaceError || (ns.domain == NSPOSIXErrorDomain && ns.code == 28) {
+            return RecError.lowDisk.errorDescription ?? text
+        }
+        guard let head = text.first else { return text }
+        return head.lowercased() + text.dropFirst()
+    }
+
+    private static func sentence(_ text: String) -> String {
+        guard let head = text.first else { return text }
+        return head.uppercased() + text.dropFirst()
     }
 
     private static func explain(_ error: Error) {
@@ -190,14 +239,19 @@ enum RecControl {
         }
     }
 
-    /// Starts at once, for an AI app over MCP: the same red indicator and outline as always, no countdown.
+    /// For an AI app over MCP: a 3-2-1 that says an AI app is about to record (⎋ refuses it), then the same red
+    /// indicator and outline as always, so a recording never starts unseen.
     static func recordNow(screen: NSScreen, rect: CGRect?, window: CGWindowID?, sound: Bool, microphone: Bool, camera: Bool) async throws {
-        guard !RecRecorder.shared.isRecording else { throw RecError.busy }
+        guard !RecRecorder.shared.isRecording, countdown == nil else { throw RecError.busy }
         closeBar()
-        try await RecRecorder.shared.start(screen: screen, rect: rect, window: window, sound: sound, microphone: microphone, camera: camera)
         let area = rect ?? CGRect(origin: .zero, size: screen.frame.size)
-        showRecording(global: NSRect(x: screen.frame.minX + area.minX, y: screen.frame.maxY - area.maxY, width: area.width, height: area.height),
-                      whole: rect == nil)
+        let global = NSRect(x: screen.frame.minX + area.minX, y: screen.frame.maxY - area.maxY, width: area.width, height: area.height)
+        let what = microphone || camera ? L("ekranı ve seni", "the screen and you") : L("ekranı", "the screen")
+        guard await countDown(over: global, from: 3, step: .milliseconds(800),
+                              caption: L("Bir yapay zekâ uygulaması \(what) kaydedecek  ·  ⎋ engeller", "An AI app is about to record \(what)  ·  ⎋ stops it"))
+        else { throw RecError.cancelled }
+        try await RecRecorder.shared.start(screen: screen, rect: rect, window: window, sound: sound, microphone: microphone, camera: camera)
+        showRecording(global: global, whole: rect == nil)
     }
 
     /// Stops and hands the recording back (for MCP); the editor opens only when asked.
@@ -213,8 +267,11 @@ enum RecControl {
     private static func showRecording(global: NSRect, whole: Bool) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = RecStopTarget.shared
-        item.button?.action = #selector(RecStopTarget.stop)
-        item.button?.toolTip = L("Kaydı durdur", "Stop recording")
+        item.button?.action = #selector(RecStopTarget.clicked)
+        // A click stops; a right-click (or ⌃-click) offers pause, record again and discard.
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        item.button?.toolTip = L("Kaydı durdur · sağ tık: duraklat, yeniden kaydet, sil", "Stop recording · right-click: pause, record again, discard")
+        item.button?.setAccessibilityLabel(L("Ekran kaydı", "Screen recording"))
         indicator = item
         updateIndicator()
         let timer = Timer(timeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { updateIndicator() } }
@@ -239,21 +296,82 @@ enum RecControl {
     }
 
     private static func updateIndicator() {
-        guard let button = indicator?.button, let started = RecRecorder.shared.startedAt else { return }
-        let seconds = Int(Date().timeIntervalSince(started))
-        let title = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: NSColor.systemRed,
-                                                                        .font: NSFont.systemFont(ofSize: 12, weight: .bold)])
+        guard let button = indicator?.button, RecRecorder.shared.isRecording else { return }
+        let seconds = Int(RecRecorder.shared.elapsed)
+        let paused = RecRecorder.shared.isPaused
+        let title = NSMutableAttributedString(string: paused ? "❚❚ " : "● ",
+                                              attributes: [.foregroundColor: paused ? NSColor.secondaryLabelColor : NSColor.systemRed,
+                                                           .font: NSFont.systemFont(ofSize: paused ? 10 : 12, weight: .bold)])
         title.append(NSAttributedString(string: String(format: "%d:%02d", seconds / 60, seconds % 60),
                                         attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)]))
         button.attributedTitle = title
+        button.setAccessibilityValue(paused ? L("Duraklatıldı, \(seconds) saniye", "Paused, \(seconds) seconds")
+                                            : L("Kaydediliyor, \(seconds) saniye", "Recording, \(seconds) seconds"))
     }
 
-    static func stop() {
+    /// The menu bar item's menu: pause or resume, stop, record again, discard.
+    static func showMenu() {
+        guard let item = indicator, RecRecorder.shared.isRecording else { return }
+        let menu = NSMenu()
+        let add = { (title: String, action: Selector) in
+            let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            entry.target = RecStopTarget.shared
+            menu.addItem(entry)
+        }
+        add(RecRecorder.shared.isPaused ? L("Devam et", "Resume") : L("Duraklat", "Pause"), #selector(RecStopTarget.togglePause))
+        add(L("Durdur ve düzenle", "Stop and edit"), #selector(RecStopTarget.stop))
+        menu.addItem(.separator())
+        add(L("Silip yeniden kaydet…", "Discard and record again…"), #selector(RecStopTarget.restart))
+        add(L("Kaydı sil…", "Discard recording…"), #selector(RecStopTarget.discard))
+        item.menu = menu
+        item.button?.performClick(nil)
+        item.menu = nil
+    }
+
+    static func togglePause() {
+        if RecRecorder.shared.isPaused { RecRecorder.shared.resume() } else { RecRecorder.shared.pause() }
+        updateIndicator()
+    }
+
+    /// Throws the running recording away, after asking; with `again`, the same screen, window or area counts down
+    /// and records afresh.
+    static func discard(again: Bool) {
+        guard RecRecorder.shared.isRecording else { return }
+        let wasPaused = RecRecorder.shared.isPaused
+        RecRecorder.shared.pause()
+        let alert = NSAlert()
+        alert.messageText = again ? L("Bu kayıt silinip yeniden başlasın mı?", "Discard this recording and start again?")
+                                  : L("Bu kayıt silinsin mi?", "Discard this recording?")
+        alert.informativeText = L("Şimdiye kadar kaydedilen \(RecFormat.duration(RecRecorder.shared.elapsed)) silinir.",
+                                  "The \(RecFormat.duration(RecRecorder.shared.elapsed)) recorded so far will be deleted.")
+        alert.addButton(withTitle: again ? L("Sil ve yeniden kaydet", "Discard and Record Again") : L("Sil", "Discard"))
+        alert.addButton(withTitle: L("Vazgeç", "Cancel"))
+        alert.buttons.first?.hasDestructiveAction = true
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn, RecRecorder.shared.isRecording else {
+            if !wasPaused { RecRecorder.shared.resume() }
+            updateIndicator()
+            return
+        }
+        clearIndicator()
+        let start = lastStart
+        Task {
+            await RecRecorder.shared.discard()
+            if again, let start { count(on: start.screen, rect: start.rect, window: start.window) }
+        }
+    }
+
+    static func stop() { stop(because: nil) }
+
+    /// Stops (by hand, or on its own because of `reason`) and opens the editor, saying first if something went wrong.
+    static func stop(because reason: Error?) {
         clearIndicator()
         guard RecRecorder.shared.isRecording else { return }
         Task {
-            guard let meta = await RecRecorder.shared.stop() else {
-                Monitor.panelActions.flash(L("Kayıt boş", "Nothing was recorded"))
+            let meta = await RecRecorder.shared.stop(because: reason)
+            if let note = RecRecorder.shared.stopNote { Monitor.panelActions.flash(note) }
+            guard let meta else {
+                if RecRecorder.shared.stopNote == nil { Monitor.panelActions.flash(L("Kayıt boş", "Nothing was recorded")) }
                 return
             }
             RecEditor.show(meta)
@@ -274,6 +392,14 @@ enum RecControl {
 final class RecStopTarget: NSObject {
     @MainActor static let shared = RecStopTarget()
     @MainActor @objc func stop() { RecControl.stop() }
+    @MainActor @objc func togglePause() { RecControl.togglePause() }
+    @MainActor @objc func restart() { RecControl.discard(again: true) }
+    @MainActor @objc func discard() { RecControl.discard(again: false) }
+
+    @MainActor @objc func clicked() {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true { RecControl.showMenu() } else { RecControl.stop() }
+    }
 }
 
 /// What the bar is set to; remembered between recordings.
@@ -284,6 +410,8 @@ final class RecOptions {
     var sound: Bool
     var microphone: Bool
     var camera: Bool
+    /// In window mode: every window of the clicked window's app, not just that one.
+    var wholeApp: Bool
 
     init() {
         let defaults = UserDefaults.standard
@@ -291,6 +419,7 @@ final class RecOptions {
         sound = defaults.object(forKey: "rec.sound") as? Bool ?? true
         microphone = defaults.bool(forKey: "rec.microphone")
         camera = defaults.bool(forKey: "rec.camera")
+        wholeApp = defaults.bool(forKey: "rec.wholeApp")
     }
 
     func save() {
@@ -299,6 +428,7 @@ final class RecOptions {
         defaults.set(sound, forKey: "rec.sound")
         defaults.set(microphone, forKey: "rec.microphone")
         defaults.set(camera, forKey: "rec.camera")
+        defaults.set(wholeApp, forKey: "rec.wholeApp")
     }
 
     /// The microphone comes through ScreenCaptureKit from macOS 15.
@@ -336,11 +466,16 @@ struct RecBarView: View {
             divider
             ZStack {
             if options.target == .window {
-                Text(L("Bir pencereye tıkla", "Click a window"))
-                    .font(Theme.body).foregroundStyle(Theme.textMuted)
-                    .padding(.horizontal, Theme.Spacing.s)
-                    .frame(height: 28)
-                    .transition(.opacity)
+                HStack(spacing: Theme.Spacing.xs) {
+                    ShotToolButton(symbol: options.wholeApp ? "square.stack.3d.up.fill" : "square.stack.3d.up",
+                                   help: L("Uygulamanın tüm pencereleri", "Every window of the app"),
+                                   active: options.wholeApp) { options.wholeApp.toggle(); options.save() }
+                    Text(options.wholeApp ? L("Bir uygulamaya tıkla", "Click an app") : L("Bir pencereye tıkla", "Click a window"))
+                        .font(Theme.body).foregroundStyle(Theme.textMuted)
+                        .lineLimit(1)
+                }
+                .frame(height: 28)
+                .transition(.opacity)
             } else {
                 Button { RecControl.begin() } label: {
                     HStack(spacing: Theme.Spacing.xs + 2) {
@@ -400,22 +535,34 @@ struct RecBarView: View {
 @Observable
 final class RecCountdownState {
     var number = 3
+    var caption: String?
 }
 
 struct RecCountdownView: View {
     let state: RecCountdownState
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         ZStack {
             Color.black.opacity(0.25)
-            Text(verbatim: "\(state.number)")
-                .font(.system(size: 96, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .frame(width: 168, height: 168)
-                .background(.ultraThinMaterial, in: Circle())
-                .environment(\.colorScheme, .dark)
-                .contentTransition(.numericText(countsDown: true))
-                .animation(.spring(duration: 0.35), value: state.number)
+            VStack(spacing: Theme.Spacing.m) {
+                Text(verbatim: "\(state.number)")
+                    .font(.system(size: 96, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .frame(width: 168, height: 168)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
+                    .animation(reduceMotion ? nil : .spring(duration: 0.35), value: state.number)
+                Text(verbatim: state.caption ?? L("⎋ vazgeçer", "⎋ cancels"))
+                    .font(Theme.bodyStrong)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, Theme.Spacing.m)
+                    .padding(.vertical, Theme.Spacing.xs + 2)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            .environment(\.colorScheme, .dark)
+            .accessibilityElement(children: .combine)
         }
     }
 }

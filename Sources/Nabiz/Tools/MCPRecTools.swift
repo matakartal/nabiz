@@ -128,7 +128,11 @@ extension MCPTools {
         let sound = args["system_audio"] as? Bool ?? true
         let microphone = args["microphone"] as? Bool ?? false
         var camera = args["camera"] as? Bool ?? false
-        if camera, !(await RecCamera.allowed()) { camera = false }
+        var cameraNote = ""
+        if camera, !(await RecCamera.allowed()) {
+            camera = false
+            cameraNote = " The camera is off: Nabız has no camera access or there is no camera."
+        }
         let displays = NSScreen.screens
         guard !displays.isEmpty else { throw MCPToolError("No display.") }
         let display = displays[min(max(int(args["display"]) ?? 0, 0), displays.count - 1)]
@@ -150,11 +154,13 @@ extension MCPTools {
         }
         do {
             try await RecControl.recordNow(screen: screen, rect: rect, window: window, sound: sound, microphone: microphone, camera: camera)
+        } catch RecError.cancelled {
+            throw MCPToolError("The user declined the recording (pressed Escape during the countdown). Don't retry unless they ask.")
         } catch {
             throw MCPToolError("Recording didn't start: \(error.localizedDescription)")
         }
         let area = rect ?? CGRect(origin: .zero, size: screen.frame.size)
-        return "Recording \(target == "window" ? "the window" : target == "area" ? "the area" : "the screen") (\(Int(area.width))×\(Int(area.height)) pt). Call recording_stop when done."
+        return "Recording \(target == "window" ? "the window" : target == "area" ? "the area" : "the screen") (\(Int(area.width))×\(Int(area.height)) pt). Call recording_stop when done.\(cameraNote)"
     }
 
     /// The front window of an app, as the screen it is on and its frame there (points, top-left origin).
@@ -303,6 +309,12 @@ extension MCPTools {
         }
         let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Nabiz/frames", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Frames are only for the AI app to look at: ones older than an hour go.
+        if let old = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) {
+            for file in old where ((try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) < Date(timeIntervalSinceNow: -3600) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
         let url = folder.appendingPathComponent("\(meta.id.uuidString.prefix(8))-\(String(format: "%.2f", time)).png")
         guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]), (try? png.write(to: url)) != nil else {
             throw MCPToolError("Couldn't save the frame.")
@@ -330,6 +342,11 @@ extension MCPTools {
                 throw MCPToolError("Exports can go to Desktop, Movies, Downloads or Documents only.")
             }
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // Checked again once the folder exists, so a link made in the meantime can't point it elsewhere.
+            url = url.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(url.lastPathComponent)
+            guard allowed.contains(where: { url.path.hasPrefix($0) }) else {
+                throw MCPToolError("Exports can go to Desktop, Movies, Downloads or Documents only.")
+            }
             let base = url.deletingPathExtension().lastPathComponent
             var number = 2
             while FileManager.default.fileExists(atPath: url.path) {

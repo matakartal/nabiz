@@ -1,5 +1,6 @@
 // Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
 import AppKit
+import AVFoundation
 
 /// Where the pointer was during a recording, and where it clicked. Positions are in the recorded area's pixels,
 /// origin top-left; times are seconds from the first frame. Kept apart from the video so the pointer can be redrawn
@@ -309,6 +310,68 @@ enum RecStore {
     static func save(_ meta: RecMeta) {
         let url = folder(for: meta.id).appendingPathComponent("recording.json")
         if let data = try? JSONEncoder().encode(meta) { try? data.write(to: url, options: .atomic) }
+    }
+
+    private static func draft(for id: UUID) -> URL { folder(for: id).appendingPathComponent("draft.json") }
+
+    /// What a running recording has noticed so far; only the next launch reads it, after a crash or forced quit.
+    static func saveDraft(_ meta: RecMeta) {
+        guard FileManager.default.fileExists(atPath: folder(for: meta.id).path),
+              let data = try? JSONEncoder().encode(meta) else { return }
+        try? data.write(to: draft(for: meta.id), options: .atomic)
+    }
+
+    static func removeDraft(_ id: UUID) {
+        try? FileManager.default.removeItem(at: draft(for: id))
+    }
+
+    /// How much of a video plays, in seconds: for one cut off half way, up to its last whole piece.
+    static func playableDuration(_ url: URL) async -> Double? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let asset = AVURLAsset(url: url)
+        guard let tracks = try? await asset.loadTracks(withMediaType: .video), let track = tracks.first,
+              let range = try? await track.load(.timeRange) else { return nil }
+        let seconds = range.duration.seconds
+        return seconds.isFinite && seconds > 0 ? seconds : nil
+    }
+
+    /// At launch: a recording cut off by a crash, a forced quit or a power cut goes back in the list with the
+    /// pointer noticed up to its last draft; a folder a failed start left empty goes. Returns how many came back.
+    /// Never while recording.
+    static func recoverUnfinished() async -> Int {
+        let fm = FileManager.default
+        let ids = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).compactMap(UUID.init(uuidString:))
+        var recovered = 0
+        for id in ids {
+            let dir = folder(for: id)
+            if fm.fileExists(atPath: dir.appendingPathComponent("recording.json").path) {
+                removeDraft(id)
+                continue
+            }
+            let created = (try? dir.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+            guard Date().timeIntervalSince(created) > 60 else { continue }
+            guard let kept = await playableDuration(video(for: id)), kept > 0.3 else {
+                // Nothing playable: a start that failed, or a crash before the first piece was written.
+                delete(id)
+                continue
+            }
+            var meta: RecMeta
+            if let data = try? Data(contentsOf: draft(for: id)), let saved = try? JSONDecoder().decode(RecMeta.self, from: data) {
+                meta = saved
+            } else {
+                // Cut off before the first draft: the video alone, without the pointer.
+                let asset = AVURLAsset(url: video(for: id))
+                guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+                      let natural = try? await track.load(.naturalSize) else { continue }
+                meta = RecMeta(id: id, created: created, duration: kept, width: Int(natural.width), height: Int(natural.height),
+                               scale: 2, track: RecTrack(), edit: RecEdit())
+            }
+            meta.duration = kept
+            save(meta)
+            removeDraft(id)
+            recovered += 1
+        }
+        return recovered
     }
 
     static func load(_ id: UUID) -> RecMeta? {

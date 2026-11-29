@@ -22,6 +22,8 @@ final class ShotCanvasView: NSView, NSTextViewDelegate {
     private var drag = Drag.none
     private var textEditor: ShotTextView?
     private var editorIsNew = false
+    /// The marks before an existing text mark was opened, for one undo step only if its text really changed.
+    private var itemsBeforeEditing: [ShotItem]?
     private var trackingArea: NSTrackingArea?
 
     init(doc: ShotDocument) {
@@ -390,8 +392,7 @@ final class ShotCanvasView: NSView, NSTextViewDelegate {
             case 125: CGVector(dx: 0, dy: step)
             default: CGVector(dx: 0, dy: -step)
             }
-            doc.checkpoint()
-            doc.update(id) { $0 = $0.offset(by: delta) }
+            doc.nudge(id, by: delta)
         default:
             guard flags.isEmpty, let typed = event.charactersIgnoringModifiers?.lowercased().first else { super.keyDown(with: event); return }
             if let tool = ShotTool.allCases.first(where: { $0.key == typed }) {
@@ -431,7 +432,7 @@ final class ShotCanvasView: NSView, NSTextViewDelegate {
 
     private func beginTextEditing(_ item: ShotItem, isNew: Bool) {
         endTextEditing()
-        if !isNew { doc.checkpoint() }
+        itemsBeforeEditing = isNew ? nil : doc.items
         editorIsNew = isNew
         doc.tool = doc.tool == .select ? .select : .text
         doc.selection = item.id
@@ -492,6 +493,8 @@ final class ShotCanvasView: NSView, NSTextViewDelegate {
         } else {
             doc.update(id) { $0.text = editor.string.trimmingCharacters(in: .newlines) }
         }
+        if let before = itemsBeforeEditing, before != doc.items { doc.checkpoint(before: before) }
+        itemsBeforeEditing = nil
         window?.makeFirstResponder(self)
     }
 

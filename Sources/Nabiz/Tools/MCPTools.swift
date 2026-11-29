@@ -85,8 +85,10 @@ struct MCPTool {
 enum MCPTools {
     /// Whether run_command may run a launcher command.
     enum CommandAccess: Equatable {
-        /// Safe and easy to undo: window layouts, sound, timers, focus, screenshots, Nabız's own windows.
+        /// Safe and easy to undo: window layouts, sound, timers, focus, Nabız's own windows.
         case allowed
+        /// Screenshots: they read the screen, so only with "Take screenshots and recordings".
+        case screen
         /// The user's own scripts and Shortcuts (they can do anything), and sleep, lock, display off, hide others,
         /// eject: only with "Let AI apps run my scripts and Shortcuts".
         case scripts
@@ -96,13 +98,14 @@ enum MCPTools {
 
     static func access(_ id: String) -> CommandAccess {
         let allowedPrefixes = ["win:", "layout:", "layoutset:", "audio:", "cmd:timer-", "cmd:volume-", "cmd:focus-", "cmd:pomodoro",
-                               "cmd:keepAwake-", "cmd:capture-"]
+                               "cmd:keepAwake-"]
         let allowedIDs: Set<String> = ["cmd:clipboard", "cmd:note", "cmd:note-new", "cmd:panel", "cmd:history", "cmd:settings",
                                        "cmd:schedules", "cmd:ai-chat", "cmd:help", "cmd:mic", "cmd:rec-latest", "cmd:shot-clipboard",
                                        "tool:color", "tool:darkMode", "tool:speedTest", "tool:ip", "tool:uuid", "tool:activity"]
         let scriptPrefixes = ["script:", "shortcut:", "cmd:sleep-"]
         let scriptIDs: Set<String> = ["sys:sleep", "sys:displayOff", "sys:hideOthers", "sys:lock", "cmd:lock", "tool:eject", "tool:clearClipboard"]
         if allowedIDs.contains(id) || allowedPrefixes.contains(where: id.hasPrefix) { return .allowed }
+        if id.hasPrefix("cmd:capture-") { return .screen }
         if scriptIDs.contains(id) || scriptPrefixes.contains(where: id.hasPrefix) { return .scripts }
         return .never
     }
@@ -111,6 +114,7 @@ enum MCPTools {
     static func mayRun(_ id: String) -> Bool {
         switch access(id) {
         case .allowed: true
+        case .screen: Prefs.bool(Prefs.mcpScreen)
         case .scripts: Prefs.bool(Prefs.mcpScripts)
         case .never: false
         }
@@ -263,7 +267,7 @@ enum MCPTools {
 
             // MARK: Acting on the Mac
             MCPTool(name: "list_commands", title: "List Mac commands",
-                    description: "Everything run_command can do, as id and title: window layouts (halves, thirds, your own), sound output devices, mute, timers, focus mode, Pomodoro, screenshots, keep awake and Nabız's windows; lock screen, sleep and the user's Shortcuts and scripts only when the user allowed them in Settings → MCP.",
+                    description: "Everything run_command can do, as id and title: window layouts (halves, thirds, your own), sound output devices, mute, timers, focus mode, Pomodoro, keep awake and Nabız's windows; screenshots only when the user allowed the screen, and lock screen, sleep and the user's Shortcuts and scripts only when the user allowed them in Settings → MCP.",
                     group: .commands) { _ in
                 commands().map { "\($0.id)\t\($0.title)" }.joined(separator: "\n")
             },
@@ -277,6 +281,8 @@ enum MCPTools {
                 case .never: throw MCPToolError("For safety, \(id) can only be run by the user.")
                 case .scripts where !Prefs.bool(Prefs.mcpScripts):
                     throw MCPToolError("\(id) is turned off in Settings → MCP (\"Let AI apps run my scripts and Shortcuts\").")
+                case .screen where !Prefs.bool(Prefs.mcpScreen):
+                    throw MCPToolError("\(id) is turned off in Settings → MCP (\"Take screenshots and recordings\").")
                 default: break
                 }
                 guard let command = commands().first(where: { $0.id == id }) else {

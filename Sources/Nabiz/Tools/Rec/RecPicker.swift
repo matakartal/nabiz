@@ -305,6 +305,11 @@ final class RecPickerView: NSView {
         }
     }
 
+    static func overlap(_ a: CGRect, _ b: CGRect) -> CGFloat {
+        let common = a.intersection(b)
+        return common.isNull ? 0 : common.width * common.height
+    }
+
     override func mouseDown(with event: NSEvent) {
         let p = global(convert(event.locationInWindow, from: nil))
         switch RecPicker.mode {
@@ -312,7 +317,8 @@ final class RecPickerView: NSView {
             if let screen { RecControl.record(screen: screen, rect: nil, window: nil) }
         case .window:
             guard let picked = RecPicker.window(at: p),
-                  let screen = NSScreen.screens.max(by: { $0.frame.intersection(picked.frame).width < $1.frame.intersection(picked.frame).width })
+                  // The screen holding most of the window: by area, so screens stacked one above the other don't tie.
+                  let screen = NSScreen.screens.max(by: { Self.overlap($0.frame, picked.frame) < Self.overlap($1.frame, picked.frame) })
             else { return }
             let rect = CGRect(x: picked.frame.minX - screen.frame.minX, y: screen.frame.maxY - picked.frame.maxY,
                               width: picked.frame.width, height: picked.frame.height)

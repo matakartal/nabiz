@@ -98,4 +98,95 @@ struct ShotTests {
         #expect(ShotRenderer.encode(image, type: "png", scale: 2) != nil)
         #expect(ShotRenderer.encode(image, type: "jpg", scale: 2) != nil)
     }
+
+    @Test func frameOnlyEditIsUnsaved() {
+        UserDefaults.standard.removeObject(forKey: "shot.background")
+        defer { UserDefaults.standard.removeObject(forKey: "shot.background") }
+        let doc = makeDoc()
+        #expect(!doc.hasUnsavedChanges)
+        doc.setBackground { $0.enabled = true }
+        #expect(doc.hasUnsavedChanges)
+        doc.undo()
+        #expect(!doc.hasUnsavedChanges)
+    }
+
+    @Test func nudgesUndoAsOneStep() {
+        let doc = makeDoc()
+        let item = ShotItem(kind: .rect, start: .zero, end: CGPoint(x: 10, y: 10), ink: ShotInk.palette[0], size: .medium)
+        doc.add(item)
+        let now = Date()
+        for i in 0..<5 { doc.nudge(item.id, by: CGVector(dx: 1, dy: 0), now: now.addingTimeInterval(Double(i) * 0.2)) }
+        #expect(doc.items.first?.start.x == 5)
+        doc.undo()
+        #expect(doc.items.first?.start.x == 0)
+        doc.undo()
+        #expect(doc.items.isEmpty)
+        // A pause between presses starts a new step.
+        doc.redo()
+        doc.nudge(item.id, by: CGVector(dx: 1, dy: 0), now: now)
+        doc.nudge(item.id, by: CGVector(dx: 1, dy: 0), now: now.addingTimeInterval(5))
+        doc.undo()
+        #expect(doc.items.first?.start.x == 1)
+    }
+
+    @Test func textUndoStepOnlyForARealChange() {
+        let doc = makeDoc()
+        var item = ShotItem(kind: .text, start: .zero, end: .zero, ink: ShotInk.palette[0], size: .medium)
+        item.text = "Hello"
+        doc.add(item)
+        let before = doc.items
+        doc.update(item.id) { $0.text = "Hello there" }
+        doc.checkpoint(before: before)
+        #expect(doc.items.first?.text == "Hello there")
+        doc.undo()
+        #expect(doc.items.first?.text == "Hello")
+        #expect(doc.canRedo)
+    }
+
+    @Test func pixelBlocksGrowWithTheMark() {
+        #expect(ShotDocument.pixelBlock(for: CGRect(x: 0, y: 0, width: 200, height: 16)) >= 14)
+        #expect(ShotDocument.pixelBlock(for: CGRect(x: 0, y: 0, width: 400, height: 90)) >= 30)
+        let doc = makeDoc()
+        #expect(doc.hidden(pixelate: true, block: 30) != nil)
+        doc.add(ShotItem(kind: .blur, start: .zero, end: CGPoint(x: 50, y: 50), ink: ShotInk.palette[0], size: .medium, style: 2))
+        #expect(ShotRenderer.export(doc) != nil)
+    }
+
+    @Test func squareFromCentreStaysSquare() {
+        let bounds = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let anchor = CGPoint(x: 500, y: 400)
+        let rect = ShotSelector.dragRect(anchor: anchor, pointer: CGPoint(x: 560, y: 420), square: true, fromCentre: true, in: bounds)
+        #expect(rect == CGRect(x: 440, y: 340, width: 120, height: 120))
+        // Near an edge it shrinks instead of being cut into a rectangle.
+        let edge = ShotSelector.dragRect(anchor: CGPoint(x: 30, y: 400), pointer: CGPoint(x: 130, y: 420), square: true, fromCentre: true, in: bounds)
+        #expect(edge.width == edge.height && edge.width == 60)
+        let plain = ShotSelector.dragRect(anchor: anchor, pointer: CGPoint(x: 450, y: 480), square: true, fromCentre: false, in: bounds)
+        #expect(plain == CGRect(x: 420, y: 400, width: 80, height: 80))
+        let centre = ShotSelector.dragRect(anchor: anchor, pointer: CGPoint(x: 560, y: 420), square: false, fromCentre: true, in: bounds)
+        #expect(centre == CGRect(x: 440, y: 380, width: 120, height: 40))
+    }
+
+    @Test func newFileNeverReusesAName() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let now = Date()
+        let first = Capture.newFile(extension: "jpg", in: folder, now: now)
+        #expect(first.pathExtension == "jpg")
+        try Data([1]).write(to: first)
+        let second = Capture.newFile(extension: "jpg", in: folder, now: now)
+        #expect(second != first)
+        #expect(second.deletingPathExtension().lastPathComponent.hasSuffix(" 2"))
+    }
+
+    @Test func logIsTrimmed() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let line = String(repeating: "x", count: 99) + "\n"
+        try Data(String(repeating: line, count: 5000).utf8).write(to: url)
+        ShotLog.trim(url, limit: 400_000, keep: 200_000)
+        let size = try #require(try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int)
+        #expect(size <= 200_000 && size > 190_000)
+        #expect(try String(contentsOf: url, encoding: .utf8).hasPrefix("x"))
+    }
 }
