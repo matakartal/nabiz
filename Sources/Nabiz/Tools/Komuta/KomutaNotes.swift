@@ -443,7 +443,12 @@ private struct KomutaNoteRow: View {
             .replacingOccurrences(of: #"[-*•] \[[xX]\] ?"#, with: "☑ ", options: .regularExpression)
             .replacingOccurrences(of: #"[-*•] \[ \] ?"#, with: "☐ ", options: .regularExpression)
             .replacingOccurrences(of: #"(^|\s)[-*•] "#, with: "$1· ", options: .regularExpression)
-            .replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: #"!\[[^\]]*\]\([^)]*\)"#, with: "🖼", options: .regularExpression)
+            .replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"(\*\*|__|~~|==|`)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?<![\w*_])[*_](?=\S)([^*_\n]+?)(?<=\S)[*_](?![\w*_])"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"(^|\s)(#{1,6}|>) "#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
     }

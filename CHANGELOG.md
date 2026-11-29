@@ -29,6 +29,11 @@
   folding sections, search that marks the words and shows the line they were found in, an Aa menu for headings,
   bold, italic, code, lists and quotes (⇧⌘H, ⌘B, ⌘I, ⌘E, ⌘L, ⇧⌘L, ⌘'), find in the note with ⌘F, duplicate, and
   word and character counts.
+- **Notes read like Markdown:** away from the cursor the marks step aside (`**`, `#`, `>`, links' brackets and
+  addresses, fences) and come back on the line you're editing, Bear-style. Tables line up in columns with a bold
+  header, `---` draws a rule, ``` blocks sit on a tinted panel, quotes get a bar, `[text](link)` links open,
+  `~~strikethrough~~`, `==highlight==` and headings down to `######` show as they read, and `![](…)` shows its
+  picture under the line — paste or drop a picture into a note and it is kept with Nabız and shown there.
 - **Companies:** add your companies with their products under them. A company page holds its work with due dates,
   meetings from your calendar and decisions, documents from its own Finder folder (with expiry dates), details like
   the tax number and IBAN copied with one click, links, people and notes; a product page its code folders, links and
