@@ -100,6 +100,9 @@ struct AIStatus: Identifiable, Sendable {
     /// When `limits` were read. With `stale` set, the latest reading failed and these are the last good ones.
     var readAt: Date?
     var stale = false
+    /// The provider said "too many requests" (HTTP 429): don't ask again before this (its Retry-After, or a wait
+    /// that grows each time it happens again).
+    var retryAfter: TimeInterval?
 
     init(account: AIAccount) {
         self.account = account
@@ -190,6 +193,9 @@ final class AILimitsStore {
     @ObservationIgnored private var signInStarted: Date?
     @ObservationIgnored private var looking = false
     @ObservationIgnored private var again = false
+    /// Accounts whose provider answered "too many requests": not asked again before the date; the count makes the
+    /// next wait longer when it keeps happening.
+    @ObservationIgnored private var backoff: [String: (until: Date, times: Int)] = [:]
     /// Showing made-up accounts (`--snapshot … --ai-demo`): nothing is read.
     @ObservationIgnored private var demo = false
 
@@ -284,14 +290,28 @@ final class AILimitsStore {
     /// Reads every account. A failed one keeps its last good limits (see `AIStatus.keepingLimits`).
     private func fetch(_ wanted: [AIAccount]) async {
         var results: [AIStatus] = []
+        let previous = statuses
+        let started = Date()
+        // An account still waiting out a "too many requests" isn't asked; it keeps what it showed.
+        let waiting = Set(wanted.filter { (backoff[$0.id]?.until ?? .distantPast) > started }.map(\.id))
+        results = previous.filter { waiting.contains($0.id) }
         await withTaskGroup(of: AIStatus.self) { group in
-            for account in wanted {
+            for account in wanted where !waiting.contains(account.id) {
                 group.addTask { await AIFetch.status(for: account) }
             }
             for await status in group { results.append(status) }
         }
-        let previous = statuses
         let now = Date()
+        for status in results where !waiting.contains(status.id) {
+            if let asked = status.retryAfter {
+                let times = (backoff[status.id]?.times ?? 0) + 1
+                // 1, 2, 4, 8… minutes, up to 30, never shorter than the provider asked.
+                let wait = max(asked, min(60 * pow(2, Double(times - 1)), 1800))
+                backoff[status.id] = (now.addingTimeInterval(wait), times)
+            } else {
+                backoff[status.id] = nil
+            }
+        }
         // The provider can tell that two folders are one account even when their files could not.
         var seen = Set<String>()
         statuses = wanted.compactMap { account in results.first { $0.id == account.id } }
@@ -903,6 +923,12 @@ enum AIFetch {
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else {
+            if code == 429 {
+                let header = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
+                status.retryAfter = header.flatMap(TimeInterval.init) ?? 0
+                status.problem = L("Çok sık soruldu, birazdan yeniden denenecek", "Asked too often, will try again shortly")
+                return nil
+            }
             status.needsSignIn = code == 401 || code == 403
             status.problem = code == 401 || code == 403
                 ? L("Oturum geçersiz, CLI'yi bir kez aç", "Sign-in rejected, open the CLI once")
