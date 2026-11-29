@@ -5,7 +5,7 @@ import Foundation
 /// Change `id` whenever the list changes, so people who closed the old one see the new one.
 @MainActor
 enum WhatsNew {
-    static let id = "1.12-claude-code"
+    static let id = "1.13-windows"
 
     struct Item: Identifiable {
         let id: String
@@ -23,22 +23,22 @@ enum WhatsNew {
 
     static var items: [Item] {
         [
-            Item(id: "claude-code", symbol: "terminal", title: L("Claude Code oturumları ve maliyeti", "Claude Code sessions and cost"),
-                 detail: L("İzin bekleyen oturumlar, bugünkü token ve API fiyatıyla değeri, 30 günlük grafik.",
-                           "Sessions waiting for you, today's tokens and their API-price worth, a 30-day chart."),
-                 keys: "") { SettingsWindow.show(.aiLimits) },
-            Item(id: "positions", symbol: "chart.line.uptrend.xyaxis", title: L("Hyperliquid pozisyonları", "Hyperliquid positions"),
-                 detail: L("Cüzdan adresini gir; pozisyonlar, kâr/zarar ve tasfiye fiyatı panelde. Salt okunur.",
-                           "Enter a wallet address; positions, profit and liquidation price in the panel. Read-only."),
-                 keys: "") { SettingsWindow.show(.markets) },
-            Item(id: "top-hit", symbol: "magnifyingglass", title: L("Başlatıcıda en iyi sonuç ve pencereler", "Top hit and windows in the launcher"),
-                 detail: L("En net eşleşme en üstte; açık bir pencereye başlığını yazarak geç.",
-                           "The clearest match first; switch to an open window by typing its title."),
-                 keys: "") { SettingsWindow.show(.launcher) },
-            Item(id: "reads-mac", symbol: "sparkles", title: L("AI sohbet bu Mac'i okuyabilir", "AI chat can read this Mac"),
-                 detail: L("İzin verirsen sistem durumu, takvim, notlar ve projelere bakar; hiçbir şeyi değiştirmez.",
-                           "If you allow it, it looks at system status, calendar, notes and projects; it changes nothing."),
-                 keys: "") { SettingsWindow.show(.aiChat) },
+            Item(id: "windows", symbol: "rectangle.split.2x2", title: L("Pencereler üst üste kurulur", "Window layouts that build up"),
+                 detail: L("⌃⌥← sonra ⌃⌥↑ sol üst çeyrek; aynı ok ½ → ⅔ → ⅓; ⌃⌥G ekrandaki her pencereyi dizer.",
+                           "⌃⌥← then ⌃⌥↑ is the top left quarter; the same arrow goes ½ → ⅔ → ⅓; ⌃⌥G arranges every window."),
+                 keys: "") { SettingsWindow.show(.windows) },
+            Item(id: "hyper", symbol: "capslock", title: L("Caps Lock bir Hyper tuşu", "Caps Lock as a Hyper key"),
+                 detail: L("Basılıyken ⌃⌥⇧⌘, tek dokunuşta Escape; iki dokunuşla klavye dili değişir.",
+                           "⌃⌥⇧⌘ while held, Escape when tapped; a double tap switches the keyboard language."),
+                 keys: "") { SettingsWindow.show(.shortcuts) },
+            Item(id: "selection", symbol: "text.cursor", title: L("Seçili metnin üstünde bir çubuk", "A bar over selected text"),
+                 detail: L("Kopyala, ara, çevir, AI'a sor ya da bir nota ekle; her uygulamada.",
+                           "Copy, search, translate, ask AI or add it to a note, in any app."),
+                 keys: "") { SettingsWindow.show(.clipboard) },
+            Item(id: "shelf", symbol: "tray", title: L("Dosya rafı", "File shelf"),
+                 detail: L("Dosya sürüklerken imleci salla; raf açılır, dosyaları tutar.",
+                           "Shake the pointer while dragging files; a shelf opens to hold them."),
+                 keys: "") { SettingsWindow.show(.extensions) },
         ]
     }
 }
