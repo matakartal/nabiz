@@ -13,7 +13,11 @@ enum KomutaWindow {
         if let page { state.go(page) }
         guard let monitor = SettingsWindow.monitor else { return }
         if window == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: KomutaView(state: state, monitor: monitor)))
+            let hosting = NSHostingController(rootView: KomutaView(state: state, monitor: monitor))
+            // The window sets its own size: without this, SwiftUI measures the whole page for a preferred and minimum
+            // size on every step of a resize, which made dragging the edge stutter.
+            hosting.sizingOptions = []
+            let window = NSWindow(contentViewController: hosting)
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             WindowChrome.apply(window)
             window.isReleasedWhenClosed = false
@@ -82,11 +86,11 @@ enum KomutaGroup: String, CaseIterable, Identifiable {
 
 /// One page of Komuta: the fixed ones in the sidebar's order, then each company and product you add.
 enum KomutaPage: Hashable, Identifiable {
-    case overview, chat, notes, todos, habits, reading, calendar, goals, dates, journal, budget, companies, health, apps, developer, history, markets, weekly
+    case overview, chat, notes, todos, habits, reading, calendar, goals, journal, budget, companies, health, apps, developer, history, markets, weekly
     case company(UUID)
     case product(UUID, UUID)
 
-    static let fixed: [KomutaPage] = [.overview, .chat, .notes, .todos, .habits, .reading, .calendar, .goals, .dates, .journal, .budget, .companies,
+    static let fixed: [KomutaPage] = [.overview, .chat, .notes, .todos, .habits, .reading, .calendar, .goals, .journal, .budget, .companies,
                                        .health, .apps, .developer, .history, .markets, .weekly]
 
     /// The name `--komuta <name>` takes.
@@ -97,7 +101,6 @@ enum KomutaPage: Hashable, Identifiable {
         case .reading: "reading"
         case .calendar: "calendar"
         case .goals: "goals"
-        case .dates: "dates"
         case .journal: "journal"
         case .budget: "budget"
         case .companies: "companies"
@@ -132,7 +135,7 @@ enum KomutaPage: Hashable, Identifiable {
         switch self {
         // The chat sits at the top with the overview, used as often as it is.
         case .overview, .chat, .notes, .todos: nil
-        case .habits, .reading, .calendar, .goals, .dates, .journal, .budget: .life
+        case .habits, .reading, .calendar, .goals, .journal, .budget: .life
         case .companies, .company, .product: .companies
         case .health, .apps, .developer, .history: .mac
         case .markets: .money
@@ -147,7 +150,6 @@ enum KomutaPage: Hashable, Identifiable {
         case .reading: L("Okuma", "Reading")
         case .calendar: L("Takvim", "Calendar")
         case .goals: L("Hedefler", "Goals")
-        case .dates: L("Yaklaşan tarihler", "Coming up")
         case .journal: L("Günlük", "Journal")
         case .budget: L("Bütçe", "Budget")
         case .companies: L("Şirketler", "Companies")
@@ -178,7 +180,6 @@ enum KomutaPage: Hashable, Identifiable {
         case .habits: L("Bugün ne yaptın, son bir yılın ızgarası.", "What you did today, and a year of days.")
         case .calendar: L("Önümüzdeki yedi gün.", "The next seven days.")
         case .goals: L("Ne kadar yol aldın, ne kadar kaldı.", "How far you've got, and how far to go.")
-        case .dates: L("Abonelikler, faturalar, vergi, alan adları, doğum günleri.", "Subscriptions, bills, taxes, domains, birthdays.")
         case .journal: L("Günde bir satır ve nasıl hissettiğin.", "A line a day and how it felt.")
         case .budget: L("Aylık gelir, gider ve kategoriler.", "Monthly income, spending and categories.")
         case .companies: L("Şirketlerin ve ürünlerin, belgeleriyle.", "Your companies and products, with their documents.")
@@ -198,7 +199,6 @@ enum KomutaPage: Hashable, Identifiable {
         case .reading: "book"
         case .calendar: "calendar"
         case .goals: "target"
-        case .dates: "calendar.badge.clock"
         case .journal: "book.closed"
         case .budget: "chart.pie"
         case .companies, .company: "building.2"
@@ -223,7 +223,6 @@ enum KomutaPage: Hashable, Identifiable {
         case .reading: L("kitap kuran incil tevrat plan", "book quran bible plan")
         case .calendar: L("etkinlik toplantı ajanda", "event meeting agenda")
         case .goals: L("hedef ilerleme yıl kitap", "goal progress year books")
-        case .dates: L("tarih abonelik fatura vergi alan adı doğum günü hatırlat", "date subscription bill tax domain birthday remind")
         case .journal: L("günlük not ruh hâli his", "journal diary mood feeling")
         case .budget: L("bütçe para gelir gider harcama kategori", "budget money income spending category")
         case .companies: L("şirket ürün belge künye app store github", "company product document app store github")
@@ -370,7 +369,6 @@ struct KomutaView: View {
         case .reading: ReaderContent(state: reader)
         case .calendar: KomutaCalendarPage(model: state.calendar)
         case .goals: KomutaGoalsPage()
-        case .dates: KomutaDatesPage()
         case .journal: KomutaJournalPage()
         case .budget: KomutaBudgetPage()
         case .companies: KomutaCompaniesPage(state: state)
@@ -656,9 +654,6 @@ private struct KomutaSidebar: View {
         case .chat:
             let unread = AIChatStore.shared.conversations.filter(\.unread).count
             return unread > 0 ? ("\(unread)", Theme.accent) : nil
-        case .dates:
-            let soon = LifeStore.shared.notices().filter { $0.id.hasPrefix("date:") }.count
-            return soon > 0 ? ("\(soon)", Theme.warning.mark) : nil
         case .journal:
             return LifeStore.shared.journal[HabitDays.key(Date())] != nil ? ("✓", Theme.accent) : nil
         case .goals:

@@ -47,9 +47,7 @@ struct KomutaOverview: View {
                     }
                     ForEach(life) { notice in
                         PanelRow(icon: .symbol(notice.symbol), title: notice.title, subtitle: notice.detail,
-                                 action: { state.go(notice.id.hasPrefix("budget:") ? .budget : .dates) }) { _ in
-                            Value(notice.id.hasPrefix("budget:") ? "" : CompanyDates.text(notice.due), color: Theme.warning.mark)
-                        }
+                                 action: { state.go(.budget) }) { _ in EmptyView() }
                     }
                     ForEach(notices) { notice in
                         PanelRow(icon: .dot(Theme.warning.fill), title: notice.title,
@@ -168,11 +166,6 @@ struct KomutaOverview: View {
             ForEach(reading.active, id: \.family) { plan in
                 if let family = plan.book {
                     KomutaReadingRow(family: family)
-                }
-            }
-            if let next = LifeStore.shared.upcoming().first(where: { $0.next >= Calendar.current.startOfDay(for: Date()) }) {
-                PanelRow(icon: .symbol(next.date.kind.symbol), title: next.date.title, action: { state.go(.dates) }) { _ in
-                    Value(CompanyDates.text(next.next))
                 }
             }
             if let goal = LifeStore.shared.goals.first {
@@ -297,7 +290,8 @@ private struct KomutaReadingRow: View {
 
 struct KomutaHabitsPage: View {
     private let store = HabitStore.shared
-    @State private var width: CGFloat = 0
+    /// Weeks of the grid that fit: kept as a count, so resizing redraws the grid only when it changes.
+    @State private var weeks = 8
 
     var body: some View {
         KomutaScroll {
@@ -333,16 +327,11 @@ struct KomutaHabitsPage: View {
                         }
                     }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                .onGeometryChange(for: Int.self) { HabitGrid.weeks(fitting: $0.size.width) } action: { weeks = $0 }
             }
         }
     }
 
-    /// As many weeks as fit in the card, up to a year.
-    private var weeks: Int {
-        let room = width - Theme.Spacing.m * 2 - HabitGrid.labelColumn
-        return min(53, max(8, Int(room / (Theme.dayCell + Theme.dayGap))))
-    }
 
     /// "Streak 4 · Longest 12 · Last 30 days 80% · 41 days in all".
     private func statsLine(_ habit: Habit) -> String {

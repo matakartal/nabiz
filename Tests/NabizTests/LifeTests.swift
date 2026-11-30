@@ -42,21 +42,18 @@ struct LifeTests {
         #expect(monthly.monthly == 100 && yearly.monthly == 100 && once.monthly == 0)
     }
 
-    @Test func noticesForDatesSoonAndBudgetsOver() {
+    @Test func noticesForBudgetsOverNotDates() {
         LifeStore.persists = false
         let store = LifeStore()
         let now = Date()
         var soon = LifeDate(title: "Soon", date: Calendar.current.date(byAdding: .day, value: 2, to: now) ?? now)
         soon.remindDays = 3
-        var far = LifeDate(title: "Far", date: Calendar.current.date(byAdding: .day, value: 20, to: now) ?? now)
-        far.remindDays = 3
         store.setDate(soon)
-        store.setDate(far)
         store.setLimit(100, for: "Food")
         store.setEntry(BudgetEntry(date: now, amount: 150, category: "Food"))
         let notices = store.notices(now: now)
-        #expect(notices.contains { $0.title == "Soon" })
-        #expect(!notices.contains { $0.title == "Far" })
+        // Coming-up dates have no page any more, so they don't ask for attention either.
+        #expect(!notices.contains { $0.title == "Soon" })
         #expect(notices.contains { $0.id == "budget:Food" })
     }
 
@@ -111,5 +108,22 @@ struct LifeTests {
         #expect(GoalProgress.perWeek(books, value: 10, now: now, calendar: calendar) == nil)
         books.due = nil
         #expect(GoalProgress.state(books, value: 10, now: now, calendar: calendar) == .open)
+    }
+
+    @Test func journalStatsCountRunsMonthsAndMood() {
+        let today = date(2026, 11, 30)
+        var journal: [String: JournalDay] = [:]
+        for day in ["2026-11-28", "2026-11-29", "2026-11-30", "2026-11-10", "2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04"] {
+            journal[day] = JournalDay(text: "x", mood: 0)
+        }
+        journal["2026-11-29"]?.mood = 5
+        journal["2026-11-30"]?.mood = 3
+        // A mood older than 30 days doesn't count towards the average.
+        journal["2026-10-01"]?.mood = 1
+        let stats = JournalStats(journal, today: today, calendar: calendar)
+        #expect(stats.longest == 4)
+        #expect(stats.thisMonth == 4 && stats.daysSoFar == 30)
+        #expect(stats.averageMood == 4)
+        #expect(JournalStats([:], today: today, calendar: calendar).averageMood == nil)
     }
 }

@@ -31,47 +31,16 @@ struct HabitGrid: View {
     let weeks: Int
     /// Room on the left for the weekday names.
     static let labelColumn: CGFloat = Theme.Spacing.xxl
+
+    /// As many weeks as fit in a card `width` wide, up to a year.
+    static func weeks(fitting width: CGFloat) -> Int {
+        let room = width - Theme.Spacing.m * 2 - labelColumn
+        return min(53, max(8, Int(room / (Theme.dayCell + Theme.dayGap))))
+    }
     private let store = HabitStore.shared
 
     var body: some View {
-        let calendar = Calendar.current
-        let columns = HabitDays.weeks(weeks, today: store.today)
-        let formatter = Self.formatter
-        VStack(alignment: .leading, spacing: Theme.dayGap) {
-            HStack(spacing: Theme.dayGap) {
-                Color.clear.frame(width: Self.labelColumn - Theme.dayGap, height: 1)
-                ForEach(columns.indices, id: \.self) { index in
-                    Color.clear.frame(width: Theme.dayCell, height: Theme.Spacing.m)
-                        .overlay(alignment: .bottomLeading) {
-                            if let month = monthStart(columns, index, calendar) {
-                                Text(verbatim: formatter.shortMonthSymbols[month - 1]).font(Theme.small)
-                                    .foregroundStyle(Theme.textMuted).fixedSize()
-                            }
-                        }
-                }
-            }
-            HStack(alignment: .top, spacing: Theme.dayGap) {
-                VStack(alignment: .leading, spacing: Theme.dayGap) {
-                    ForEach(0..<7, id: \.self) { row in
-                        Color.clear.frame(width: Self.labelColumn - Theme.dayGap, height: Theme.dayCell)
-                            .overlay(alignment: .leading) {
-                                // Every other weekday, as on GitHub, so the names don't crowd.
-                                if row % 2 == 1 {
-                                    Text(verbatim: weekday(row, calendar, formatter)).font(Theme.small)
-                                        .foregroundStyle(Theme.textMuted).fixedSize()
-                                }
-                            }
-                    }
-                }
-                ForEach(columns.indices, id: \.self) { index in
-                    VStack(spacing: Theme.dayGap) {
-                        ForEach(0..<7, id: \.self) { row in
-                            if let day = columns[index][row] { square(day) } else { Color.clear.frame(width: Theme.dayCell, height: Theme.dayCell) }
-                        }
-                    }
-                }
-            }
-        }
+        DayGrid(weeks: weeks, today: store.today) { square($0) }
     }
 
     private func square(_ day: Date) -> some View {
@@ -113,6 +82,68 @@ struct HabitGrid: View {
         return "\(date) · \(state)\(today)"
     }
 
+    // Made once per language: a grid asks for hundreds of dates.
+    private static let formatters = ["tr_TR", "en_US"].map { make($0, template: nil) }
+    private static let dayFormatters = ["tr_TR", "en_US"].map { make($0, template: "d MMMM yyyy EEEE") }
+    static var formatter: DateFormatter { formatters[Prefs.isTurkish ? 0 : 1] }
+    private static var dayFormatter: DateFormatter { dayFormatters[Prefs.isTurkish ? 0 : 1] }
+
+    private static func make(_ locale: String, template: String?) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: locale)
+        if let template { formatter.setLocalizedDateFormatFromTemplate(template) }
+        return formatter
+    }
+}
+
+/// A year of days laid out like GitHub's graph: month names over the columns, weekday names down the side, and a
+/// square a day drawn by the caller. The habits and the journal share it, so both read the same way.
+struct DayGrid<Square: View>: View {
+    let weeks: Int
+    var today = Date()
+    @ViewBuilder let square: (Date) -> Square
+
+    var body: some View {
+        let calendar = Calendar.current
+        let columns = HabitDays.weeks(weeks, today: today)
+        let formatter = HabitGrid.formatter
+        VStack(alignment: .leading, spacing: Theme.dayGap) {
+            HStack(spacing: Theme.dayGap) {
+                Color.clear.frame(width: HabitGrid.labelColumn - Theme.dayGap, height: 1)
+                ForEach(columns.indices, id: \.self) { index in
+                    Color.clear.frame(width: Theme.dayCell, height: Theme.Spacing.m)
+                        .overlay(alignment: .bottomLeading) {
+                            if let month = monthStart(columns, index, calendar) {
+                                Text(verbatim: formatter.shortMonthSymbols[month - 1]).font(Theme.small)
+                                    .foregroundStyle(Theme.textMuted).fixedSize()
+                            }
+                        }
+                }
+            }
+            HStack(alignment: .top, spacing: Theme.dayGap) {
+                VStack(alignment: .leading, spacing: Theme.dayGap) {
+                    ForEach(0..<7, id: \.self) { row in
+                        Color.clear.frame(width: HabitGrid.labelColumn - Theme.dayGap, height: Theme.dayCell)
+                            .overlay(alignment: .leading) {
+                                // Every other weekday, as on GitHub, so the names don't crowd.
+                                if row % 2 == 1 {
+                                    Text(verbatim: weekday(row, calendar, formatter)).font(Theme.small)
+                                        .foregroundStyle(Theme.textMuted).fixedSize()
+                                }
+                            }
+                    }
+                }
+                ForEach(columns.indices, id: \.self) { index in
+                    VStack(spacing: Theme.dayGap) {
+                        ForEach(0..<7, id: \.self) { row in
+                            if let day = columns[index][row] { square(day) } else { Color.clear.frame(width: Theme.dayCell, height: Theme.dayCell) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// The month to name over a column: the one starting in that week (never over the first column, where it would
     /// be cut off).
     private func monthStart(_ columns: [[Date?]], _ index: Int, _ calendar: Calendar) -> Int? {
@@ -126,18 +157,5 @@ struct HabitGrid: View {
         let symbols = formatter.shortWeekdaySymbols ?? []
         let index = (calendar.firstWeekday - 1 + row) % 7
         return symbols.indices.contains(index) ? symbols[index] : ""
-    }
-
-    // Made once per language: a grid asks for hundreds of dates.
-    private static let formatters = ["tr_TR", "en_US"].map { make($0, template: nil) }
-    private static let dayFormatters = ["tr_TR", "en_US"].map { make($0, template: "d MMMM yyyy EEEE") }
-    private static var formatter: DateFormatter { formatters[Prefs.isTurkish ? 0 : 1] }
-    private static var dayFormatter: DateFormatter { dayFormatters[Prefs.isTurkish ? 0 : 1] }
-
-    private static func make(_ locale: String, template: String?) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: locale)
-        if let template { formatter.setLocalizedDateFormatFromTemplate(template) }
-        return formatter
     }
 }

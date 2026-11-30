@@ -258,7 +258,8 @@ struct KomutaCalendarPage: View {
     @AppStorage(Prefs.calendarHidden) private var hidden = ""
     private let agenda = CalendarAgenda.shared
     @State private var events: [CalendarEvent] = []
-    @State private var width: CGFloat = 0
+    /// Room for the side column: a yes or no, so resizing doesn't redraw the calendar on every pixel.
+    @State private var roomy = false
 
     var body: some View {
         Group {
@@ -270,7 +271,7 @@ struct KomutaCalendarPage: View {
             } else {
                 HStack(spacing: 0) {
                     main.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if width >= 980 && model.mode != .list {
+                    if roomy && model.mode != .list {
                         Rectangle().fill(Theme.hairline).frame(width: 1)
                         CalendarSide(model: model, visible: events)
                             .frame(width: Theme.calendarSide)
@@ -278,7 +279,7 @@ struct KomutaCalendarPage: View {
                 }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 980 } action: { roomy = $0 }
         .task(id: loadKey) { load() }
         .onAppear { if enabled { agenda.update() } }
         .sheet(item: $model.adding) { CalendarNewEventSheet(start: $0.start, allDay: $0.allDay) }

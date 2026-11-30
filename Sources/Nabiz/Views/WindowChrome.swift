@@ -105,10 +105,15 @@ struct UnifiedSplitView<Sidebar: View, Detail: View, SidebarBar: View, DetailBar
     @AppStorage("panelStyle") private var style = "material"
     @State private var dragStart: Double?
     @State private var lights = TrafficLights()
+    /// The title bar's height, read once rather than through a GeometryReader around everything: that re-ran the
+    /// sidebar and the page on every step of a window resize, which made dragging the edge stutter.
+    @State private var topInset: CGFloat = 0
 
     var body: some View {
-        GeometryReader { geometry in
-            let bar = max(geometry.safeAreaInsets.top, 38)
+        ZStack {
+            Color.clear
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
+            let bar = max(topInset, 38)
             // The bar's buttons line up with the window buttons: same centre line, and after the zoom button the
             // same gap again (plus the button's own inset), measured from the window itself.
             let shift = lights.trailing > 0 ? lights.centerY - bar / 2 : 0

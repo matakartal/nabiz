@@ -352,17 +352,9 @@ final class LifeStore {
         return count
     }
 
-    /// Dates within their reminder window (or due today), and categories past their limit this month.
+    /// Categories past their limit this month.
     func notices(now: Date = Date(), calendar: Calendar = .current) -> [LifeNotice] {
-        let today = calendar.startOfDay(for: now)
         var list: [LifeNotice] = []
-        for (date, next) in upcoming(now: now) {
-            let days = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: next)).day ?? 0
-            guard days <= max(date.remindDays, 0), days >= -1 else { continue }
-            let money = date.amount.map { Format.money($0, currency) }
-            list.append(LifeNotice(id: "date:\(date.id)", title: date.title, detail: [date.kind.title, money].compactMap { $0 }.joined(separator: " · "),
-                                   due: next, symbol: date.kind.symbol))
-        }
         for category in categories {
             guard let limit = category.limit, limit > 0 else { continue }
             let spent = spent(category.name, in: now)
@@ -375,29 +367,13 @@ final class LifeStore {
 
     // MARK: Reminders
 
-    /// A notification at 9 the given number of days before each date, and on the day; set again on every change.
+    /// Coming-up dates no longer have a page, so their reminders are taken back (once set by older versions).
     func scheduleReminders(now: Date = Date()) {
         guard Self.persists else { return }
         let center = UNUserNotificationCenter.current()
-        let list = upcoming(now: now)
         Task {
             let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("komuta-date-") }
             center.removePendingNotificationRequests(withIdentifiers: old)
-            guard list.contains(where: { $0.date.remindDays > 0 }) else { return }
-            Notifier.shared.requestPermission(keepSetting: true)
-            for (date, next) in list where date.remindDays > 0 {
-                for (suffix, offset) in [("before", -date.remindDays), ("day", 0)] {
-                    guard let day = Calendar.current.date(byAdding: .day, value: offset, to: next),
-                          let when = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: day), when > now else { continue }
-                    let content = UNMutableNotificationContent()
-                    content.title = date.title
-                    content.body = offset == 0 ? L("Bugün", "Today") : L("\(date.remindDays) gün sonra", "In \(date.remindDays) days")
-                    if let amount = date.amount { content.body += " · " + Format.money(amount, currency) }
-                    let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: when)
-                    try? await center.add(UNNotificationRequest(identifier: "komuta-date-\(date.id)-\(suffix)", content: content,
-                                                                trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
-                }
-            }
         }
     }
 

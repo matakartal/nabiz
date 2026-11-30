@@ -209,152 +209,21 @@ private struct GoalSheet: View {
     }
 }
 
-// MARK: - Dates
-
-struct KomutaDatesPage: View {
-    private let store = LifeStore.shared
-    @State private var editing: LifeDate?
-
-    private enum Group: Hashable { case week, month, later, past }
-
-    var body: some View {
-        let list = store.upcoming()
-        KomutaScroll {
-            HStack(alignment: .center, spacing: Theme.Spacing.m) {
-                ShellPageHeader(symbol: KomutaPage.dates.symbol, title: KomutaPage.dates.title, subtitle: KomutaPage.dates.subtitle)
-                Button(L("Tarih ekle…", "Add a date…")) { editing = LifeDate(title: "", date: Date()) }
-            }
-            if list.isEmpty {
-                KomutaEmpty(symbol: "calendar.badge.clock", title: L("Henüz tarih yok", "No dates yet"),
-                            text: L("Abonelikler, faturalar, vergi, alan adı, doğum günleri: kaç gün kaldığını gör, vaktinde hatırlatılsın.",
-                                    "Subscriptions, bills, taxes, domains, birthdays: see how many days are left and get reminded in time."),
-                            button: L("Tarih ekle…", "Add a date…")) { editing = LifeDate(title: "", date: Date()) }
-            } else {
-                KomutaTiles {
-                    StatTile(label: L("Bu hafta", "This week"), value: "\(count(list, .week))", detail: first(list, .week)) {}
-                    StatTile(label: L("Bu ay", "This month"), value: "\(count(list, .month) + count(list, .week))", detail: first(list, .month)) {}
-                    StatTile(label: L("Aylık sabit gider", "Fixed monthly"), value: Format.money(store.fixedMonthly, store.currency),
-                             detail: L("abonelik ve faturalar", "subscriptions and bills")) {}
-                    StatTile(label: L("Hepsi", "All"), value: "\(list.count)", detail: L("\(list.filter { $0.date.repeats != .none }.count) tekrarlanan", "\(list.filter { $0.date.repeats != .none }.count) repeating")) {}
-                }
-                KomutaMasonry(items: [Group.past, .week, .month, .later].filter { count(list, $0) > 0 }, most: 2) { group in
-                    KomutaCard(title(group), summary: "\(count(list, group))") {
-                        ForEach(list.filter { self.group($0.next) == group }, id: \.date.id) { item in
-                            DateRow(date: item.date, next: item.next) { editing = item.date }
-                        }
-                    }
-                }
-            }
-        }
-        .sheet(item: $editing) { DateSheet(date: $0) }
-    }
-
-    private func group(_ next: Date) -> Group {
-        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: Calendar.current.startOfDay(for: next)).day ?? 0
-        if days < 0 { return .past }
-        if days <= 7 { return .week }
-        if days <= 31 { return .month }
-        return .later
-    }
-
-    private func count(_ list: [(date: LifeDate, next: Date)], _ group: Group) -> Int { list.filter { self.group($0.next) == group }.count }
-
-    private func first(_ list: [(date: LifeDate, next: Date)], _ group: Group) -> String {
-        list.first { self.group($0.next) == group }.map { "\($0.date.title) · \(CompanyDates.text($0.next))" } ?? ""
-    }
-
-    private func title(_ group: Group) -> String {
-        switch group {
-        case .past: L("Geçenler", "Past")
-        case .week: L("Bu hafta", "This week")
-        case .month: L("Bu ay", "This month")
-        case .later: L("Daha sonra", "Later")
-        }
-    }
-}
-
-private struct DateRow: View {
-    let date: LifeDate
-    let next: Date
-    let edit: () -> Void
-    private let store = LifeStore.shared
-
-    var body: some View {
-        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: Calendar.current.startOfDay(for: next)).day ?? 0
-        let subtitle = [date.kind.title, date.amount.map { Format.money($0, store.currency) }, date.repeats == .none ? nil : date.repeats.title]
-            .compactMap { $0 }.joined(separator: " · ")
-        PanelRow(icon: .symbol(date.kind.symbol), title: date.title, subtitle: subtitle, hoverable: true, action: edit) { hovering in
-            if hovering {
-                HStack(spacing: Theme.Spacing.m) {
-                    InlineButton(L("Düzenle", "Edit"), action: edit)
-                    InlineButton(L("Sil", "Delete"), role: .destructive) { store.removeDate(date.id) }
-                }
-            } else {
-                Value(CompanyDates.text(next), color: days <= max(date.remindDays, 1) ? Theme.warning.mark : Theme.textMuted)
-            }
-        }
-        .help(next.formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(Format.locale)))
-    }
-}
-
-private struct DateSheet: View {
-    @State var date: LifeDate
-    @State private var hasAmount = false
-    @State private var amount = 0.0
-    private let store = LifeStore.shared
-
-    var body: some View {
-        let exists = store.dates.contains { $0.id == date.id }
-        KomutaSheet(title: exists ? L("Tarihi düzenle", "Edit date") : L("Yeni tarih", "New date"), height: 470,
-                    canSave: !date.title.trimmingCharacters(in: .whitespaces).isEmpty,
-                    delete: exists ? { store.removeDate(date.id) } : nil,
-                    save: {
-                        var saved = date
-                        saved.amount = hasAmount ? amount : nil
-                        store.setDate(saved)
-                    }) {
-            TextField(L("Ad", "Name"), text: $date.title, prompt: Text(L("Netflix, kira, KDV, alan adı…", "Netflix, rent, VAT, a domain…")))
-            Picker(L("Türü", "Kind"), selection: $date.kind) {
-                ForEach(LifeDateKind.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
-            }
-            DatePicker(L("Tarih", "Date"), selection: $date.date, displayedComponents: .date)
-            Picker(L("Tekrar", "Repeats"), selection: $date.repeats) {
-                ForEach(LifeRepeat.allCases) { Text(verbatim: $0.title).tag($0) }
-            }
-            Toggle(L("Tutarı var", "Has an amount"), isOn: $hasAmount)
-            if hasAmount {
-                TextField(L("Tutar (\(store.currency))", "Amount (\(store.currency))"), value: $amount, format: .number)
-            }
-            Picker(L("Hatırlat", "Remind"), selection: $date.remindDays) {
-                Text(L("Hatırlatma yok", "No reminder")).tag(0)
-                ForEach([1, 3, 7, 14, 30], id: \.self) { Text(verbatim: L("\($0) gün önce", "\($0) days before")).tag($0) }
-            }
-            if !CompanyStore.shared.companies.isEmpty {
-                Picker(L("Şirket", "Company"), selection: $date.company) {
-                    Text(L("Kişisel", "Personal")).tag(UUID?.none)
-                    ForEach(CompanyStore.shared.companies) { Text(verbatim: $0.name).tag(Optional($0.id)) }
-                }
-            }
-        }
-        .onAppear {
-            hasAmount = date.amount != nil
-            amount = date.amount ?? 0
-        }
-    }
-}
-
 // MARK: - Journal
 
 struct KomutaJournalPage: View {
     private let store = LifeStore.shared
     @State private var day = Calendar.current.startOfDay(for: Date())
     @State private var draft = JournalDay()
-    @State private var width: CGFloat = 0
+    /// Weeks of the grid that fit: kept as a count, so resizing redraws the grid only when it changes.
+    @State private var weeks = 8
 
     var body: some View {
         let key = HabitDays.key(day)
+        let isToday = Calendar.current.isDateInToday(day)
         KomutaScroll {
             ShellPageHeader(symbol: KomutaPage.journal.symbol, title: KomutaPage.journal.title, subtitle: subtitle)
+            if !store.journal.isEmpty { tiles }
             KomutaCard(dayTitle) {
                 HStack(spacing: Theme.Spacing.s) {
                     ForEach(1...5, id: \.self) { mood in
@@ -363,24 +232,48 @@ struct KomutaJournalPage: View {
                             store.setJournal(draft, on: key)
                         }
                     }
+                    Text(verbatim: draft.mood > 0 ? MoodButton.title(draft.mood) : L("Nasıl hissettin?", "How did it feel?"))
+                        .font(Theme.small).foregroundStyle(draft.mood > 0 ? Theme.text : Theme.textMuted)
+                        .padding(.leading, Theme.Spacing.xs)
                     Spacer(minLength: 0)
+                    if !isToday {
+                        Button(L("Bugün", "Today")) { day = Calendar.current.startOfDay(for: Date()) }
+                    }
+                    BarButton(symbol: "chevron.left", help: L("Önceki gün", "Previous day")) { step(-1) }
+                    BarButton(symbol: "chevron.right", help: L("Sonraki gün", "Next day")) { step(1) }
+                        .disabled(isToday)
+                        .opacity(isToday ? 0.4 : 1)
                 }
                 .padding(.horizontal, Theme.menuInset)
                 .padding(.vertical, Theme.Spacing.xs)
-                TextField(L("Bugün nasıldı? Tek satır yeter.", "How was today? One line is enough."), text: $draft.text, axis: .vertical)
+                TextField(isToday ? L("Bugün nasıldı? Tek satır yeter.", "How was today? One line is enough.")
+                                  : L("O gün nasıldı?", "How was that day?"), text: $draft.text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(Theme.body)
-                    .lineLimit(2...6)
+                    .lineLimit(2...8)
                     .padding(.horizontal, Theme.menuInset)
                     .padding(.vertical, Theme.Spacing.s)
                     .onChange(of: draft.text) { store.setJournal(draft, on: key) }
             }
-            KomutaCard(L("Son bir yıl", "The last year"), summary: L("renk ruh hâlini gösterir", "the colour shows the mood")) {
-                JournalGrid(journal: store.journal, weeks: weeks, picked: day) { picked in day = picked }
-                    .padding(.horizontal, Theme.Spacing.m)
-                    .padding(.vertical, Theme.Spacing.s)
+            .background {
+                // ⌘← and ⌘→ step through the days, as in the calendar.
+                Group {
+                    Button("") { step(-1) }.keyboardShortcut(.leftArrow, modifiers: .command)
+                    Button("") { step(1) }.keyboardShortcut(.rightArrow, modifiers: .command)
+                }
+                .hidden()
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            KomutaCard(L("Son bir yıl", "The last year"), summary: yearSummary) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                    JournalGrid(journal: store.journal, weeks: weeks, picked: day) { picked in day = picked }
+                    JournalLegend()
+                }
+                .fixedSize()
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Theme.Spacing.m)
+                .padding(.vertical, Theme.Spacing.s)
+            }
+            .onGeometryChange(for: Int.self) { HabitGrid.weeks(fitting: $0.size.width) } action: { weeks = $0 }
             let recent = store.journal.filter { !$0.value.text.isEmpty }.sorted { $0.key > $1.key }.prefix(14)
             if !recent.isEmpty {
                 KomutaCard(L("Son yazdıkların", "What you wrote lately")) {
@@ -398,9 +291,32 @@ struct KomutaJournalPage: View {
         .onChange(of: day) { draft = store.journal[HabitDays.key(day)] ?? JournalDay() }
     }
 
-    private var weeks: Int {
-        let room = width - Theme.Spacing.m * 2 - HabitGrid.labelColumn
-        return min(53, max(8, Int(room / (Theme.dayCell + Theme.dayGap))))
+    /// The streak, this month's days, how this month felt on average, and every day written.
+    private var tiles: some View {
+        let stats = JournalStats(store.journal)
+        return KomutaTiles {
+            StatTile(label: L("Seri", "Streak"), value: L("\(store.journalStreak()) gün", "\(store.journalStreak()) days"),
+                     detail: L("en uzun \(stats.longest) gün", "longest \(stats.longest) days")) {}
+            StatTile(label: L("Bu ay", "This month"), value: "\(stats.thisMonth)/\(stats.daysSoFar)",
+                     detail: L("gün yazdın", "days written")) {}
+            StatTile(label: L("Ruh hâli", "Mood"), value: stats.averageMood.map { MoodButton.title(Int($0.rounded())) } ?? "–",
+                     detail: L("son 30 günün ortalaması", "average of the last 30 days")) {}
+            StatTile(label: L("Hepsi", "All"), value: L("\(store.journal.count) gün", "\(store.journal.count) days"),
+                     detail: stats.first.map { L("\($0) tarihinden beri", "since \($0)") } ?? "") {}
+        }
+    }
+
+    private var yearSummary: String {
+        let year = Calendar.current.date(byAdding: .year, value: -1, to: Date()).map { HabitDays.key($0) } ?? ""
+        let count = store.journal.keys.filter { $0 > year }.count
+        return L("\(count) gün yazdın", "\(count) days written")
+    }
+
+    /// A day back or forward; never past today.
+    private func step(_ days: Int) {
+        guard let next = Calendar.current.date(byAdding: .day, value: days, to: day),
+              next <= Calendar.current.startOfDay(for: Date()) else { return }
+        day = next
     }
 
     private var subtitle: String {
@@ -419,6 +335,54 @@ struct KomutaJournalPage: View {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
         return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+}
+
+/// The journal's numbers, worked out from the days: kept apart so they can be tested with any day and calendar.
+struct JournalStats {
+    /// The longest run of days in a row written.
+    var longest = 0
+    /// Days written this month, and days of the month so far.
+    var thisMonth = 0, daysSoFar = 0
+    /// The mood over the last 30 days (1 hard … 5 great), counting only days with one; nil without any.
+    var averageMood: Double?
+    /// The first day written, as "3 Mar 2026".
+    var first: String?
+
+    init(_ journal: [String: JournalDay], today: Date = Date(), calendar: Calendar = .current) {
+        let dates = journal.keys.compactMap { HabitDays.date(from: $0, calendar: calendar) }.sorted()
+        var run = 0
+        var last: Date?
+        for date in dates {
+            if let last, let next = calendar.date(byAdding: .day, value: 1, to: last), calendar.isDate(next, inSameDayAs: date) { run += 1 } else { run = 1 }
+            longest = max(longest, run)
+            last = date
+        }
+        let month = calendar.dateComponents([.year, .month], from: today)
+        thisMonth = dates.filter { calendar.dateComponents([.year, .month], from: $0) == month }.count
+        daysSoFar = calendar.component(.day, from: today)
+        let since = calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: today)) ?? today
+        let moods = journal.compactMap { key, day -> Int? in
+            guard day.mood > 0, let date = HabitDays.date(from: key, calendar: calendar), date >= since else { return nil }
+            return day.mood
+        }
+        averageMood = moods.isEmpty ? nil : Double(moods.reduce(0, +)) / Double(moods.count)
+        first = dates.first?.formatted(.dateTime.day().month(.abbreviated).year().locale(Format.locale))
+    }
+}
+
+/// "Hard ▢▢▢▢ Great" under the journal's year: what the shades mean.
+private struct JournalLegend: View {
+    var body: some View {
+        HStack(spacing: Theme.dayGap) {
+            Spacer(minLength: 0)
+            Text(MoodButton.title(1)).font(Theme.small).foregroundStyle(Theme.textMuted)
+                .padding(.trailing, Theme.Spacing.xs)
+            ForEach(1...4, id: \.self) { DaySquare(level: $0) }
+            Text(MoodButton.title(5)).font(Theme.small).foregroundStyle(Theme.textMuted)
+                .padding(.leading, Theme.Spacing.xs)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -467,7 +431,7 @@ private struct MoodButton: View {
     }
 }
 
-/// A year of days like the habits' grid, each square as dark as the day felt good; a click opens that day.
+/// A year of days on the habits' grid, each square as dark as the day felt good; a click opens that day.
 private struct JournalGrid: View {
     let journal: [String: JournalDay]
     let weeks: Int
@@ -475,31 +439,21 @@ private struct JournalGrid: View {
     let pick: (Date) -> Void
 
     var body: some View {
-        let columns = HabitDays.weeks(weeks)
-        HStack(alignment: .top, spacing: Theme.dayGap) {
-            ForEach(columns.indices, id: \.self) { column in
-                VStack(spacing: Theme.dayGap) {
-                    ForEach(0..<7, id: \.self) { row in
-                        if let day = columns[column][row] {
-                            let entry = journal[HabitDays.key(day)]
-                            Button { pick(day) } label: {
-                                DaySquare(level: level(entry))
-                                    .overlay {
-                                        if Calendar.current.isDate(day, inSameDayAs: picked) {
-                                            RoundedRectangle(cornerRadius: Theme.dayRadius, style: .continuous).strokeBorder(Theme.text, lineWidth: 1)
-                                        }
-                                    }
-                            }
-                            .buttonStyle(.plain)
-                            .help("\(day.formatted(.dateTime.day().month(.abbreviated).locale(Format.locale)))\(entry.map { " · " + MoodButton.title($0.mood) } ?? "")")
-                        } else {
-                            Color.clear.frame(width: Theme.dayCell, height: Theme.dayCell)
+        DayGrid(weeks: weeks) { day in
+            let entry = journal[HabitDays.key(day)]
+            Button { pick(day) } label: {
+                DaySquare(level: level(entry))
+                    .overlay {
+                        if Calendar.current.isDate(day, inSameDayAs: picked) {
+                            RoundedRectangle(cornerRadius: Theme.dayRadius, style: .continuous).strokeBorder(Theme.text, lineWidth: 1)
+                        } else if Calendar.current.isDateInToday(day) {
+                            RoundedRectangle(cornerRadius: Theme.dayRadius, style: .continuous).strokeBorder(Theme.accent, lineWidth: 1)
                         }
                     }
-                }
             }
+            .buttonStyle(.plain)
+            .help("\(day.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).locale(Format.locale)))\(entry.map { " · " + ($0.mood > 0 ? MoodButton.title($0.mood) : L("yazıldı", "written")) } ?? "")")
         }
-        .padding(.leading, HabitGrid.labelColumn)
     }
 
     /// Written without a mood: the lightest; then darker the better the day.
@@ -542,8 +496,6 @@ struct KomutaBudgetPage: View {
                          detail: L("\(entries.filter { !$0.income }.count) harcama", "\(entries.filter { !$0.income }.count) payments")) {}
                 StatTile(label: L("Kalan", "Left"), value: Format.money(income - spent, store.currency), detail: "",
                          valueColor: income - spent < 0 ? Theme.warning.mark : Theme.text) {}
-                StatTile(label: L("Sabit giderler", "Fixed costs"), value: Format.money(store.fixedMonthly, store.currency),
-                         detail: L("Yaklaşan tarihlerden", "From your dates")) {}
             }
             KomutaMasonry(items: ["categories", "entries"], most: 2) { card in
                 if card == "categories" {

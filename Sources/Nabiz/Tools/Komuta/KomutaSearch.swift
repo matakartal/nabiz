@@ -107,10 +107,6 @@ enum KomutaSearch {
             list.append(KomutaHit(id: "goal:\(goal.id)", section: .life, symbol: "target", title: goal.title,
                                   detail: Format.percent(goal.fraction(life.value(goal)))) { state.go(.goals) })
         }
-        for date in life.dates where found(date.title) {
-            list.append(KomutaHit(id: "date:\(date.id)", section: .life, symbol: date.kind.symbol, title: date.title,
-                                  detail: CompanyDates.text(date.next())) { state.go(.dates) })
-        }
         for (key, day) in life.journal.sorted(by: { $0.key > $1.key }) where found(day.text) {
             list.append(KomutaHit(id: "journal:\(key)", section: .life, symbol: "book.closed", title: day.text, detail: key) { state.go(.journal) })
         }

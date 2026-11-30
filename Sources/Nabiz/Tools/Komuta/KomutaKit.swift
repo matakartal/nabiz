@@ -92,10 +92,11 @@ struct KomutaMasonry<Item: Hashable, Content: View>: View {
     let items: [Item]
     var most = 4
     @ViewBuilder let content: (Item) -> Content
-    @State private var width: CGFloat = 0
+    /// Columns that fit, kept rather than the width so a window being resized lays the cards out again only when the
+    /// count changes, not on every pixel.
+    @State private var fit = 0
 
     var body: some View {
-        let fit = Int((width + Theme.Spacing.s) / (Theme.komutaColumn + Theme.Spacing.s))
         let count = max(1, min(most, fit, items.count))
         HStack(alignment: .top, spacing: Theme.Spacing.s) {
             ForEach(0..<count, id: \.self) { column in
@@ -106,21 +107,21 @@ struct KomutaMasonry<Item: Hashable, Content: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: Int.self) { Int(($0.size.width + Theme.Spacing.s) / (Theme.komutaColumn + Theme.Spacing.s)) } action: { fit = $0 }
     }
 }
 
 /// The overview's numbers: four in a row, two by two when the window is narrow.
 struct KomutaTiles<Content: View>: View {
     @ViewBuilder var content: () -> Content
-    @State private var width: CGFloat = 0
+    /// Four in a row: kept as a yes or no, so resizing redraws the tiles only when it flips.
+    @State private var wide = false
 
     var body: some View {
-        let count = width >= Theme.komutaTile * 4 + Theme.Spacing.s * 3 ? 4 : 2
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Spacing.s), count: count), spacing: Theme.Spacing.s) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Spacing.s), count: wide ? 4 : 2), spacing: Theme.Spacing.s) {
             content()
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= Theme.komutaTile * 4 + Theme.Spacing.s * 3 } action: { wide = $0 }
     }
 }
 
