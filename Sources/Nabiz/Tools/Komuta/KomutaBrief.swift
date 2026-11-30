@@ -1,137 +1,242 @@
 // Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
 import SwiftUI
 
-/// The day in two or three sentences at the top of Komuta's overview: built from what Komuta already knows (meetings,
-/// what's due, habits, reading, the Mac), and, when Apple's on-device model is there and turned on, written up by it
-/// in plain words. Nothing leaves the Mac: no other model is ever asked.
+/// The day in one to three plain sentences under Komuta's greeting, as a person would say it: "Sport and your reading
+/// are still to do today." Written from what Komuta already knows, never by a model, so it is always true. It says
+/// what, not which: e-mails, accounts and numbers stay in the cards below it.
 @MainActor
-@Observable
-final class KomutaBrief {
-    static let shared = KomutaBrief()
-    private(set) var text = ""
-    /// Written by the on-device model (otherwise the facts as they are).
-    private(set) var byModel = false
-    private(set) var writing = false
-    @ObservationIgnored private var factsKey = ""
-    @ObservationIgnored private var writtenAt: Date?
-    @ObservationIgnored private var task: Task<Void, Never>?
+enum KomutaBrief {
+    /// At most this many sentences, most pressing first.
+    static let limit = 3
 
-    /// Builds the brief again when the facts changed, at most every ten minutes unless asked (`force`).
-    func refresh(monitor: Monitor, force: Bool = false) {
-        guard Prefs.bool(Prefs.komutaBrief) else { text = ""; return }
-        let facts = Self.facts(monitor: monitor)
-        let key = facts.joined(separator: "|")
-        let fresh = writtenAt.map { Date().timeIntervalSince($0) < 600 } ?? false
-        guard force || key != factsKey || !fresh else { return }
-        factsKey = key
-        writtenAt = Date()
-        text = facts.isEmpty ? L("Bugün için dikkat isteyen bir şey yok.", "Nothing needs you today.") : facts.joined(separator: " ")
-        byModel = false
-        guard !facts.isEmpty, Prefs.bool(Prefs.komutaBriefModel), OnDeviceAI.problem == nil else { return }
-        task?.cancel()
-        writing = true
-        let request = AIRequest(engine: .onDevice, system: Self.system, prompt: facts.map { "- " + $0 }.joined(separator: "\n"))
-        task = Task { [weak self] in
-            var written = ""
-            do {
-                for try await progress in AIRunner.stream(request) { written = progress.text }
-            } catch {
-                written = ""
-            }
-            guard let self, !Task.isCancelled else { return }
-            writing = false
-            let clean = written.trimmingCharacters(in: .whitespacesAndNewlines)
-            // A short, plain answer only; anything odd keeps the facts as they are.
-            if !clean.isEmpty, clean.count < 600, !clean.contains("```") {
-                text = clean
-                byModel = true
-            }
-        }
-    }
-
-    private static var system: String {
-        L("""
-        Kullanıcının bugününü 2-3 kısa cümleyle, sıcak ve sade bir dille özetle. Yalnızca verilen bilgileri kullan, \
-        yeni bilgi ekleme, liste yapma, selam verme. Önce saatli şeyleri, sonra yaklaşan işleri söyle. Türkçe yaz.
-        """, """
-        Sum up the user's day in 2-3 short, warm, plain sentences. Use only the facts given: add nothing, no lists, \
-        no greeting. Say timed things first, then what's due. Write in English.
-        """)
-    }
-
-    /// What the brief is built from, most pressing first, each a short sentence.
-    static func facts(monitor: Monitor, now: Date = Date()) -> [String] {
-        var list: [String] = []
+    /// The sentences for now: a meeting, to-dos, a company's work, the Mac when it's serious, habits and reading
+    /// left, an AI limit running out, the Mac when it wants a look. With none of those, a calm line.
+    static func lines(monitor: Monitor, now: Date = Date()) -> [String] {
         let calendar = Calendar.current
+        var list: [String] = []
+
         let agenda = CalendarAgenda.shared
         if Prefs.bool(Prefs.calendarEnabled), agenda.authorized {
             let today = agenda.upcoming.filter { !$0.allDay && calendar.isDateInToday($0.start) && $0.end > now }
             if let first = today.first {
-                let time = first.start.formatted(date: .omitted, time: .shortened)
-                list.append(today.count == 1 ? L("Bugün bir toplantın var: \(time)'te \(first.title).", "One meeting today: \(first.title) at \(time).")
-                    : L("Bugün \(today.count) toplantın var; ilki \(time)'te: \(first.title).", "\(today.count) meetings today; the first at \(time): \(first.title)."))
+                list.append(meeting(title: first.title, start: first.start, now: now, more: today.count - 1))
             }
         }
+
         let todos = NoteStore.shared.dueTodos(now: now)
-        if !todos.isEmpty {
-            let names = todos.prefix(3).map(\.meta.title).joined(separator: ", ")
+        if let first = todos.first {
             let late = todos.filter { TodoDates.overdue($0.meta, now: now) && !TodoDates.isToday($0.meta, now: now) }.count
-            list.append(L("Bugünkü yapılacakların (\(todos.count)): \(names)" + (late > 0 ? "; \(late) tanesi gecikmiş." : "."),
-                          "To-dos for today (\(todos.count)): \(names)" + (late > 0 ? "; \(late) late." : ".")))
+            list.append(self.todos(count: todos.count, late: late, first: first.meta.title))
         }
-        for notice in CompanyStore.shared.notices.prefix(2) {
-            let company = CompanyStore.shared.company(notice.company)?.name ?? ""
-            list.append(L("\(company): \(notice.title), \(CompanyDates.text(notice.due)).", "\(company): \(notice.title), \(CompanyDates.text(notice.due))."))
+
+        let companies = CompanyStore.shared
+        if let notice = companies.notices.first {
+            list.append(company(name: companies.company(notice.company)?.name, title: notice.title, due: CompanyDates.text(notice.due, now: now)))
         }
+
+        let mac = monitor.advice.filter { $0.kind.isAboutMac && $0.level >= .warning }
+        if let serious = mac.first(where: { $0.level == .danger }) { list.append(self.mac(serious.title)) }
+
         let habits = HabitStore.shared
-        if !habits.habits.isEmpty {
-            let done = habits.doneToday()
-            if done < habits.habits.count {
-                let left = habits.habits.filter { !$0.done(on: habits.today) }.map(\.title).joined(separator: ", ")
-                list.append(L("Alışkanlıklardan kalan: \(left).", "Habits still to do: \(left)."))
+        let left = habits.habits.filter { !$0.done(on: habits.today) }.map(\.title)
+        let reading = ReadingStore.shared
+        let plan = reading.active.first { $0.book != nil }
+        if let line = life(habitsLeft: left, readingLeft: plan != nil && !reading.readToday) { list.append(line) }
+
+        if let burn = AILimitsStore.shared.burning.first, let runway = burn.limit.pace?.runway {
+            list.append(aiBurn(provider: burn.status.provider.shortName, runsOut: now.addingTimeInterval(runway), now: now))
+        }
+
+        if let look = mac.first(where: { $0.level == .warning }), !mac.contains(where: { $0.level == .danger }) {
+            list.append(self.mac(look.title))
+        }
+
+        if list.isEmpty {
+            return [calm(habitsDone: !habits.habits.isEmpty && left.isEmpty, readingDone: plan != nil && reading.readToday)]
+        }
+        return Array(list.prefix(limit))
+    }
+
+    // MARK: Sentences
+
+    /// "14:00'te Tasarım incelemesi var, ardından 2 etkinlik daha." / "Design review at 2:00 PM, then 2 more."
+    static func meeting(title: String, start: Date, now: Date, more: Int) -> String {
+        let then = more > 0 ? L(", ardından \(more) etkinlik daha.", ", then \(more) more.") : "."
+        if start <= now { return L("Şu an sürüyor: \(title)", "On now: \(title)") + then }
+        let time = clock(start)
+        return L("\(time)'\(locative(start)) \(title) var", "\(title) at \(time)") + then
+    }
+
+    /// "Bugün 3 işin var, 1 tanesi gecikmiş." / "Bugün bir işin var: Faturayı öde."
+    static func todos(count: Int, late: Int, first: String) -> String {
+        if count == 1 {
+            return late > 0 ? L("Gecikmiş bir işin var: \(first).", "One late to-do: \(first).")
+                : L("Bugün bir işin var: \(first).", "One to-do today: \(first).")
+        }
+        let tail = late == count ? L(", hepsi gecikmiş.", ", all late.")
+            : late > 0 ? L(", \(late) tanesi gecikmiş.", ", \(late) late.") : "."
+        return L("Bugün \(count) işin var", "\(count) to-dos today") + tail
+    }
+
+    /// "Finqt Veri için KDV beyannamesi: yarın." / "Finqt Veri: VAT return, tomorrow."
+    static func company(name: String?, title: String, due: String) -> String {
+        guard let name, !name.isEmpty else { return "\(title): \(due)." }
+        return L("\(name) için \(title): \(due).", "\(name): \(title), \(due).")
+    }
+
+    /// "Mac'ine bir göz at: Disk dolmak üzere."
+    static func mac(_ title: String) -> String {
+        L("Mac'ine bir göz at: \(title).", "Have a look at your Mac: \(title).")
+    }
+
+    /// "Bugün Spor ve okuman kaldı." / "Still to do today: Sport and your reading." Nil when nothing is left.
+    static func life(habitsLeft: [String], readingLeft: Bool) -> String? {
+        let items = habitsLeft + (readingLeft ? [L("okuman", "your reading")] : [])
+        guard !items.isEmpty else { return nil }
+        let joined = items.formatted(.list(type: .and).locale(Format.locale))
+        return L("Bugün \(joined) kaldı.", "Still to do today: \(joined).")
+    }
+
+    /// "Claude kullanımın hızlı gidiyor; bu hızla Çarşamba sabahı, sıfırlanmadan önce biter."
+    static func aiBurn(provider: String, runsOut: Date, now: Date, calendar: Calendar = .current) -> String {
+        let when = when(runsOut, now: now, calendar: calendar)
+        return L("\(provider) kullanımın hızlı gidiyor; bu hızla \(when), sıfırlanmadan önce biter.",
+                 "Your \(provider) use is running fast: at this pace it runs out \(when), before it resets.")
+    }
+
+    /// "Bugünkü alışkanlıkların ve okuman tamam; seni bekleyen başka bir şey yok." or "Bugün seni bekleyen bir şey yok."
+    static func calm(habitsDone: Bool, readingDone: Bool) -> String {
+        switch (habitsDone, readingDone) {
+        case (true, true): L("Bugünkü alışkanlıkların ve okuman tamam; seni bekleyen başka bir şey yok.",
+                             "Today's habits and reading are done; nothing else is waiting for you.")
+        case (true, false): L("Bugünkü alışkanlıkların tamam; seni bekleyen başka bir şey yok.",
+                              "Today's habits are done; nothing else is waiting for you.")
+        case (false, true): L("Bugünkü okuman tamam; seni bekleyen başka bir şey yok.",
+                              "Today's reading is done; nothing else is waiting for you.")
+        case (false, false): L("Bugün seni bekleyen bir şey yok.", "Nothing is waiting for you today.")
+        }
+    }
+
+    // MARK: Time in words
+
+    /// When something happens, as said aloud: "bir saat içinde", "3 saat içinde", "bu akşam", "yarın sabah",
+    /// "Çarşamba sabahı", "5 gün içinde". The small hours belong to the night before: 02:00 on Wednesday is
+    /// Tuesday night.
+    static func when(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        let left = date.timeIntervalSince(now)
+        if left < 3600 { return L("bir saat içinde", "within the hour") }
+        if left < 6 * 3600 {
+            let hours = Int(left / 3600)
+            return L("\(hours) saat içinde", "in \(hours) hours")
+        }
+        let shift: TimeInterval = -5 * 3600
+        let day = calendar.startOfDay(for: date.addingTimeInterval(shift))
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now.addingTimeInterval(shift)), to: day).day ?? 0
+        let part = DayPart(hour: calendar.component(.hour, from: date))
+        switch days {
+        case 0: return part.today
+        case 1: return part.tomorrow
+        case 2...6:
+            let weekday = day.formatted(Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).weekday(.wide).locale(Format.locale))
+            return part.on(weekday)
+        default: return L("\(days) gün içinde", "in \(days) days")
+        }
+    }
+
+    /// Morning, afternoon, evening or night, and how each is said with today, tomorrow or a weekday.
+    enum DayPart {
+        case morning, afternoon, evening, night
+
+        init(hour: Int) {
+            switch hour {
+            case 5..<12: self = .morning
+            case 12..<18: self = .afternoon
+            case 18..<23: self = .evening
+            default: self = .night
             }
         }
-        let reading = ReadingStore.shared
-        if let plan = reading.active.first, !reading.readToday, let book = plan.book {
-            list.append(L("Bugünkü okuman: \(reading.label(book)).", "Today's reading: \(reading.label(book))."))
+
+        var today: String {
+            switch self {
+            case .morning: L("bu sabah", "this morning")
+            case .afternoon: L("bu öğleden sonra", "this afternoon")
+            case .evening: L("bu akşam", "this evening")
+            case .night: L("bu gece", "tonight")
+            }
         }
-        if let worst = monitor.advice.first(where: { $0.level >= .warning }) {
-            list.append(L("Mac: \(worst.title).", "Mac: \(worst.title)."))
+
+        var tomorrow: String {
+            switch self {
+            case .morning: L("yarın sabah", "tomorrow morning")
+            case .afternoon: L("yarın öğleden sonra", "tomorrow afternoon")
+            case .evening: L("yarın akşam", "tomorrow evening")
+            case .night: L("yarın gece", "tomorrow night")
+            }
         }
-        return list
+
+        /// "Çarşamba sabahı" / "Wednesday morning".
+        func on(_ weekday: String) -> String {
+            switch self {
+            case .morning: L("\(weekday) sabahı", "\(weekday) morning")
+            case .afternoon: L("\(weekday) öğleden sonra", "\(weekday) afternoon")
+            case .evening: L("\(weekday) akşamı", "\(weekday) evening")
+            case .night: L("\(weekday) gecesi", "\(weekday) night")
+            }
+        }
+    }
+
+    /// "14:00" / "2:00 PM".
+    static func clock(_ date: Date, calendar: Calendar = .current) -> String {
+        date.formatted(Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).hour().minute().locale(Format.locale))
+    }
+
+    /// The Turkish "at" ending for a clock time, by the last number said aloud: 14:00 "on dört" → "te",
+    /// 16:00 "on altı" → "da", 9:30 "dokuz otuz" → "da", 12:00 "on iki" → "de", 0:00 "sıfır" → "da".
+    static func locative(_ date: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        let minute = parts.minute ?? 0
+        return locative(spoken: minute == 0 ? parts.hour ?? 0 : minute)
+    }
+
+    /// The ending after a number from 0 to 59: by the vowel of its last word (back a ı o u → a, front e i ö ü → e)
+    /// and whether that word ends in a hard consonant (ç f h k p s ş t → t, else d).
+    static func locative(spoken number: Int) -> String {
+        let units = ["da", "de", "de", "te", "te", "te", "da", "de", "de", "da"]  // sıfır, bir, iki, üç, dört, beş, altı, yedi, sekiz, dokuz
+        let tens = ["da", "da", "de", "da", "ta", "de"]  // —, on, yirmi, otuz, kırk, elli
+        let n = abs(number) % 60
+        return n % 10 != 0 || n == 0 ? units[n % 10] : tens[n / 10]
     }
 }
 
-/// The brief on the overview: a line of sparkles, the sentences, and refresh.
-struct KomutaBriefCard: View {
+extension AdviceKind {
+    /// About the Mac itself, not AI limits, code waiting to be pushed or developer leftovers.
+    var isAboutMac: Bool { ![.aiBurn, .unpushed, .devCleanup, .rust, .notarize].contains(self) }
+}
+
+/// The overview's greeting: the page header with the date, and under it, lined up with the title, the day in a few
+/// sentences. With the brief turned off, the header says how many things need you instead.
+struct KomutaGreeting: View {
+    let title: String
+    let date: String
+    let count: Int
     let monitor: Monitor
-    private let brief = KomutaBrief.shared
+    @AppStorage(Prefs.komutaBrief) private var brief = true
 
     var body: some View {
-        if !brief.text.isEmpty {
-            HStack(alignment: .top, spacing: Theme.Spacing.s) {
-                Image(systemName: "sparkles").font(Theme.body).foregroundStyle(Theme.accent)
-                    .frame(width: Theme.menuIcon)
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text(verbatim: brief.text).font(Theme.body).foregroundStyle(Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    if brief.byModel || brief.writing {
-                        HStack(spacing: Theme.Spacing.xs) {
-                            if brief.writing { ProgressView().controlSize(.mini) }
-                            Text(brief.writing ? L("Cihaz içi model yazıyor…", "The on-device model is writing…")
-                                 : L("Cihaz içi model yazdı · bu Mac'ten çıkmadı", "Written by the on-device model · never left this Mac"))
-                                .font(Theme.small).foregroundStyle(Theme.textMuted)
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
-                BarButton(symbol: "arrow.clockwise", help: L("Özeti yenile", "Refresh the brief")) { brief.refresh(monitor: monitor, force: true) }
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            ShellPageHeader(symbol: KomutaPage.overview.symbol, title: title, subtitle: brief ? date : "\(date) · \(need)")
+            if brief {
+                Text(verbatim: KomutaBrief.lines(monitor: monitor).joined(separator: " "))
+                    .font(Theme.body).foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, Theme.settingsHeaderIcon + Theme.Spacing.m)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(Theme.Spacing.m)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.track, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline) }
         }
+    }
+
+    private var need: String {
+        count == 0 ? L("her şey yolunda", "all is well")
+            : L("\(count) şey dikkat istiyor", "\(count) \(count == 1 ? "thing needs" : "things need") you")
     }
 }

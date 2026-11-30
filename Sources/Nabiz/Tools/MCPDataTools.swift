@@ -220,8 +220,7 @@ extension MCPTools {
         var result: [String: Any] = ["now": local(now), "time_zone": TimeZone.current.identifier,
                                      "weekday": now.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "en_US")))]
         if let monitor = SettingsWindow.monitor {
-            let facts = KomutaBrief.facts(monitor: monitor, now: now)
-            if !facts.isEmpty { result["brief"] = facts }
+            result["brief"] = KomutaBrief.lines(monitor: monitor, now: now)
         }
         var needs: [String: Any] = [:]
         let companies = CompanyStore.shared

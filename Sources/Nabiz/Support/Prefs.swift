@@ -249,9 +249,8 @@ enum Prefs {
     static let komutaDock = "komutaDock"
     static let komutaMorning = "komutaMorning"
     static let komutaMorningDay = "komutaMorningDay"
-    /// Komuta's brief at the top of the overview, written up by the on-device model, and the Sunday report note.
+    /// Komuta's brief under the overview's greeting, and the Sunday report note.
     static let komutaBrief = "komutaBrief"
-    static let komutaBriefModel = "komutaBriefModel"
     static let komutaWeekly = "komutaWeekly"
     // Dictation: ⌃⌥D (off until turned on), and its language ("system", "tr", "en").
     static let dictationHotkey = "dictationHotkey"
@@ -420,7 +419,7 @@ enum Prefs {
             aiAsk: true, aiEngine: "onDevice", aiHistory: true, aiHotkey: true, aiChatHotkey: true, aiClaudeSessions: true, aiAutoArchiveDays: 7, aiNotify: true, aiSuggest: true, aiWebSearch: true, aiReadsMac: false, aiInstructions: "", showInDock: false, seenVersion: "",
         ])
         defaults.register(defaults: [showClaudeSessions: true, claudeSessionNotify: true, claudeUsage: true, "expanded.claudeCode": true, barClaudeCost: false])
-        defaults.register(defaults: [komutaDock: true, komutaMorning: false, komutaBrief: true, komutaBriefModel: true, komutaWeekly: false])
+        defaults.register(defaults: [komutaDock: true, komutaMorning: false, komutaBrief: true, komutaWeekly: false])
         defaults.register(defaults: [showPositions: true, "expanded.positions": true, hyperliquidAddress: "", liquidationAlerts: true])
         AdviceKind.registerDefaults()
     }

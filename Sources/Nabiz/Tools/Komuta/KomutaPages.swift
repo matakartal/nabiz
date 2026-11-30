@@ -32,8 +32,7 @@ struct KomutaOverview: View {
         let todos = NoteStore.shared.dueTodos()
         let count = attention.count + notices.count + todos.count
         KomutaScroll {
-            ShellPageHeader(symbol: KomutaPage.overview.symbol, title: greeting, subtitle: subtitle(count))
-            KomutaBriefCard(monitor: monitor)
+            KomutaGreeting(title: greeting, date: today, count: count, monitor: monitor)
             KomutaTiles {
                 macTile(attention)
                 habitsTile
@@ -73,13 +72,6 @@ struct KomutaOverview: View {
                 }
             }
         }
-        // The brief follows what changes, at most every ten minutes unless asked.
-        .task {
-            while !Task.isCancelled {
-                KomutaBrief.shared.refresh(monitor: monitor)
-                try? await Task.sleep(for: .seconds(60))
-            }
-        }
     }
 
     private var marketIDs: [String] { showMarkets ? watchedMarkets.split(separator: ",").map(String.init) : [] }
@@ -108,21 +100,16 @@ struct KomutaOverview: View {
         }
     }
 
-    private func subtitle(_ count: Int) -> String {
-        let date = Date().formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Format.locale))
-        let need = count == 0 ? L("her şey yolunda", "all is well")
-            : L("\(count) şey dikkat istiyor", "\(count) \(count == 1 ? "thing needs" : "things need") you")
-        return "\(date) · \(need)"
+    /// "30 Kasım Pazartesi".
+    private var today: String {
+        Date().formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Format.locale))
     }
 
     // MARK: Tiles
 
-    /// Advice about other things than the Mac itself: AI limits, code and developer leftovers.
-    private static let notMac: Set<AdviceKind> = [.aiBurn, .unpushed, .devCleanup, .rust, .notarize]
-
     /// "All good", "Have a look" or "Alert", from the worst thing the Mac reports about itself.
     private func macStatus(_ attention: [Advice]) -> (word: String, color: Color) {
-        switch attention.filter({ !Self.notMac.contains($0.kind) }).map(\.level).max() {
+        switch attention.filter(\.kind.isAboutMac).map(\.level).max() {
         case .danger?: (L("Dikkat", "Alert"), Theme.danger)
         case .warning?: (L("Göz at", "Have a look"), Theme.warning.mark)
         default: (L("Yolunda", "All good"), Theme.accent)

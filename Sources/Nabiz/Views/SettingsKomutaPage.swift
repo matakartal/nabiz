@@ -6,7 +6,6 @@ struct KomutaSettingsPage: View {
     @AppStorage(Prefs.komutaDock) private var dock = true
     @AppStorage(Prefs.komutaMorning) private var morning = false
     @AppStorage(Prefs.komutaBrief) private var brief = true
-    @AppStorage(Prefs.komutaBriefModel) private var briefModel = true
     @AppStorage(Prefs.komutaWeekly) private var weekly = false
 
     var body: some View {
@@ -31,13 +30,11 @@ struct KomutaSettingsPage: View {
             }
             SettingsSection("komuta.brief") {
                 Toggle(L("Genel bakışta günün özeti", "The day's brief on the overview"), isOn: $brief)
-                Toggle(L("Apple'ın cihaz içi modeliyle yaz", "Written up by Apple's on-device model"), isOn: $briefModel)
-                    .disabled(!brief)
                 Toggle(L("Pazar akşamı haftalık raporu bildir", "Tell me on Sunday evening the weekly report is ready"), isOn: $weekly)
                     .onChange(of: weekly) { KomutaWeeklyReminder.update() }
             } footer: {
-                Footnote(L("Özet; toplantılar, yaklaşan işler, alışkanlıklar, okuma ve Mac'ten kurulur. Cihaz içi model yoksa ya da kapalıysa olduğu gibi gösterilir; başka hiçbir modele gönderilmez.",
-                           "The brief is built from meetings, what's due, habits, reading and the Mac. Without the on-device model (or with it off) it shows as it is; it's never sent to any other model."))
+                Footnote(L("Selamın altında günün birkaç cümlesi: toplantılar, yapılacaklar, şirket işleri, alışkanlıklar, okuma, AI limitleri ve Mac.",
+                           "A few sentences about your day under the greeting: meetings, to-dos, company work, habits, reading, AI limits and the Mac."))
             }
             SettingsSection("komuta.companies") {
                 HStack {
