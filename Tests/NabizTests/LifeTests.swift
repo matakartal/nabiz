@@ -91,4 +91,25 @@ struct LifeTests {
         #expect(saved.goals.first?.target == 10)
         #expect(saved.entries.isEmpty && saved.journal.isEmpty)
     }
+
+    @Test func goalsKnowIfTheyAreOnTime() {
+        let now = date(2026, 11, 30)
+        var books = LifeGoal(title: "Books")
+        books.target = 24
+        books.created = date(2026, 1, 1)
+        books.due = date(2026, 12, 31)
+        // 22 in 11 months: two more in a month is on time.
+        #expect(GoalProgress.state(books, value: 22, now: now, calendar: calendar) == .onTrack)
+        // 10 in 11 months: the rest would take most of a year.
+        if case .behind = GoalProgress.state(books, value: 10, now: now, calendar: calendar) {} else { Issue.record("expected behind") }
+        #expect(GoalProgress.state(books, value: 24, now: now, calendar: calendar) == .done)
+        // Nothing done yet: no pace to judge, but a week's share to aim for (14 left over 32 days).
+        #expect(GoalProgress.state(books, value: 0, now: now, calendar: calendar) == .open)
+        #expect(GoalProgress.perWeek(books, value: 10, now: now, calendar: calendar) == 14.0 / 32 * 7)
+        books.due = date(2026, 11, 27)
+        #expect(GoalProgress.state(books, value: 10, now: now, calendar: calendar) == .overdue(days: 3))
+        #expect(GoalProgress.perWeek(books, value: 10, now: now, calendar: calendar) == nil)
+        books.due = nil
+        #expect(GoalProgress.state(books, value: 10, now: now, calendar: calendar) == .open)
+    }
 }

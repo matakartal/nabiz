@@ -8,57 +8,108 @@ struct KomutaGoalsPage: View {
     @State private var editing: LifeGoal?
 
     var body: some View {
+        let goals = sorted
         KomutaScroll {
             HStack(alignment: .center, spacing: Theme.Spacing.m) {
                 ShellPageHeader(symbol: KomutaPage.goals.symbol, title: KomutaPage.goals.title, subtitle: KomutaPage.goals.subtitle)
                 Button(L("Hedef ekle…", "Add a goal…")) { editing = LifeGoal(title: "") }
             }
-            if store.goals.isEmpty {
+            if goals.isEmpty {
                 KomutaEmpty(symbol: "target", title: L("Henüz hedef yok", "No goals yet"),
                             text: L("\"Yılda 24 kitap\", \"6 aylık acil durum fonu\" ya da bir alışkanlığın 100 günü: ilerlemeyi burada görürsün.",
                                     "\"24 books this year\", \"six months of savings\" or 100 days of a habit: see how far you've got here."),
                             button: L("Hedef ekle…", "Add a goal…")) { editing = LifeGoal(title: "") }
             } else {
-                KomutaMasonry(items: store.goals.map(\.id), most: 3) { id in
-                    if let goal = store.goals.first(where: { $0.id == id }) { GoalCard(goal: goal) { editing = goal } }
+                tiles(goals)
+                KomutaMasonry(items: goals.map(\.goal.id), most: 3) { id in
+                    if let item = goals.first(where: { $0.goal.id == id }) {
+                        GoalCard(goal: item.goal, value: item.value, state: item.state) { editing = item.goal }
+                    }
                 }
             }
         }
         .sheet(item: $editing) { GoalSheet(goal: $0) }
     }
+
+    private typealias Item = (goal: LifeGoal, value: Double, state: GoalProgress)
+
+    /// Late and behind first, then the rest by deadline (none last), finished ones at the end.
+    private var sorted: [Item] {
+        let items: [Item] = store.goals.map { goal in
+            let value = store.value(goal)
+            return (goal, value, GoalProgress.state(goal, value: value))
+        }
+        func rank(_ state: GoalProgress) -> Int {
+            switch state {
+            case .overdue: 0
+            case .behind: 1
+            case .done: 3
+            default: 2
+            }
+        }
+        return items.enumerated().sorted { lhs, rhs in
+            let (l, r) = (lhs.element, rhs.element)
+            if rank(l.state) != rank(r.state) { return rank(l.state) < rank(r.state) }
+            if l.goal.due != r.goal.due { return (l.goal.due ?? .distantFuture) < (r.goal.due ?? .distantFuture) }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    @ViewBuilder
+    private func tiles(_ goals: [Item]) -> some View {
+        let active = goals.filter { $0.state != .done }
+        let late = goals.filter { $0.state.needsAttention }
+        let done = goals.count - active.count
+        let average = active.isEmpty ? 1 : active.map { $0.goal.fraction($0.value) }.reduce(0, +) / Double(active.count)
+        let next = active.compactMap { item in item.goal.due.map { (item.goal.title, $0) } }.min { $0.1 < $1.1 }
+        KomutaTiles {
+            StatTile(label: L("Süren", "Going"), value: "\(active.count)", detail: L("ortalama \(Format.percent(average))", "\(Format.percent(average)) on average")) {}
+            StatTile(label: L("Geride", "Behind"), value: "\(late.count)", detail: late.first?.goal.title ?? L("hepsi yolunda", "all on track"),
+                     valueColor: late.isEmpty ? Theme.text : Theme.warning.mark) {}
+            StatTile(label: L("En yakın son tarih", "Next deadline"), value: next.map { GoalCard.shortDue($0.1) } ?? "–", detail: next?.0 ?? "") {}
+            StatTile(label: L("Tamamlanan", "Done"), value: "\(done)", detail: L("\(goals.count) hedeften", "of \(goals.count) goals"),
+                     valueColor: done > 0 ? Theme.accent : Theme.text) {}
+        }
+    }
 }
 
-/// A goal: how far, how much is left, and by when; +1 and Edit for one you move yourself.
+/// A goal: how far, how much is left, and by when; whether it's on time and what a week takes; +1 and Edit for one
+/// you move yourself.
 private struct GoalCard: View {
     let goal: LifeGoal
+    let value: Double
+    let state: GoalProgress
     let edit: () -> Void
     private let store = LifeStore.shared
 
     var body: some View {
-        let value = store.value(goal)
         let fraction = goal.fraction(value)
-        KomutaCard(goal.title, summary: Format.percent(fraction), summaryColor: fraction >= 1 ? Theme.accent : Theme.textMuted) {
+        let tint = state == .done ? Theme.accent : state.needsAttention ? Theme.warning.mark : Theme.textMuted
+        KomutaCard(goal.title, summary: state == .done ? L("Tamamlandı", "Done") : Format.percent(fraction), summaryColor: tint) {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                MeterBar(value: fraction, fill: Theme.accent)
+                MeterBar(value: fraction, fill: state.needsAttention ? Theme.warning.mark : Theme.accent)
                     .frame(height: Theme.meter)
-                HStack {
-                    Text(verbatim: "\(Self.number(value)) / \(Self.number(goal.target)) \(goal.unit)")
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: "\(Self.number(value)) / \(Self.number(goal.target)) \(unit)")
                         .font(Theme.bodyStrong).monospacedDigit().foregroundStyle(Theme.text)
-                    Spacer(minLength: 0)
-                    if let due = goal.due {
-                        Text(verbatim: Self.dueText(due)).font(Theme.small).foregroundStyle(Theme.textMuted)
+                    Spacer(minLength: Theme.Spacing.s)
+                    if let due = goal.due, state != .done {
+                        Text(verbatim: Self.dueText(due)).font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
                     }
                 }
-                if let pace = pace(value) {
-                    Text(verbatim: pace).font(Theme.small).foregroundStyle(Theme.textMuted)
+                if let line = statusLine {
+                    Text(verbatim: line).font(Theme.small).monospacedDigit().foregroundStyle(state.needsAttention || state == .done ? tint : Theme.textMuted)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.horizontal, Theme.menuInset)
             .padding(.vertical, Theme.Spacing.xs)
             HStack(spacing: Theme.Spacing.m) {
-                if goal.habit == nil {
+                if state == .done {
+                    EmptyView()
+                } else if goal.habit == nil {
                     InlineButton("+1") { store.bump(goal.id) }
-                    InlineButton("−1") { store.bump(goal.id, by: -1) }
+                    if value > 0 { InlineButton("−1") { store.bump(goal.id, by: -1) } }
                 } else {
                     Text(L("alışkanlıktan sayılır", "counted from the habit")).font(Theme.small).foregroundStyle(Theme.textMuted)
                 }
@@ -70,18 +121,47 @@ private struct GoalCard: View {
         }
     }
 
-    /// "At this pace, done in 3 weeks" once there's a date and a start.
-    private func pace(_ value: Double) -> String? {
-        guard let due = goal.due, value > 0, value < goal.target else { return nil }
-        let days = max(Date().timeIntervalSince(goal.created) / 86_400, 1)
-        let perDay = value / days
-        let left = (goal.target - value) / perDay
-        guard let finish = Calendar.current.date(byAdding: .day, value: Int(left.rounded(.up)), to: Date()) else { return nil }
-        return finish <= due ? L("Bu hızla zamanında biter", "On track at this pace")
-            : L("Bu hızla \(finish.formatted(.dateTime.day().month(.abbreviated).locale(Format.locale))) biter", "At this pace, done \(finish.formatted(.dateTime.day().month(.abbreviated).locale(Format.locale)))")
+    /// The unit, or "days" for a goal counted from a habit.
+    private var unit: String { goal.habit != nil && goal.unit.isEmpty ? L("gün", "days") : goal.unit }
+
+    /// "On track · 1.5 books a week is enough", "At this pace, done 12 Mar · 3 books a week to make it",
+    /// "3 days past the deadline", "10 books to go".
+    private var statusLine: String? {
+        let week = GoalProgress.perWeek(goal, value: value).map(rate)
+        switch state {
+        case .done:
+            return L("Hedefe ulaştın", "You made it")
+        case .overdue(let days):
+            let left = "\(Self.number(goal.target - value)) \(unit)".trimmingCharacters(in: .whitespaces)
+            return L("Son tarih \(days) gün önce geçti · \(left) kaldı", "Deadline passed \(days) \(days == 1 ? "day" : "days") ago · \(left) to go")
+        case .onTrack:
+            let pace = L("Bu hızla zamanında biter", "On track at this pace")
+            return week.map { pace + L(" · \($0) yeter", " · \($0) will do") } ?? pace
+        case .behind(let finish):
+            let date = finish.formatted(.dateTime.day().month(.abbreviated).year().locale(Format.locale))
+            let pace = L("Bu hızla \(date) biter", "At this pace, done \(date)")
+            return week.map { pace + L(" · yetişmesi için \($0)", " · \($0) to make it") } ?? pace
+        case .open:
+            if let week { return L("Yetişmesi için \(week)", "\(week) to make it") }
+            let left = "\(Self.number(max(goal.target - value, 0))) \(unit)".trimmingCharacters(in: .whitespaces)
+            return L("\(left) kaldı", "\(left) to go")
+        }
+    }
+
+    /// "haftada 2 kitap", or "ayda 1 aylık gider" when a week's share is under one.
+    private func rate(_ perWeek: Double) -> String {
+        let amount = perWeek < 1 ? perWeek * 30 / 7 : perWeek
+        let text = "\(Self.number(amount)) \(unit)".trimmingCharacters(in: .whitespaces)
+        return perWeek < 1 ? L("ayda \(text)", "\(text) a month") : L("haftada \(text)", "\(text) a week")
     }
 
     static func number(_ value: Double) -> String { Format.number(value, maxDigits: value.rounded() == value ? 0 : 1) }
+
+    /// "in 5 days" when it's close, otherwise "31 Dec".
+    static func shortDue(_ due: Date) -> String {
+        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: Calendar.current.startOfDay(for: due)).day ?? 0
+        return days <= 14 ? CompanyDates.text(due) : due.formatted(.dateTime.day().month(.abbreviated).locale(Format.locale))
+    }
 
     /// "in 5 days" when it's close, otherwise "due 31 Dec".
     static func dueText(_ due: Date) -> String {

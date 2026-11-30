@@ -33,6 +33,51 @@ struct LifeGoal: Codable, Identifiable, Hashable, Sendable {
     func fraction(_ value: Double) -> Double { target > 0 ? min(max(value / target, 0), 1) : 0 }
 }
 
+/// Where a goal stands against its deadline, worked out from how fast it has moved since it was set.
+enum GoalProgress: Equatable {
+    case done
+    /// No deadline, or nothing done yet to judge a pace by.
+    case open
+    case onTrack
+    /// At this pace it finishes on `finish`, after the deadline.
+    case behind(finish: Date)
+    /// The deadline has passed `days` days ago and it isn't done.
+    case overdue(days: Int)
+
+    var needsAttention: Bool {
+        switch self {
+        case .behind, .overdue: true
+        default: false
+        }
+    }
+
+    static func state(_ goal: LifeGoal, value: Double, now: Date = Date(), calendar: Calendar = .current) -> GoalProgress {
+        if goal.target > 0, value >= goal.target { return .done }
+        guard let due = goal.due else { return .open }
+        let today = calendar.startOfDay(for: now), dueDay = calendar.startOfDay(for: due)
+        if today > dueDay { return .overdue(days: calendar.dateComponents([.day], from: dueDay, to: today).day ?? 0) }
+        guard let finish = finish(goal, value: value, now: now, calendar: calendar) else { return .open }
+        return calendar.startOfDay(for: finish) <= dueDay ? .onTrack : .behind(finish: finish)
+    }
+
+    /// The day it would be done if it keeps moving as fast as it has since it was set. Nil before anything is done.
+    static func finish(_ goal: LifeGoal, value: Double, now: Date = Date(), calendar: Calendar = .current) -> Date? {
+        guard value > 0, value < goal.target else { return nil }
+        let days = max(now.timeIntervalSince(goal.created) / 86_400, 1)
+        let left = (goal.target - value) / (value / days)
+        guard left.isFinite, left < 365 * 100 else { return nil }
+        return calendar.date(byAdding: .day, value: Int(left.rounded(.up)), to: now)
+    }
+
+    /// How much a week it takes from now to make the deadline (counting today); nil without one, once done or late.
+    static func perWeek(_ goal: LifeGoal, value: Double, now: Date = Date(), calendar: Calendar = .current) -> Double? {
+        guard let due = goal.due, value < goal.target else { return nil }
+        let today = calendar.startOfDay(for: now), dueDay = calendar.startOfDay(for: due)
+        guard let days = calendar.dateComponents([.day], from: today, to: dueDay).day, days >= 0 else { return nil }
+        return (goal.target - value) / Double(days + 1) * 7
+    }
+}
+
 enum LifeRepeat: String, Codable, CaseIterable, Identifiable, Sendable {
     case none, monthly, yearly
 
@@ -392,14 +437,21 @@ final class LifeStore {
         let day: (Int) -> Date = { calendar.date(byAdding: .day, value: $0, to: now) ?? now }
         var books = LifeGoal(title: L("Yılda 24 kitap", "24 books this year"))
         books.target = 24
-        books.current = 14
+        books.current = 22
         books.unit = L("kitap", "books")
         books.due = calendar.date(from: DateComponents(year: calendar.component(.year, from: now), month: 12, day: 31))
         var fund = LifeGoal(title: L("Acil durum fonu", "Emergency fund"))
         fund.target = 6
         fund.current = 4
         fund.unit = L("aylık gider", "months of costs")
-        goals = [books, fund]
+        fund.created = day(-240)
+        fund.due = day(60)
+        books.created = calendar.date(from: DateComponents(year: calendar.component(.year, from: now), month: 1, day: 1)) ?? day(-300)
+        var run = LifeGoal(title: L("Yarı maraton", "Half marathon"))
+        run.target = 21
+        run.current = 21
+        run.unit = "km"
+        goals = [books, fund, run]
         var netflix = LifeDate(title: "Netflix", date: day(2))
         netflix.kind = .subscription
         netflix.repeats = .monthly
