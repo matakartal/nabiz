@@ -15,14 +15,14 @@ struct KomutaEditor: View {
                 state.go(.company(company.id))
             }
         case .company(let id):
-            CompanySheet(id: id)
+            CompanySheet(id: id, state: state)
         case .newProduct(let company):
             NameSheet(title: L("Yeni ürün", "New product"), placeholder: L("Ürünün adı (uygulama, site…)", "The product's name (an app, a site…)")) { name in
                 let product = store.addProduct(name, to: company)
                 state.go(.product(company, product.id))
             }
         case .product(let company, let id):
-            ProductSheet(company: company, id: id)
+            ProductSheet(company: company, id: id, state: state)
         case .link(let company, let id):
             LinkSheet(company: company, id: id)
         case .person(let company, let id):
@@ -41,6 +41,8 @@ struct KomutaSheet<Content: View>: View {
     var height: CGFloat = 320
     var canSave = true
     var delete: (() -> Void)?
+    /// Delete that asks first (deleting a whole company or product): the sheet closes only when it went ahead.
+    var deleteAsking: (() -> Bool)?
     let save: () -> Void
     @ViewBuilder var content: () -> Content
     @Environment(\.dismiss) private var dismiss
@@ -58,6 +60,10 @@ struct KomutaSheet<Content: View>: View {
                     Button(L("Sil", "Delete"), role: .destructive) {
                         delete()
                         dismiss()
+                    }
+                } else if let deleteAsking {
+                    Button(L("Sil…", "Delete…"), role: .destructive) {
+                        if deleteAsking() { dismiss() }
                     }
                 }
                 Spacer()
@@ -94,11 +100,13 @@ private struct NameSheet: View {
 
 private struct CompanySheet: View {
     let id: UUID
+    let state: KomutaState
     @State private var company = Company(name: "")
     private let store = CompanyStore.shared
 
     var body: some View {
-        KomutaSheet(title: L("Şirketi düzenle", "Edit company"), height: 600, canSave: !blank(company.name), save: {
+        KomutaSheet(title: L("Şirketi düzenle", "Edit company"), height: 660, canSave: !blank(company.name),
+                    deleteAsking: { KomutaFolders.deleteCompany(id, state: state) }, save: {
             let edited = company
             store.change(id) { $0 = edited }
         }) {
@@ -112,19 +120,37 @@ private struct CompanySheet: View {
                 TextField("MERSİS", text: $company.details.mersis)
                 TextField(L("Adres", "Address"), text: $company.details.address, axis: .vertical)
                 TextField("IBAN", text: $company.details.iban)
+                    .onChange(of: company.details.iban) { _, value in
+                        // Spaced as banks print it, the same as on a bank card.
+                        let spaced = IBAN.spaced(value)
+                        if spaced != value { company.details.iban = spaced }
+                    }
             } header: {
                 Text(L("Künye", "Details"))
             } footer: {
                 Text(L("Bu Mac'te şifreli durur; şirket sayfasında tek tıkla kopyalanır.", "Kept encrypted on this Mac; copied with one click on the company's page."))
             }
             Section {
+                LabeledContent(L("Belge klasörü", "Documents folder")) {
+                    HStack(spacing: Theme.Spacing.s) {
+                        Text(verbatim: company.documents.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? L("seçilmedi", "none"))
+                            .foregroundStyle(Theme.textMuted).lineLimit(1).truncationMode(.middle)
+                            .help(company.documents ?? "")
+                        Button(company.documents == nil ? L("Seç…", "Choose…") : L("Değiştir…", "Change…")) {
+                            if let path = KomutaFolders.pickFolder(message: L("Şirketin belgelerinin durduğu klasörü seç; dosyalar yerinde kalır.",
+                                                                              "Choose the folder the company's documents are in; the files stay where they are.")) {
+                                company.documents = path
+                            }
+                        }
+                    }
+                }
                 TextField(L("Takvimde aranacak kelime", "Word to look for in the calendar"), text: $company.meetingWord,
                           prompt: Text(verbatim: company.name))
             } header: {
-                Text(L("Toplantılar", "Meetings"))
+                Text(L("Belgeler ve toplantılar", "Documents and meetings"))
             } footer: {
-                Text(L("Başlığında bu kelime geçen takvim etkinlikleri şirketin toplantısı sayılır.",
-                       "Calendar events with this word in their title count as the company's meetings."))
+                Text(L("Dosyalar yerinde kalır. Başlığında bu kelime geçen takvim etkinlikleri şirketin toplantısı sayılır.",
+                       "Files stay where they are. Calendar events with this word in their title count as the company's meetings."))
             }
         }
         .onAppear { if let saved = store.company(id) { company = saved } }
@@ -134,11 +160,13 @@ private struct CompanySheet: View {
 private struct ProductSheet: View {
     let company: UUID
     let id: UUID
+    let state: KomutaState
     @State private var product = CompanyProduct(name: "")
     private let store = CompanyStore.shared
 
     var body: some View {
-        KomutaSheet(title: L("Ürünü düzenle", "Edit product"), height: 400, canSave: !blank(product.name), save: {
+        KomutaSheet(title: L("Ürünü düzenle", "Edit product"), height: 400, canSave: !blank(product.name),
+                    deleteAsking: { KomutaFolders.deleteProduct(id, in: company, state: state) }, save: {
             let edited = product
             store.changeProduct(id, in: company) { $0 = edited }
         }) {
@@ -150,7 +178,13 @@ private struct ProductSheet: View {
                 TextField(L("GitHub deposu", "GitHub repository"), text: $product.repo, prompt: Text(verbatim: L("sahip/depo", "owner/repo")))
                 TextField(L("Paket kimliği", "Bundle ID"), text: $product.bundleID, prompt: Text(verbatim: "com.ornek.uygulama"))
             } footer: {
-                Text(L("App Store ve GitHub verileri sıradaki adımda bunlarla bağlanacak.", "App Store and GitHub data will be linked with these in the next step."))
+                if !blank(product.repo) && product.repoPath == nil {
+                    Text(L("Depoyu sahip/depo diye ya da GitHub adresiyle yaz.", "Type the repository as owner/repo or its GitHub address."))
+                        .foregroundStyle(Theme.warning.mark)
+                } else {
+                    Text(L("Ürün sayfası bunlarla GitHub'ın sayfalarını ve App Store Connect'i açar.",
+                           "The product's page opens its GitHub pages and App Store Connect with these."))
+                }
             }
         }
         .onAppear { if let saved = store.product(id, in: company) { product = saved } }
@@ -214,7 +248,8 @@ private struct TaskSheet: View {
     private let store = CompanyStore.shared
 
     var body: some View {
-        KomutaSheet(title: L("Yapılacak", "To do"), height: 260, canSave: !blank(task.title), save: {
+        KomutaSheet(title: L("Yapılacak", "To do"), height: 260, canSave: !blank(task.title),
+                    delete: { store.change(company) { $0.tasks.removeAll { $0.id == id } } }, save: {
             var edited = task
             edited.due = hasDate ? date : nil
             store.change(company) { company in

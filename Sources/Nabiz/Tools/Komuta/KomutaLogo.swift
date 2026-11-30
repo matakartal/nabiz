@@ -4,29 +4,55 @@ import SwiftUI
 
 // MARK: - Logos
 
-/// A page header with the company's or product's logo in place of the symbol when it has one.
-struct KomutaLogoHeader: View {
+/// A page header with the company's or product's logo in place of the symbol when it has one. The logo is a menu
+/// (choose, find, remove), marked with a pencil under the pointer, so changing it doesn't take a button of its own.
+struct KomutaLogoHeader<Actions: View>: View {
     let symbol: String
     let logo: String?
     let title: String
     let subtitle: String
+    @ViewBuilder var logoMenu: () -> Actions
+    @State private var hovering = false
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
-            KomutaLogo(symbol: symbol, logo: logo, size: Theme.settingsHeaderIcon)
+            Menu { logoMenu() } label: {
+                KomutaLogo(symbol: symbol, logo: logo, size: Theme.settingsHeaderIcon)
+                    .overlay {
+                        if hovering {
+                            Image(systemName: "pencil")
+                                .font(Theme.bodyStrong)
+                                .foregroundStyle(.white)
+                                .frame(width: Theme.settingsHeaderIcon, height: Theme.settingsHeaderIcon)
+                                .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                        }
+                    }
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .onHover { hovering = $0 }
+            .help(L("Logoyu değiştir", "Change the logo"))
+            .accessibilityLabel(Text(L("Logo", "Logo")))
             VStack(alignment: .leading, spacing: Theme.Spacing.xs / 2) {
-                Text(verbatim: title).font(Theme.title).foregroundStyle(Theme.text)
+                Text(verbatim: title).font(Theme.title).foregroundStyle(Theme.text).lineLimit(1)
                 Text(verbatim: subtitle).font(Theme.small).foregroundStyle(Theme.textMuted).lineLimit(1)
+                    .help(subtitle)
             }
             Spacer()
         }
     }
 }
 
+/// A logo, or the symbol on the accent when there's none. Its corners are the window radius at the header's size and
+/// shrink with it, so a logo in a row is the same shape as the one in the header, only smaller.
 struct KomutaLogo: View {
     let symbol: String
     let logo: String?
     let size: CGFloat
+
+    private var corner: CGFloat { Theme.radius * size / Theme.settingsHeaderIcon }
 
     var body: some View {
         if let logo, let image = KomutaLogoCache.image(logo) {
@@ -35,14 +61,14 @@ struct KomutaLogo: View {
                 .interpolation(.high)
                 .aspectRatio(contentMode: .fit)
                 .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline) }
+                .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(Theme.hairline) }
         } else {
             Image(systemName: symbol)
-                .font(Theme.title)
+                .font(size < Theme.settingsHeaderIcon ? Theme.small : Theme.title)
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
         }
     }
 }

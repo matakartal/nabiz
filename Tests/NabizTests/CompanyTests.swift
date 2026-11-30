@@ -92,4 +92,64 @@ struct CompanyTests {
         for page in KomutaPage.fixed { #expect(KomutaPage(name: page.name) == page) }
         #expect(KomutaPage(name: "nothing") == nil)
     }
+
+    @Test func workIsInTheOrderToDoIt() {
+        var company = Company(name: "Acme")
+        company.tasks = [
+            CompanyTask(title: "undated first"),
+            CompanyTask(title: "next week", due: day(7)),
+            CompanyTask(title: "late", due: day(-2)),
+            CompanyTask(title: "undated second"),
+            CompanyTask(title: "done earlier", due: day(1), done: day(-3)),
+            CompanyTask(title: "done lately", done: day(-1)),
+        ]
+        #expect(company.sortedOpenTasks.map(\.title) == ["late", "next week", "undated first", "undated second"])
+        #expect(company.doneTasks.map(\.title) == ["done lately", "done earlier"])
+    }
+
+    @Test func quickCopiesListEachIBANOnceNamedByItsBank() {
+        var company = Company(name: "Acme")
+        #expect(company.quickCopies.isEmpty)
+        company.details.taxNumber = " 1234567890 "
+        company.details.taxOffice = "Kadıköy"
+        company.details.mersis = "0123456789000015"
+        company.details.iban = "tr630004600000000000000001"
+        company.facts = [
+            CompanyFact(kind: .bank, group: "Akbank · TRY", label: "IBAN", value: "TR63 0004 6000 0000 0000 0000 01"),
+            CompanyFact(kind: .bank, group: "Akbank · TRY", label: "SWIFT/BIC", value: "AKBKTRIS"),
+            CompanyFact(kind: .bank, group: "Wio · AED", label: "iban", value: "AE070331234567890123456"),
+            CompanyFact(kind: .account, group: "Apple", label: "IBAN", value: "not a bank"),
+        ]
+        let copies = company.quickCopies
+        #expect(copies.map(\.kind) == [.tax, .registry, .iban, .iban])
+        #expect(copies[0].value == "1234567890")
+        #expect(copies[0].note?.contains("Kadıköy") == true)
+        #expect(copies[2].label == "Akbank · TRY")
+        #expect(copies[3].label == "Wio · AED")
+        #expect(copies[3].value == "AE07 0331 2345 6789 0123 456")
+    }
+
+    @Test func detailsIBANIsCopiedWhenNoCardHasIt() {
+        var company = Company(name: "Acme")
+        company.details.iban = "TR630004600000000000000001"
+        #expect(company.quickCopies.map(\.label) == ["IBAN"])
+        #expect(company.quickCopies.first?.value == "TR63 0004 6000 0000 0000 0000 01")
+    }
+
+    @Test func repositoryIsReadHoweverItWasTyped() {
+        var product = CompanyProduct(name: "App")
+        for typed in ["acme/notes", "https://github.com/acme/notes", "github.com/acme/notes/pulls", "git@github.com:acme/notes.git", " acme/notes "] {
+            product.repo = typed
+            #expect(product.repoPath == "acme/notes", "\(typed)")
+        }
+        for typed in ["", "notes", "acme notes/x y"] {
+            product.repo = typed
+            #expect(product.repoPath == nil, "\(typed)")
+        }
+        product.repo = "acme/notes"
+        #expect(product.githubPages.map(\.url.absoluteString) == [
+            "https://github.com/acme/notes", "https://github.com/acme/notes/pulls", "https://github.com/acme/notes/issues",
+            "https://github.com/acme/notes/actions", "https://github.com/acme/notes/releases",
+        ])
+    }
 }

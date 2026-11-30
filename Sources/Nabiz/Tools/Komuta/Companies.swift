@@ -57,6 +57,46 @@ struct Company: Codable, Identifiable, Hashable, Sendable {
 
     var openTasks: [CompanyTask] { tasks.filter { $0.done == nil } }
 
+    /// Open work in the order to do it: by due date, the late ones first, work without a date last (as it was added).
+    var sortedOpenTasks: [CompanyTask] {
+        openTasks.enumerated().sorted { a, b in
+            switch (a.element.due, b.element.due) {
+            case let (x?, y?): x == y ? a.offset < b.offset : x < y
+            case (.some, nil): true
+            case (nil, .some): false
+            case (nil, nil): a.offset < b.offset
+            }
+        }.map(\.element)
+    }
+
+    /// Finished work, the latest first.
+    var doneTasks: [CompanyTask] {
+        tasks.filter { $0.done != nil }.sorted { ($0.done ?? .distantPast) > ($1.done ?? .distantPast) }
+    }
+
+    /// The values people ask for most (tax number, MERSİS, every IBAN), to copy from under the company's name. An IBAN
+    /// typed in the details and again on a bank card is listed once.
+    var quickCopies: [CompanyCopy] {
+        var list: [CompanyCopy] = []
+        let clean: (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if !clean(details.taxNumber).isEmpty {
+            let office = clean(details.taxOffice)
+            list.append(CompanyCopy(kind: .tax, label: L("Vergi no", "Tax number"), value: clean(details.taxNumber),
+                                    note: office.isEmpty ? nil : L("\(office) Vergi Dairesi", "Tax office: \(office)")))
+        }
+        if !clean(details.mersis).isEmpty { list.append(CompanyCopy(kind: .registry, label: "MERSİS", value: clean(details.mersis))) }
+        // The bank cards first, since they name the bank; the details' IBAN after them, unless a card already has it.
+        var ibans: Set<String> = []
+        for fact in facts where fact.kind == .bank && fact.label.uppercased() == "IBAN" && !clean(fact.value).isEmpty {
+            guard ibans.insert(IBAN.compact(fact.value)).inserted else { continue }
+            list.append(CompanyCopy(kind: .iban, label: fact.group.isEmpty ? "IBAN" : fact.group, value: IBAN.spaced(fact.value)))
+        }
+        if !clean(details.iban).isEmpty, ibans.insert(IBAN.compact(details.iban)).inserted {
+            list.append(CompanyCopy(kind: .iban, label: "IBAN", value: IBAN.spaced(details.iban)))
+        }
+        return list
+    }
+
     /// The word a calendar event's title must contain to count as this company's meeting.
     var meetingKey: String { meetingWord.trimmingCharacters(in: .whitespaces).isEmpty ? name : meetingWord }
 }
@@ -88,6 +128,16 @@ struct CompanyDetails: Codable, Hashable, Sendable {
          ("MERSİS", mersis), (L("Adres", "Address"), address)]
             .filter { !$0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
+}
+
+/// A value to copy in one click from the company's header.
+struct CompanyCopy: Hashable, Sendable {
+    enum Kind: Sendable { case tax, registry, iban }
+    let kind: Kind
+    let label: String
+    let value: String
+    /// More about it, for the tooltip (the tax office for the tax number).
+    var note: String?
 }
 
 /// One labelled value under a company tab: a registry number, a bank account's SWIFT, an Apple team ID…
@@ -173,6 +223,58 @@ struct CompanyProduct: Codable, Identifiable, Hashable, Sendable {
         repo = try c.decodeIfPresent(String.self, forKey: .repo) ?? ""
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         logo = try c.decodeIfPresent(String.self, forKey: .logo)
+    }
+
+    /// The repository as "owner/repo", whether "owner/repo", a github.com address or a clone address was typed; nil
+    /// when it isn't one.
+    var repoPath: String? {
+        var text = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+        for prefix in ["https://", "http://", "git@", "www."] where text.lowercased().hasPrefix(prefix) { text.removeFirst(prefix.count) }
+        for host in ["github.com/", "github.com:"] where text.lowercased().hasPrefix(host) { text.removeFirst(host.count) }
+        if text.hasSuffix(".git") { text.removeLast(4) }
+        let parts = text.split(separator: "/", omittingEmptySubsequences: true)
+        guard parts.count >= 2, parts.prefix(2).allSatisfy({ !$0.contains(" ") }) else { return nil }
+        return "\(parts[0])/\(parts[1])"
+    }
+
+    /// The repository's GitHub pages worth a click: the code, pull requests, issues, the CI runs and releases.
+    var githubPages: [(page: GitHubPage, url: URL)] {
+        guard let path = repoPath else { return [] }
+        return GitHubPage.allCases.compactMap { page in URL(string: "https://github.com/\(path)\(page.suffix)").map { (page, $0) } }
+    }
+}
+
+enum GitHubPage: CaseIterable, Sendable {
+    case code, pulls, issues, actions, releases
+
+    var suffix: String {
+        switch self {
+        case .code: ""
+        case .pulls: "/pulls"
+        case .issues: "/issues"
+        case .actions: "/actions"
+        case .releases: "/releases"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .code: L("Kod", "Code")
+        case .pulls: L("Pull request'ler", "Pull requests")
+        case .issues: L("Sorunlar", "Issues")
+        case .actions: L("Derlemeler (Actions)", "Builds (Actions)")
+        case .releases: L("Sürümler", "Releases")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .code: "chevron.left.forwardslash.chevron.right"
+        case .pulls: "arrow.triangle.pull"
+        case .issues: "exclamationmark.circle"
+        case .actions: "gearshape.2"
+        case .releases: "tag"
+        }
     }
 }
 
@@ -397,11 +499,22 @@ final class CompanyStore {
         acme.details.legalName = L("Acme Yazılım ve Danışmanlık Ltd. Şti.", "Acme Software Ltd.")
         acme.details.taxOffice = L("Kadıköy", "Central")
         acme.details.taxNumber = "1234567890"
-        acme.details.iban = "TR00 0000 0000 0000 0000 0000 00"
+        acme.details.mersis = "0123456789000015"
+        acme.details.address = L("Moda Cad. 1, Kadıköy, İstanbul", "1 Main Street, Springfield")
+        acme.details.iban = "TR63 0004 6000 0000 0000 0000 01"
+        acme.facts = [CompanyFact(kind: .bank, group: "Akbank · TRY", label: "IBAN", value: "TR63 0004 6000 0000 0000 0000 01"),
+                      CompanyFact(kind: .bank, group: "Akbank · TRY", label: "SWIFT/BIC", value: "AKBKTRIS"),
+                      CompanyFact(kind: .bank, group: "Wio · AED", label: "IBAN", value: "AE07 0331 2345 6789 0123 456"),
+                      CompanyFact(kind: .account, group: "Apple Developer", label: "Team ID", value: "AB12CD34EF"),
+                      CompanyFact(kind: .account, group: "D-U-N-S", label: L("Numara", "Number"), value: "123456789"),
+                      CompanyFact(kind: .registry, label: L("Ticaret sicil no", "Trade registry no"), value: "123456-5")]
         acme.tasks = [CompanyTask(title: L("KDV beyannamesi", "VAT return"), due: day(1)),
+                      CompanyTask(title: L("Muhtasar beyanname", "Payroll tax return"), due: day(-2)),
                       CompanyTask(title: L("Mağaza görsellerini yenile", "Refresh the store pictures"), due: day(5)),
-                      CompanyTask(title: L("Sözleşmeyi imzala", "Sign the contract"))]
-        acme.decisions = [CompanyDecision(date: day(-8), text: L("Yeni ürüne reklam bütçesi açıldı", "An ad budget for the new product"))]
+                      CompanyTask(title: L("Sözleşmeyi imzala", "Sign the contract")),
+                      CompanyTask(title: L("Faturaları muhasebeye gönder", "Send the invoices to the accountant"), done: day(-1))]
+        acme.decisions = [CompanyDecision(date: day(-8), text: L("Yeni ürüne reklam bütçesi açıldı", "An ad budget for the new product")),
+                          CompanyDecision(date: day(-20), text: L("Destek e-postası tek adreste toplanacak", "Support mail goes to one address"))]
         acme.people = [CompanyPerson(name: "Ayşe K.", role: L("Mali müşavir", "Accountant"), phone: "+90 555 000 00 00"),
                        CompanyPerson(name: "Mehmet T.", role: L("Avukat", "Lawyer"), email: "avukat@example.com")]
         acme.links = [CompanyLink(title: L("Banka", "Bank"), url: "bank.example.com"),
@@ -411,9 +524,15 @@ final class CompanyStore {
         notes.website = "acme.example.com"
         notes.repo = "acme/notes"
         notes.bundleID = "com.example.notes"
-        acme.products = [notes, CompanyProduct(name: "Acme Web")]
+        var web = CompanyProduct(name: "Acme Web")
+        web.website = "acme.example.org"
+        acme.products = [notes, web]
         var studio = Company(name: "Studio")
+        studio.details.legalName = "Studio Tasarım A.Ş."
+        studio.details.taxNumber = "9876543210"
         studio.products = [CompanyProduct(name: L("Tanıtım sitesi", "Landing site"))]
+        studio.tasks = [CompanyTask(title: L("Alan adını yenile", "Renew the domain"), due: day(12))]
+        studio.people = [CompanyPerson(name: "Zeynep A.", role: L("Ortak", "Partner"), email: "zeynep@example.com")]
         companies = [acme, studio]
     }
 
