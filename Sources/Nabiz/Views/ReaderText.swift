@@ -31,6 +31,8 @@ struct ReaderVerseSpan: Equatable, Sendable {
     let verse: Int
     let range: NSRange
     let words: NSRange
+    /// The verse's Arabic, when it is shown.
+    var arabic: NSRange? = nil
 }
 
 /// A page's verses as one text, and where each verse is in it.
@@ -208,14 +210,16 @@ enum ReaderComposer {
         /// With the Arabic shown: the Arabic right to left, its translation under it, then its footnote.
         mutating func arabicVerse(_ verse: Book.Verse, arabic: String?, chapter: Int, tinted: Bool) {
             var start: Int?
+            var arabicLength = 0
             if let arabic {
                 let rtl = style(lineSpacing: size * 0.5)
                 rtl.alignment = .right
                 rtl.baseWritingDirection = .rightToLeft
                 var attributes: [NSAttributedString.Key: Any] = [.font: Theme.nsFont(size: size + 8), .foregroundColor: color]
                 if tinted { attributes[.backgroundColor] = tint }
-                start = append(NSAttributedString(string: "\(arabic) \(ReaderComposer.arabicNumber(verse.n))", attributes: attributes),
-                               kind: .arabic, style: rtl)
+                let line = "\(arabic) \(ReaderComposer.arabicNumber(verse.n))"
+                arabicLength = (line as NSString).length
+                start = append(NSAttributedString(string: line, attributes: attributes), kind: .arabic, style: rtl)
             }
             let line = NSMutableAttributedString(attributedString: number(verse.n, chapter: chapter))
             let wordsStart = line.length
@@ -226,7 +230,8 @@ enum ReaderComposer {
             let from = start ?? offset
             spans.append(ReaderVerseSpan(chapter: chapter, verse: verse.n,
                                          range: NSRange(location: from, length: offset + line.length - from),
-                                         words: NSRange(location: offset + wordsStart, length: line.length - wordsStart)))
+                                         words: NSRange(location: offset + wordsStart, length: line.length - wordsStart),
+                                         arabic: start.map { NSRange(location: $0, length: arabicLength) }))
             footnotes([verse])
             notes(after: [verse], chapter: chapter)
         }
@@ -331,13 +336,17 @@ enum ReaderComposer {
                         to = max(from, min(to, span.words.location + max(0, offset)))
                     }
                     guard to > from else { continue }
-                    let range = NSRange(location: from, length: to - from)
-                    covered[mark.id, default: []].append(range)
-                    switch mark.style {
-                    case .highlight: text.addAttribute(.backgroundColor, value: Theme.markerNS, range: range)
-                    case .underline:
-                        text.addAttributes([.underlineStyle: NSUnderlineStyle.thick.rawValue, .underlineColor: NSColor(Theme.accent)], range: range)
-                    case nil: break
+                    var ranges = [NSRange(location: from, length: to - from)]
+                    // A whole verse is marked in its Arabic too.
+                    if from == span.words.location, to == NSMaxRange(span.words), let arabic = span.arabic { ranges.append(arabic) }
+                    for range in ranges {
+                        covered[mark.id, default: []].append(range)
+                        switch mark.style {
+                        case .highlight: text.addAttribute(.backgroundColor, value: Theme.markerNS, range: range)
+                        case .underline:
+                            text.addAttributes([.underlineStyle: NSUnderlineStyle.thick.rawValue, .underlineColor: NSColor(Theme.accent)], range: range)
+                        case nil: break
+                        }
                     }
                 }
             }
@@ -432,13 +441,22 @@ struct ReaderTextView: NSViewRepresentable {
             // The same verses in another size, or with the Arabic: stay on the verse being read, or the one just
             // gone to if you haven't scrolled since.
             // With the text's top still in sight nothing above moves, so there is nothing to keep.
-            let keep = coordinator.input?.sections == input.sections
+            // A colour added or taken off moves nothing, so the page stays exactly where it is.
+            var before = coordinator.input
+            before?.marks = input.marks
+            let paintOnly = before == input && coordinator.input?.marks.map(\.note) == input.marks.map(\.note)
+            let keep = coordinator.input?.sections == input.sections && !paintOnly
                 ? view.settled ?? (view.visibleRect.minY > 1 ? view.topSpan() : nil).map { ReaderScrollTarget(chapter: $0.chapter, verse: $0.verse, anchor: 0) }
                 : nil
+            let scroll = paintOnly ? view.enclosingScrollView?.contentView.bounds.origin : nil
             coordinator.input = input
             let sections = sections, highlight = highlight, original = original, size = size, marks = marks
             view.compose = { ReaderComposer.compose(sections, size: size, highlight: highlight, original: original, marks: marks) }
             view.show(view.compose?() ?? .empty)
+            if let scroll, let clip = view.enclosingScrollView?.contentView {
+                clip.scroll(to: scroll)
+                view.enclosingScrollView?.reflectScrolledClipView(clip)
+            }
             if let keep, view.pendingTarget == nil { view.pendingTarget = keep }
         }
         if jump != coordinator.jump {

@@ -148,4 +148,24 @@ struct ReadingMarksTests {
         #expect(fitted.text.hasSuffix("söz"))
         #expect(!ReaderAI.fitted(long, for: .claude).cut)
     }
+
+    @Test func selectingTheArabicMarksTheWholeVerseInBoth() throws {
+        let translation = try book([("Fâtiha", ["Hamd Allah'a", "Rahmân"])])
+        let arabic = try book([("الفاتحة", ["ٱلْحَمْدُ لِلَّهِ", "ٱلرَّحْمَٰنِ"])])
+        let page = ReaderComposer.compose([ReaderSection(chapter: 0, verses: translation.chapters[0].verses)], size: 15,
+                                          highlight: nil, original: arabic)
+        let first = try #require(page.span(chapter: 0, verse: 1))
+        let inArabic = try #require(first.arabic)
+        let selection = try #require(ReaderSelection.make(NSRange(location: inArabic.location + 2, length: 4), in: page))
+        #expect(selection.verses.map(\.verse) == [1])
+        #expect(selection.start.offset == nil)
+        #expect(selection.end.offset == nil)
+        let mark = try #require(selection.mark(.quran, in: translation, style: .underline))
+        let placed = try #require(mark.placed(in: translation, reading: BookID.Family.quran.reading))
+        let painted = ReaderComposer.compose([ReaderSection(chapter: 0, verses: translation.chapters[0].verses)], size: 15,
+                                             highlight: nil, original: arabic, marks: [placed])
+        let ranges = try #require(painted.marks[mark.id])
+        #expect(ranges.count == 2)
+        #expect(ranges.allSatisfy { painted.text.attribute(.underlineStyle, at: $0.location, effectiveRange: nil) != nil })
+    }
 }

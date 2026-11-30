@@ -45,8 +45,10 @@ struct ReaderSelectionBar: View {
         }
         .padding(.horizontal, Theme.Spacing.s)
         .padding(.vertical, Theme.Spacing.xs)
-        .background { MenuMaterial().clipShape(Capsule()) }
-        .overlay { Capsule().strokeBorder(Theme.hairline) }
+        // A floating control over the text, so it stands off it like a menu does: raised, outlined, a soft shadow.
+        .background(Theme.surfaceRaised, in: Capsule())
+        .overlay { Capsule().strokeBorder(Theme.textMuted.opacity(0.35)) }
+        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
     }
 
     private func item(_ title: String?, _ symbol: String, help: String, action: @escaping () -> Void) -> some View {

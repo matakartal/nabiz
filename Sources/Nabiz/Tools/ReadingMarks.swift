@@ -97,12 +97,22 @@ struct ReaderSelection: Equatable {
     static func make(_ range: NSRange, in page: ReaderPageText) -> ReaderSelection? {
         guard range.length > 0 else { return nil }
         let text = page.text.string as NSString
-        let touched = page.spans.filter { NSIntersectionRange($0.words, range).length > 0 }
+        // A verse counts when its words or its Arabic are touched.
+        let touched = page.spans.filter {
+            NSIntersectionRange($0.words, range).length > 0 || $0.arabic.map { NSIntersectionRange($0, range).length > 0 } == true
+        }
         guard let first = touched.first, let last = touched.last else { return nil }
-        let startOffset = range.location > first.words.location ? range.location - first.words.location : nil
-        let endOffset = NSMaxRange(range) < NSMaxRange(last.words) ? NSMaxRange(range) - last.words.location : nil
-        let quote = touched.map { text.substring(with: NSIntersectionRange($0.words, range)) }
-            .joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        // Where in the words only when the selection starts or ends inside them; from the Arabic, the whole verse.
+        let startOffset = NSLocationInRange(range.location, first.words) && range.location > first.words.location
+            ? range.location - first.words.location : nil
+        let end = NSMaxRange(range)
+        let endOffset = end > last.words.location && end < NSMaxRange(last.words) ? end - last.words.location : nil
+        let quote = touched.map { span -> String in
+            let words = NSIntersectionRange(span.words, range)
+            if words.length > 0 { return text.substring(with: words) }
+            return span.arabic.map { text.substring(with: NSIntersectionRange($0, range)) } ?? ""
+        }
+        .joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         return ReaderSelection(range: range, start: (first.chapter, first.verse, startOffset), end: (last.chapter, last.verse, endOffset),
                                quote: quote, verses: touched.map { ($0.chapter, $0.verse) })
     }

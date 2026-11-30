@@ -170,6 +170,13 @@ final class ReaderChat {
             for _ in 0..<100 where !engines.searched { try? await Task.sleep(for: .milliseconds(50)) }
             AIChatStore.shared.loadIfNeeded()
             self.state.newChat()
+            // Apple's on-device model often stops partway through scripture; unless you picked it yourself, a
+            // signed-in AI answers instead.
+            if self.state.engine == .onDevice, AIEngine.chosen != .onDevice,
+               let other = AIEngine.order.first(where: { $0 != .onDevice && engines.isAvailable($0) }) {
+                self.state.engine = other
+                self.state.model = other.chosenModel
+            }
             then(self.state)
         }
     }
