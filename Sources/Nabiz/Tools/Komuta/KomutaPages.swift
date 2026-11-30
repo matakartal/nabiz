@@ -308,19 +308,26 @@ struct KomutaHabitsPage: View {
                                     "Add something you want to do every day; the days you do it fill in here."),
                             button: L("Alışkanlık ekle…", "Add a habit…")) { SettingsWindow.show(.habits) }
             } else {
-                KomutaCard(L("Bugün", "Today"), summary: "\(store.doneToday())/\(store.habits.count)") {
-                    HabitsSection(actions: PanelActions())
+                let summary = HabitsSection.summary(store)
+                KomutaCard(L("Bugün", "Today"), summary: summary.text, summaryColor: summary.color) {
+                    ForEach(store.habits) { KomutaHabitRow(habit: $0) }
                     PanelRow(icon: .symbol("slider.horizontal.3"), title: L("Alışkanlıkları düzenle…", "Edit habits…"),
                              titleColor: Theme.textMuted, action: { SettingsWindow.show(.habits) }) { _ in EmptyView() }
+                }
+                .task {
+                    store.refreshDay()
+                    store.scheduleReminder()
                 }
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     ForEach(store.habits) { habit in
                         KomutaCard(habit.goal > 1 ? "\(habit.title) · \(L("günde \(habit.goal)", "\(habit.goal) a day"))" : habit.title,
-                                   summary: streakLine(habit)) {
+                                   summary: statsLine(habit)) {
                             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                                 HabitGrid(habit: habit, weeks: weeks)
                                 if habit.goal > 1 { HabitLegend() }
                             }
+                            .fixedSize()
+                            .frame(maxWidth: .infinity)
                             .padding(.horizontal, Theme.Spacing.m)
                             .padding(.vertical, Theme.Spacing.s)
                         }
@@ -337,9 +344,59 @@ struct KomutaHabitsPage: View {
         return min(53, max(8, Int(room / (Theme.dayCell + Theme.dayGap))))
     }
 
-    private func streakLine(_ habit: Habit) -> String {
+    /// "Streak 4 · Longest 12 · Last 30 days 80% · 41 days in all".
+    private func statsLine(_ habit: Habit) -> String {
         let streak = HabitDays.streak(habit, today: store.today), longest = HabitDays.longest(habit), total = HabitDays.total(habit)
-        return L("Seri \(streak) · En uzun \(longest) · Toplam \(total) gün", "Streak \(streak) · Longest \(longest) · \(total) days in all")
+        var parts = [L("Seri \(streak)", "Streak \(streak)"), L("En uzun \(longest)", "Longest \(longest)")]
+        if let rate = HabitDays.rate(habit, today: store.today) { parts.append(L("30 günde %\(rate)", "\(rate)% of 30 days")) }
+        parts.append(L("Toplam \(total) gün", "\(total) days in all"))
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// A habit on Komuta's Today card: a click does it (or takes it back once done), so the page you're already on isn't
+/// opened again as the panel's row would. Hover shows +1 and Undo; otherwise the last seven days.
+private struct KomutaHabitRow: View {
+    let habit: Habit
+    private let store = HabitStore.shared
+
+    var body: some View {
+        let count = habit.count(on: store.today)
+        let done = habit.done(on: store.today)
+        PanelRow(icon: .symbol(done ? "checkmark.circle.fill" : habit.symbol), title: habit.title,
+                 subtitle: subtitle(count: count, done: done), action: { toggle(done: done) }) { hovering in
+            if hovering {
+                HStack(spacing: Theme.Spacing.m) {
+                    if !done { InlineButton(habit.goal > 1 ? "+1" : L("Yaptım", "Done")) { store.tick(habit.id) } }
+                    if store.canUndo(habit) { InlineButton(L("Geri al", "Undo")) { store.untick(habit.id) } }
+                }
+            } else {
+                WeekStrip(habit: habit, today: store.today)
+            }
+        }
+        .accessibilityValue(done ? L("yapıldı", "done") : L("yapılmadı", "not done"))
+    }
+
+    /// Not done: one more. Done once a day: back to none. Done several times: left alone, Undo takes one back.
+    private func toggle(done: Bool) {
+        if !done {
+            store.tick(habit.id)
+        } else if habit.goal == 1, store.canUndo(habit) {
+            store.untick(habit.id)
+        }
+    }
+
+    /// "Done · 5 days in a row", "3/8 · 5 days in a row".
+    private func subtitle(count: Int, done: Bool) -> String {
+        var parts: [String] = []
+        if done {
+            parts.append(L("Yapıldı", "Done"))
+        } else if habit.goal > 1 {
+            parts.append("\(count)/\(habit.goal)")
+        }
+        let streak = HabitDays.streak(habit, today: store.today)
+        if streak > 0 { parts.append(L("\(streak) gün üst üste", "\(streak) \(streak == 1 ? "day" : "days") in a row")) }
+        return parts.joined(separator: " · ")
     }
 }
 

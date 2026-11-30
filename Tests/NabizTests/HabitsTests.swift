@@ -91,6 +91,25 @@ struct HabitsTests {
         #expect(days == ["2026-02-24", "2026-02-25", "2026-02-26", "2026-02-27", "2026-02-28", "2026-03-01", "2026-03-02"])
     }
 
+    @Test func rateCountsFromTheStartAndTodayOnlyOnceDone() {
+        let today = day("2026-11-29").addingTimeInterval(15 * 3600)
+        var started = habit(["2026-11-27"])
+        started.created = day("2026-11-27")
+        // Two days over (27 done, 28 missed), today not done yet: 50%.
+        #expect(HabitDays.rate(started, today: today, calendar: calendar) == 50)
+        // Done today too: 2 of 3.
+        started.days["2026-11-29"] = 1
+        #expect(HabitDays.rate(started, today: today, calendar: calendar) == 67)
+        // Started today and not done: nothing to count yet.
+        var fresh = habit([])
+        fresh.created = today
+        #expect(HabitDays.rate(fresh, today: today, calendar: calendar) == nil)
+        // A day filled in before the habit was added counts from there; the window stops at 30 days.
+        var old = habit(["2026-01-01"])
+        old.created = today
+        #expect(HabitDays.rate(old, today: today, calendar: calendar) == 0)
+    }
+
     @Test func savedHabitsReadBack() throws {
         let saved = habit(["2026-11-29"], goal: 2)
         let data = try JSONEncoder().encode([saved])

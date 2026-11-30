@@ -76,7 +76,19 @@ struct HabitGrid: View {
 
     private func square(_ day: Date) -> some View {
         let count = habit.count(on: day)
+        let calendar = Calendar.current
+        let isToday = calendar.isDate(day, inSameDayAs: store.today)
+        // Before the habit was added: still clickable (to fill in a day), but faint, so an empty year doesn't read as
+        // a year missed.
+        let before = count == 0 && day < calendar.startOfDay(for: habit.created)
         return DaySquare(level: HabitDays.level(count: count, goal: habit.goal))
+            .opacity(before ? 0.4 : 1)
+            .overlay {
+                if isToday {
+                    RoundedRectangle(cornerRadius: Theme.dayRadius, style: .continuous)
+                        .strokeBorder(Theme.accent, lineWidth: 1)
+                }
+            }
             .contentShape(Rectangle())
             .onTapGesture { store.set(habit.id, on: day, count: HabitDays.next(count: count, goal: habit.goal)) }
             .help(tooltip(day, count))
@@ -97,7 +109,8 @@ struct HabitGrid: View {
         } else {
             state = L("yapılmadı", "not done")
         }
-        return "\(date) · \(state)"
+        let today = Calendar.current.isDate(day, inSameDayAs: store.today) ? L(" · bugün", " · today") : ""
+        return "\(date) · \(state)\(today)"
     }
 
     /// The month to name over a column: the one starting in that week (never over the first column, where it would
