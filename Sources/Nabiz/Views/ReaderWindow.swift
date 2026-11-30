@@ -138,8 +138,6 @@ private struct ReaderTitleBar: View {
     let family: BookID.Family?
     @Binding var textSize: Int
     @Binding var showOriginal: Bool
-    /// The books and plans, in a sheet over Komuta rather than in Settings.
-    @State private var managingBooks = false
     private let books = BookStore.shared
     private let reading = ReadingStore.shared
 
@@ -200,12 +198,11 @@ private struct ReaderTitleBar: View {
                         Divider()
                     }
                     Button(L("Kitaplar ve okuma planı…", "Books and reading plan…"), systemImage: "books.vertical") {
-                        managingBooks = true
+                        KomutaSheets.shared.books = true
                     }
                 }
             }
         }
-        .sheet(isPresented: $managingBooks) { KomutaBooksSheet() }
     }
 }
 
@@ -217,8 +214,6 @@ private struct ReaderTitleBar: View {
 private struct ReaderSidebar: View {
     let state: ReaderState
     let family: BookID.Family?
-    /// The books and plans, in a sheet over Komuta rather than in Settings.
-    @State private var managingBooks = false
     @AppStorage(Prefs.quoteSources) private var sources = "world"
     @AppStorage("readerCollapsed") private var collapsed = ""
     private let books = BookStore.shared
@@ -243,7 +238,6 @@ private struct ReaderSidebar: View {
             list
             footer
         }
-        .sheet(isPresented: $managingBooks) { KomutaBooksSheet() }
     }
 
     private var book: Book? { family.flatMap { books.cached($0) } }
@@ -425,7 +419,7 @@ private struct ReaderSidebar: View {
                     }
                     Divider()
                     Button(L("Kitapları yönet…", "Manage books…"), systemImage: "books.vertical") {
-                        managingBooks = true
+                        KomutaSheets.shared.books = true
                     }
                 } label: {
                     HStack(spacing: Theme.Spacing.s) {

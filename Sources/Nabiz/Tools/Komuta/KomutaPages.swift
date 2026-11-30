@@ -21,10 +21,7 @@ struct KomutaOverview: View {
     private let companies = CompanyStore.shared
     private let projects = ProjectStore.shared
     private let actions = PanelActions()
-    /// A habit being added or changed, in a sheet over Komuta.
-    @State private var editingHabit: Habit?
-    /// The markets being picked, in a sheet over Komuta.
-    @State private var editingMarkets = false
+    private let sheets = KomutaSheets.shared
 
     /// The overview's cards, in the order they fill the columns.
     private enum Card: Hashable { case life, companies, mac, money, ai, projects }
@@ -83,8 +80,6 @@ struct KomutaOverview: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
-        .sheet(item: $editingHabit) { HabitSheet(habit: $0) }
-        .sheet(isPresented: $editingMarkets) { KomutaMarketsSheet() }
     }
 
     private var marketIDs: [String] { showMarkets ? watchedMarkets.split(separator: ",").map(String.init) : [] }
@@ -199,9 +194,9 @@ struct KomutaOverview: View {
         return KomutaCard(L("Hayat", "Life"), summary: habits.habits.isEmpty ? nil : summary.text, summaryColor: summary.color) {
             if habits.habits.isEmpty && reading.active.isEmpty {
                 PanelRow(icon: .symbol("plus.circle"), title: L("Alışkanlık ekle…", "Add a habit…"), titleColor: Theme.textMuted,
-                         action: { editingHabit = .new }) { _ in EmptyView() }
+                         action: { sheets.habit = .new }) { _ in EmptyView() }
             }
-            ForEach(habits.habits) { KomutaHabitRow(habit: $0) { editingHabit = $0 } }
+            ForEach(habits.habits) { KomutaHabitRow(habit: $0) { sheets.habit = $0 } }
             ForEach(reading.active, id: \.family) { plan in
                 if let family = plan.book {
                     KomutaReadingRow(family: family)
@@ -294,7 +289,7 @@ struct KomutaOverview: View {
 
     private var moneyCard: some View {
         KomutaCard(L("Para", "Money")) {
-            if !marketIDs.isEmpty { MarketsSection(ids: marketIDs, actions: actions) { editingMarkets = true } }
+            if !marketIDs.isEmpty { MarketsSection(ids: marketIDs, actions: actions) { sheets.markets = true } }
             if !currencyCodes.isEmpty { CurrencySection(codes: currencyCodes, base: base, actions: actions) }
         }
     }
@@ -354,24 +349,23 @@ struct KomutaHabitsPage: View {
     private let store = HabitStore.shared
     /// Weeks of the grid that fit: kept as a count, so resizing redraws the grid only when it changes.
     @State private var weeks = 8
-    /// A habit being added or changed, in a sheet over Komuta rather than in Settings.
-    @State private var editing: Habit?
+    private let sheets = KomutaSheets.shared
 
     var body: some View {
         KomutaScroll {
             HStack(alignment: .center, spacing: Theme.Spacing.m) {
                 ShellPageHeader(symbol: KomutaPage.habits.symbol, title: KomutaPage.habits.title, subtitle: KomutaPage.habits.subtitle)
-                Button(L("Alışkanlık ekle…", "Add a habit…")) { editing = .new }
+                Button(L("Alışkanlık ekle…", "Add a habit…")) { sheets.habit = .new }
             }
             if store.habits.isEmpty {
                 KomutaEmpty(symbol: "square.grid.3x3", title: L("Henüz alışkanlık yok", "No habits yet"),
                             text: L("Her gün yapmak istediğin bir şey ekle; yaptığın günler burada dolar.",
                                     "Add something you want to do every day; the days you do it fill in here."),
-                            button: L("Alışkanlık ekle…", "Add a habit…")) { editing = .new }
+                            button: L("Alışkanlık ekle…", "Add a habit…")) { sheets.habit = .new }
             } else {
                 let summary = HabitsSection.summary(store)
                 KomutaCard(L("Bugün", "Today"), summary: summary.text, summaryColor: summary.color) {
-                    ForEach(store.habits) { KomutaHabitRow(habit: $0) { editing = $0 } }
+                    ForEach(store.habits) { KomutaHabitRow(habit: $0) { sheets.habit = $0 } }
                 }
                 .task {
                     store.refreshDay()
@@ -387,13 +381,12 @@ struct KomutaHabitsPage: View {
                             .padding(.horizontal, Theme.Spacing.m)
                             .padding(.vertical, Theme.Spacing.s)
                         }
-                        .contextMenu { HabitMenu(habit: habit) { editing = habit } }
+                        .contextMenu { HabitMenu(habit: habit) { sheets.habit = habit } }
                     }
                 }
                 .onGeometryChange(for: Int.self) { HabitGrid.weeks(fitting: $0.size.width) } action: { weeks = $0 }
             }
         }
-        .sheet(item: $editing) { HabitSheet(habit: $0) }
     }
 
 
@@ -564,8 +557,7 @@ struct KomutaMarketsPage: View {
     @AppStorage(Prefs.baseCurrency) private var base = Prefs.defaultBaseCurrency
     @AppStorage(Prefs.watchedCurrencies) private var watched = "USD,EUR,GBP"
     private let actions = PanelActions()
-    /// The markets being picked, in a sheet over Komuta rather than in Settings.
-    @State private var editing = false
+    private let sheets = KomutaSheets.shared
 
     var body: some View {
         let ids = watchedMarkets.split(separator: ",").map(String.init)
@@ -573,17 +565,16 @@ struct KomutaMarketsPage: View {
         KomutaScroll {
             HStack(alignment: .center, spacing: Theme.Spacing.m) {
                 ShellPageHeader(symbol: KomutaPage.markets.symbol, title: KomutaPage.markets.title, subtitle: KomutaPage.markets.subtitle)
-                Button(L("Piyasaları düzenle…", "Edit markets…")) { editing = true }
+                Button(L("Piyasaları düzenle…", "Edit markets…")) { sheets.markets = true }
             }
             KomutaMasonry(items: ["markets"] + (codes.isEmpty ? [] : ["rates"]) + (address.isEmpty ? [] : ["positions"]), most: 3) { card in
                 switch card {
-                case "markets": KomutaCard(L("Piyasalar", "Markets")) { MarketsSection(ids: ids, actions: actions) { editing = true } }
+                case "markets": KomutaCard(L("Piyasalar", "Markets")) { MarketsSection(ids: ids, actions: actions) { sheets.markets = true } }
                 case "rates": KomutaCard(L("Döviz", "Exchange rates")) { CurrencySection(codes: codes, base: base, actions: actions) }
                 default: KomutaCard(L("Pozisyonlar", "Positions")) { PositionsSection(actions: actions) }
                 }
             }
         }
-        .sheet(isPresented: $editing) { KomutaMarketsSheet() }
     }
 }
 

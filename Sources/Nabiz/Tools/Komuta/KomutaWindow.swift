@@ -338,6 +338,7 @@ struct KomutaView: View {
             }
         }
         .frame(minWidth: 820, minHeight: 560)
+        .komutaSheets()
         .background(MenuMaterial().ignoresSafeArea())
         .appearanceRoot(opaqueFill: Theme.surface)
         .id(language)
@@ -452,44 +453,99 @@ struct KomutaView: View {
     }
 }
 
-/// "Mac / Health" on the left of the bar, like Okuma's breadcrumb; refresh and more on the right.
+/// "Life / Habits" on the left of the bar, each part before the page's own name clickable: a company or "Companies"
+/// goes there, a sidebar group lists its pages. Refresh and a ⋯ menu of what this page can do on the right.
 private struct KomutaTitleBar: View {
     let state: KomutaState
     let refresh: () -> Void
+    private let sheets = KomutaSheets.shared
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
-            if let parent = state.page.parentTitle {
-                Text(verbatim: parent).font(Theme.body).foregroundStyle(Theme.textMuted).lineLimit(1)
-                Text(verbatim: "/").font(Theme.body).foregroundStyle(Theme.textMuted.opacity(0.6))
-            }
+            crumbs
             Text(verbatim: state.page.title).font(Theme.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
                 .contentTransition(.opacity)
             Spacer(minLength: 0)
             HStack(spacing: BarButton.spacing) {
                 BarButton(symbol: "arrow.clockwise", help: L("Yenile (⌘R)", "Refresh (⌘R)"), action: refresh)
                 BarMenu(symbol: "ellipsis", help: L("Daha fazla", "More")) {
-                    switch state.page {
-                    case .company(let id):
-                        Button(L("Şirketi düzenle…", "Edit company…"), systemImage: "pencil") { state.editing = .company(id) }
-                        Button(L("Ürün ekle…", "Add a product…"), systemImage: "plus") { state.editing = .newProduct(id) }
-                        Button(L("Belge klasörü seç…", "Choose the documents folder…"), systemImage: "folder") { KomutaFolders.pickDocuments(for: id) }
-                        Divider()
-                        Button(L("Şirketi sil…", "Delete company…"), systemImage: "trash", role: .destructive) { KomutaFolders.deleteCompany(id, state: state) }
-                    case .product(let company, let id):
-                        Button(L("Ürünü düzenle…", "Edit product…"), systemImage: "pencil") { state.editing = .product(company, id) }
-                        Divider()
-                        Button(L("Ürünü sil…", "Delete product…"), systemImage: "trash", role: .destructive) {
-                            KomutaFolders.deleteProduct(id, in: company, state: state)
-                        }
-                    default:
-                        Button(L("Şirket ekle…", "Add a company…"), systemImage: "building.2") { state.editing = .newCompany }
-                        Divider()
-                        Button(L("Paneldeki bölümler…", "Panel sections…"), systemImage: "list.bullet.rectangle") { SettingsWindow.show(.panel) }
-                        Button(L("Ayarlar…", "Settings…"), systemImage: "gearshape") { SettingsWindow.show(nil) }
-                    }
+                    pageActions
+                    Divider()
+                    Button(L("Paneldeki bölümler…", "Panel sections…"), systemImage: "list.bullet.rectangle") { SettingsWindow.show(.panel) }
+                    Button(L("Ayarlar…", "Settings…"), systemImage: "gearshape") { SettingsWindow.show(nil) }
                 }
             }
+        }
+    }
+
+    /// The parts before the page's name, each followed by "/".
+    @ViewBuilder private var crumbs: some View {
+        switch state.page {
+        case .overview, .companies:
+            EmptyView()
+        case .company:
+            CrumbButton(title: KomutaPage.companies.title) { state.go(.companies) }
+            CrumbSeparator()
+        case .product(let company, _):
+            CrumbButton(title: KomutaPage.companies.title) { state.go(.companies) }
+            CrumbSeparator()
+            if let name = CompanyStore.shared.company(company)?.name {
+                CrumbButton(title: name) { state.go(.company(company)) }
+                CrumbSeparator()
+            }
+        default:
+            if let group = state.page.group {
+                CrumbMenu(title: group.title) {
+                    ForEach(group.pages) { page in
+                        Toggle(isOn: Binding(get: { state.page == page }, set: { _ in state.go(page) })) {
+                            Label(page.title, systemImage: page.symbol)
+                        }
+                    }
+                }
+                CrumbSeparator()
+            }
+        }
+    }
+
+    /// What this page can do, above the Settings items every page shares.
+    @ViewBuilder private var pageActions: some View {
+        switch state.page {
+        case .company(let id):
+            Button(L("Şirketi düzenle…", "Edit company…"), systemImage: "pencil") { state.editing = .company(id) }
+            Button(L("Ürün ekle…", "Add a product…"), systemImage: "plus") { state.editing = .newProduct(id) }
+            Button(L("Belge klasörü seç…", "Choose the documents folder…"), systemImage: "folder") { KomutaFolders.pickDocuments(for: id) }
+            Divider()
+            Button(L("Şirketi sil…", "Delete company…"), systemImage: "trash", role: .destructive) { KomutaFolders.deleteCompany(id, state: state) }
+        case .product(let company, let id):
+            Button(L("Ürünü düzenle…", "Edit product…"), systemImage: "pencil") { state.editing = .product(company, id) }
+            Divider()
+            Button(L("Ürünü sil…", "Delete product…"), systemImage: "trash", role: .destructive) {
+                KomutaFolders.deleteProduct(id, in: company, state: state)
+            }
+        case .overview:
+            Button(L("Alışkanlık ekle…", "Add a habit…"), systemImage: "checkmark.circle") { sheets.habit = .new }
+            Button(L("Şirket ekle…", "Add a company…"), systemImage: "building.2") { state.editing = .newCompany }
+            Button(L("Piyasaları düzenle…", "Edit markets…"), systemImage: "chart.line.uptrend.xyaxis") { sheets.markets = true }
+        case .companies:
+            Button(L("Şirket ekle…", "Add a company…"), systemImage: "building.2") { state.editing = .newCompany }
+        case .habits:
+            Button(L("Alışkanlık ekle…", "Add a habit…"), systemImage: "plus") { sheets.habit = .new }
+            Divider()
+            HabitReminderMenu()
+        case .markets:
+            Button(L("Piyasaları düzenle…", "Edit markets…"), systemImage: "slider.horizontal.3") { sheets.markets = true }
+        case .health, .apps:
+            Button(L("Etkinlik İzleyicisi'ni aç", "Open Activity Monitor"), systemImage: "waveform.path.ecg") { KomutaApps.openActivityMonitor() }
+            Button(L("Öneri ayarları…", "Suggestion settings…"), systemImage: "lightbulb") { SettingsWindow.show(.advice) }
+        case .developer:
+            Button(L("Etkinlik İzleyicisi'ni aç", "Open Activity Monitor"), systemImage: "waveform.path.ecg") { KomutaApps.openActivityMonitor() }
+            Button(L("Geliştirici ayarları…", "Developer settings…"), systemImage: "hammer") { SettingsWindow.show(.developer) }
+        case .history:
+            Button(L("Etkinlik İzleyicisi'ni aç", "Open Activity Monitor"), systemImage: "waveform.path.ecg") { KomutaApps.openActivityMonitor() }
+        case .reading:
+            Button(L("Kitaplar ve okuma planı…", "Books and reading plan…"), systemImage: "books.vertical") { sheets.books = true }
+        case .chat, .notes, .todos, .calendar, .journal, .weekly:
+            EmptyView()
         }
     }
 }
