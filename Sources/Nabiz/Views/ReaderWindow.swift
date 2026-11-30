@@ -32,6 +32,8 @@ final class ReaderState {
     var query = ""
     /// Something was opened on purpose; until then Komuta starts on today's reading of the plan you have.
     private(set) var visited = false
+    /// Goes up each time the place you left off moves, so the sidebar's row follows your reading.
+    private(set) var placeRevision = 0
 
     var canGoBack: Bool { !back.isEmpty }
     var canGoForward: Bool { !forward.isEmpty }
@@ -42,6 +44,12 @@ final class ReaderState {
         back.append(content)
         forward = []
         content = next
+    }
+
+    /// Remembers where you are in a book as you read it.
+    func remember(_ family: BookID.Family, chapter: Int, verse: Int, in book: Book) {
+        ReaderPlace.remember(family, chapter: chapter, verse: verse, in: book)
+        placeRevision += 1
     }
 
     func goBack() {
@@ -221,7 +229,7 @@ private struct ReaderSidebar: View {
 
     /// What a sidebar row opens.
     enum Row: Hashable {
-        case today(BookID.Family), quote, chapter(Int), verse(Int, Int)
+        case today(BookID.Family), quote, place, chapter(Int), verse(Int, Int)
     }
 
     /// Verses matching the search in the open book, found off the main thread a moment after typing stops.
@@ -267,6 +275,7 @@ private struct ReaderSidebar: View {
         switch row {
         case .today(let family): state.go(.today(family))
         case .quote: if let quote = DailyQuote.today(sources) { state.go(.quote(quote)) }
+        case .place: if let family, let place { state.go(.chapter(family, place.chapter, highlight: nil)) }
         case .chapter(let index): if let family { state.go(.chapter(family, index, highlight: nil)) }
         case .verse(let chapter, let verse): if let family { state.go(.chapter(family, chapter, highlight: verse...verse)) }
         case nil: break
@@ -294,7 +303,7 @@ private struct ReaderSidebar: View {
                     }
                 }
             } else {
-                if !reading.plans.isEmpty || DailyQuote.today(sources) != nil {
+                if !reading.plans.isEmpty || DailyQuote.today(sources) != nil || place != nil {
                     Section {
                         // One row per book you're reading, its day on the right.
                         ForEach(reading.plans.compactMap(\.book)) { book in
@@ -305,6 +314,11 @@ private struct ReaderSidebar: View {
                         if DailyQuote.today(sources) != nil {
                             ReaderSidebarRow(symbol: "quote.opening", title: L("Günün sözü", "Quote of the day"), trailing: nil)
                                 .tag(Row.quote)
+                        }
+                        if let book, let place {
+                            ReaderSidebarRow(symbol: "bookmark", title: L("Kaldığın yer", "Where you left off"),
+                                             trailing: Self.placeName(book.chapters[place.chapter], verse: place.verse))
+                                .tag(Row.place)
                         }
                     } header: { header(L("Bugün", "Today")) }
                 }
@@ -344,8 +358,7 @@ private struct ReaderSidebar: View {
 
     /// A verse found by search: where it is, and the start of its text.
     private func verseRow(_ book: Book, _ hit: VerseHit) -> some View {
-        let chapter = book.chapters[hit.chapter]
-        let place = chapter.ref == nil ? "\(chapter.name) \(hit.verse)" : "\(chapter.name):\(hit.verse)"
+        let place = Self.placeName(book.chapters[hit.chapter], verse: hit.verse)
         return HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
             Image(systemName: "text.quote").font(Theme.small).foregroundStyle(Theme.textMuted)
                 .frame(width: Theme.settingsIcon)
@@ -361,6 +374,19 @@ private struct ReaderSidebar: View {
     private var currentChapter: Int? {
         if case .chapter(let index) = selected { return index }
         return nil
+    }
+
+    /// Where you left off in the open book, once you're past its first verse.
+    private var place: (chapter: Int, verse: Int)? {
+        _ = state.placeRevision
+        guard let book, let family, let place = ReaderPlace.place(family, in: book),
+              place.chapter > 0 || place.verse != book.chapters.first?.verses.first?.n else { return nil }
+        return place
+    }
+
+    /// "Bakara 255", "Matta 5:9".
+    static func placeName(_ chapter: Book.Chapter, verse: Int) -> String {
+        chapter.ref == nil ? "\(chapter.name) \(verse)" : "\(chapter.name):\(verse)"
     }
 
     /// A chapter on the same grid: its number where a page's icon sits, its name after it, the verse count at the end.
@@ -415,7 +441,13 @@ private struct ReaderSidebar: View {
             HStack(spacing: Theme.Spacing.xs) {
                 Menu {
                     ForEach(BookID.Family.allCases.filter { books.isInstalled($0.reading) }) { book in
-                        Button(book.title) { state.go(.chapter(book, ReaderPlace.chapter(book), highlight: nil)) }
+                        Button(book.title) {
+                            // The book opens where you left it, which needs it loaded to find that chapter.
+                            Task {
+                                let loaded = await books.load(book)
+                                state.go(.chapter(book, loaded.flatMap { ReaderPlace.place(book, in: $0)?.chapter } ?? 0, highlight: nil))
+                            }
+                        }
                     }
                     Divider()
                     Button(L("Kitapları yönet…", "Manage books…"), systemImage: "books.vertical") {
@@ -489,7 +521,7 @@ private struct ReaderPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     switch state.content {
                     case .quote(let quote): quotePage(quote)
-                    case .chapter(let id, let index, let highlight): chapterPage(id, index, highlight: highlight, proxy: proxy)
+                    case .chapter(let id, let index, let highlight): chapterPage(id, index, highlight: highlight)
                     case .today(let family): todayPage(family)
                     }
                 }
@@ -502,7 +534,20 @@ private struct ReaderPage: View {
                 .id(pageKey)
             }
             .scrollIndicators(.never)
-            .onChange(of: pageKey) { proxy.scrollTo(pageKey, anchor: .top) }
+            .onChange(of: pageKey) {
+                // A page opening at a verse scrolls there itself; SwiftUI going to the top as well would undo it.
+                if !opensAtVerse { proxy.scrollTo(pageKey, anchor: .top) }
+            }
+        }
+    }
+
+    /// Whether the page opens at a verse: a quote's in its chapter, or where you left off.
+    private var opensAtVerse: Bool {
+        guard let book else { return false }
+        switch state.content {
+        case .quote: return false
+        case .chapter(let id, let index, let highlight): return highlight != nil || resume(id, chapter: index, in: book) != nil
+        case .today(let family): return todayResume(family, in: book) != nil
         }
     }
 
@@ -554,10 +599,9 @@ private struct ReaderPage: View {
         if let book, let index = book.chapterIndex(ref) {
             let chapter = book.chapters[index]
             let from = max(1, ref.verses.lowerBound - 3), to = ref.verses.upperBound + 3
-            VStack(alignment: .leading, spacing: 0) {
-                subheading(chapter.name, detail: L("bağlamıyla", "in context"))
-                verses(chapter.verses.filter { (from...to).contains($0.n) }, chapter: index, highlight: ref.verses)
-            }
+            ReaderTextView(sections: [ReaderSection(chapter: index, title: chapter.name, detail: L("bağlamıyla", "in context"),
+                                                    verses: chapter.verses.filter { (from...to).contains($0.n) })],
+                           highlight: ReaderHighlight(chapter: index, verses: ref.verses), original: original, size: size)
         } else if books.isInstalled(id.reading) {
             ProgressView().controlSize(.small)
         } else {
@@ -567,15 +611,20 @@ private struct ReaderPage: View {
     }
 
     @ViewBuilder
-    private func chapterPage(_ id: BookID.Family, _ index: Int, highlight: ClosedRange<Int>?, proxy: ScrollViewProxy) -> some View {
+    private func chapterPage(_ id: BookID.Family, _ index: Int, highlight: ClosedRange<Int>?) -> some View {
         if let book, book.chapters.indices.contains(index) {
             let chapter = book.chapters[index]
             heading(chapter.name, detail: chapterDetail(book, chapter))
-            verses(chapter.verses, chapter: index, highlight: highlight)
+            ReaderTextView(sections: [ReaderSection(chapter: index, verses: chapter.verses)],
+                           highlight: highlight.map { ReaderHighlight(chapter: index, verses: $0) }, original: original, size: size,
+                           jump: highlight.map { ReaderScrollTarget(chapter: index, verse: $0.lowerBound, anchor: 0.2) },
+                           resume: resume(id, chapter: index, in: book),
+                           onTopVerse: { state.remember(id, chapter: $0.chapter, verse: $0.verse, in: book) })
                 .onAppear {
-                    ReaderPlace.remember(id, index)
-                    guard let first = highlight?.lowerBound else { return }
-                    Task { @MainActor in proxy.scrollTo("v\(index):\(first)", anchor: UnitPoint(x: 0.5, y: 0.2)) }
+                    // Opening a chapter makes it the place to come back to, unless you were further on in it already.
+                    if ReaderPlace.place(id, in: book)?.chapter != index {
+                        state.remember(id, chapter: index, verse: chapter.verses.first?.n ?? 1, in: book)
+                    }
                 }
             HStack {
                 if index > 0 {
@@ -636,12 +685,16 @@ private struct ReaderPage: View {
                     Text(L("Bugünkünü okudun; bu, yarınki. İstersen şimdi oku.", "You've read today's; this is tomorrow's, if you'd like to go on."))
                         .font(Theme.body).foregroundStyle(Theme.textMuted).padding(.top, Theme.Spacing.m)
                 }
-                ForEach(ReaderPage.byChapter(items), id: \.chapter) { group in
-                    let chapter = book.chapters[group.chapter]
-                    subheading(chapter.name, detail: group.verses.first?.n == 1 ? chapterDetail(book, chapter) : nil)
-                        .padding(.top, Theme.Spacing.xl + 4)
-                    verses(group.verses, chapter: group.chapter, highlight: nil)
-                }
+                let day = plan.done
+                ReaderTextView(sections: ReaderPage.byChapter(items).map { group in
+                                   let chapter = book.chapters[group.chapter]
+                                   return ReaderSection(chapter: group.chapter, title: chapter.name,
+                                                        detail: group.verses.first?.n == 1 ? chapterDetail(book, chapter) : nil,
+                                                        verses: group.verses)
+                               },
+                               original: original, size: size, resume: todayResume(current, in: book),
+                               onTopVerse: { ReaderPlace.rememberToday(current, day: day, chapter: $0.chapter, verse: $0.verse, in: book) })
+                    .padding(.top, Theme.Spacing.xl + 4)
                 ChipButton(chip: StarterChip(title: reading.readToday(current) ? L("Bunu da okudum", "Done with this one too")
                                                                               : L("Bugünkünü okudum", "I've read today's"),
                                              symbol: "checkmark") {
@@ -688,110 +741,25 @@ private struct ReaderPage: View {
         .padding(.bottom, Theme.Spacing.l)
     }
 
-    private func subheading(_ title: String, detail: String?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-            Text(verbatim: title).font(Theme.scaled(Theme.chatText * 1.2, weight: .semibold)).foregroundStyle(Theme.text)
-            if let detail { Text(verbatim: detail).font(Theme.body).foregroundStyle(Theme.textMuted) }
-        }
-        .padding(.bottom, Theme.Spacing.m)
-    }
-
     private func chapterDetail(_ book: Book, _ chapter: Book.Chapter) -> String {
         book.chapters.first?.ref == nil
             ? L("\(chapter.n). sure · \(chapter.verses.count) ayet", "Sura \(chapter.n) · \(chapter.verses.count) verses")
             : L("\(chapter.verses.count) ayet", "\(chapter.verses.count) verses")
     }
 
-    /// Flowing paragraphs with small numbers; with the Arabic shown, each verse its own block, the Arabic first.
-    @ViewBuilder
-    private func verses(_ list: [Book.Verse], chapter: Int, highlight: ClosedRange<Int>?) -> some View {
-        if let original, original.chapters.indices.contains(chapter) {
-            let arabic = original.chapters[chapter].verses
-            VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                ForEach(list, id: \.n) { verse in
-                    VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                        if let text = arabic.first(where: { $0.n == verse.n })?.t {
-                            Text(verbatim: "\(text) \(ReaderPage.arabicNumber(verse.n))")
-                                .font(Theme.scaled(size + 8)).foregroundStyle(Theme.text)
-                                .lineSpacing(size * 0.5)
-                                .multilineTextAlignment(.trailing)
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                                .environment(\.layoutDirection, .rightToLeft)
-                        }
-                        Text(ReaderPage.paragraph([verse], size: size, highlight: nil)).lineSpacing(size * 0.3)
-                        footnotes([verse])
-                    }
-                    .padding(Theme.Spacing.m)
-                    .background(highlight?.contains(verse.n) == true ? Theme.accent.opacity(0.10) : .clear,
-                                in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-                    .padding(.horizontal, -Theme.Spacing.m)
-                    .id("v\(chapter):\(verse.n)")
-                }
-            }
-            .textSelection(.enabled)
-        } else {
-            VStack(alignment: .leading, spacing: size * 0.8) {
-                ForEach(ReaderPage.paragraphs(list), id: \.first?.n) { group in
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        Text(ReaderPage.paragraph(group, size: size, highlight: highlight))
-                            .lineSpacing(size * 0.3)
-                            .fixedSize(horizontal: false, vertical: true)
-                        footnotes(group)
-                    }
-                    .id("v\(chapter):\(group.first?.n ?? 0)")
-                    .background(alignment: .topLeading) {
-                        ForEach(group.dropFirst(), id: \.n) { Color.clear.frame(width: 1, height: 1).id("v\(chapter):\($0.n)") }
-                    }
-                }
-            }
-            .textSelection(.enabled)
-        }
+    /// Where you left off in this chapter, if past its first verse.
+    private func resume(_ id: BookID.Family, chapter index: Int, in book: Book) -> ReaderScrollTarget? {
+        guard let place = ReaderPlace.place(id, in: book), place.chapter == index,
+              place.verse != book.chapters[index].verses.first?.n else { return nil }
+        return ReaderScrollTarget(chapter: index, verse: place.verse, anchor: 0)
     }
 
-    @ViewBuilder
-    private func footnotes(_ list: [Book.Verse]) -> some View {
-        let notes = list.compactMap { verse in verse.f.flatMap { $0.isEmpty ? nil : "\(verse.n). \($0)" } }
-        if !notes.isEmpty {
-            Text(verbatim: notes.joined(separator: "\n")).font(Theme.small).foregroundStyle(Theme.textMuted)
-                .padding(.leading, Theme.Spacing.m)
-                .overlay(alignment: .leading) { Rectangle().fill(Theme.hairline).frame(width: 2) }
-        }
-    }
-
-    /// A paragraph of verses: each number small and raised before its verse, a highlighted verse tinted.
-    static func paragraph(_ verses: [Book.Verse], size: CGFloat, highlight: ClosedRange<Int>?) -> AttributedString {
-        var text = AttributedString()
-        for (index, verse) in verses.enumerated() {
-            var number = AttributedString((index == 0 ? "" : "  ") + "\(verse.n)\u{2009}")
-            number.font = Theme.scaled(size * 0.66, weight: .semibold)
-            number.foregroundColor = Theme.textMuted
-            number.baselineOffset = size * 0.3
-            // Some published texts carry double spaces; one is enough on the page.
-            var body = AttributedString(verse.t.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " "))
-            body.font = Theme.scaled(size)
-            body.foregroundColor = Theme.text
-            if highlight?.contains(verse.n) == true { body.backgroundColor = Theme.accent.opacity(0.16) }
-            text += number + body
-        }
-        return text
-    }
-
-    /// Verses grouped into paragraphs of about 700 characters, never splitting a verse.
-    static func paragraphs(_ verses: [Book.Verse]) -> [[Book.Verse]] {
-        var result: [[Book.Verse]] = []
-        var current: [Book.Verse] = []
-        var length = 0
-        for verse in verses {
-            current.append(verse)
-            length += verse.t.count
-            if length >= 700 || current.count >= 6 {
-                result.append(current)
-                current = []
-                length = 0
-            }
-        }
-        if !current.isEmpty { result.append(current) }
-        return result
+    /// Where you left off in today's reading, if past its first verse.
+    private func todayResume(_ family: BookID.Family, in book: Book) -> ReaderScrollTarget? {
+        guard let plan = reading.plan(family), let portion = reading.portion(family),
+              let place = ReaderPlace.today(family, day: plan.done, in: book),
+              let first = portion.verses(in: book).first, (place.chapter, place.verse) != (first.chapter, first.verse.n) else { return nil }
+        return ReaderScrollTarget(chapter: place.chapter, verse: place.verse, anchor: 0)
     }
 
     static func byChapter(_ items: [(chapter: Int, verse: Book.Verse)]) -> [(chapter: Int, verses: [Book.Verse])] {
@@ -806,15 +774,6 @@ private struct ReaderPage: View {
     static func minutes(_ verses: [Book.Verse]) -> Int {
         let words = verses.reduce(0) { $0 + $1.t.split(whereSeparator: \.isWhitespace).count }
         return max(1, Int((Double(words) / 180).rounded()))
-    }
-
-    /// The verse number in Arabic digits inside the end-of-verse marks, as printed in a mushaf: ﴿٢٥٥﴾.
-    static func arabicNumber(_ number: Int) -> String {
-        let digits = String(number).compactMap { digit -> Character? in
-            guard let value = digit.wholeNumberValue, let arabic = UnicodeScalar(0x0660 + value) else { return nil }
-            return Character(arabic)
-        }
-        return "\u{FD3F}\(String(digits))\u{FD3E}"
     }
 }
 

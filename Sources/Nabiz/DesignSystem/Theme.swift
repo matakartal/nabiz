@@ -160,6 +160,10 @@ enum Theme {
     static var noteHeading: CGFloat { 20 + bump(for: "noteTextSize") }
     static var noteSubheading: CGFloat { 16 + bump(for: "noteTextSize") }
 
+    /// `body` and `small` as point sizes, for text drawn by AppKit text views.
+    static var bodySize: CGFloat { 13 + bump }
+    static var smallSize: CGFloat { 11 + bump }
+
     /// An AppKit font in the chosen typeface (standard, rounded or monospaced), for text views.
     static func nsFont(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
         let font = NSFont.systemFont(ofSize: size, weight: weight)
