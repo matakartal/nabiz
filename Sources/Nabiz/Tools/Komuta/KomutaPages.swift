@@ -378,8 +378,6 @@ private struct KomutaReadingRow: View {
 
 struct KomutaHabitsPage: View {
     private let store = HabitStore.shared
-    /// Weeks of the grid that fit: kept as a count, so resizing redraws the grid only when it changes.
-    @State private var weeks = 8
     private let sheets = KomutaSheets.shared
 
     var body: some View {
@@ -397,28 +395,17 @@ struct KomutaHabitsPage: View {
                                     "Add something you want to do every day; the days you do it fill in here."),
                             button: L("Alışkanlık ekle…", "Add a habit…")) { sheets.habit = .new }
             } else {
-                let summary = HabitsSection.summary(store)
-                KomutaCard(L("Bugün", "Today"), summary: summary.text, summaryColor: summary.color) {
-                    ForEach(store.habits) { KomutaHabitRow(habit: $0) { sheets.habit = $0 } }
+                // One card a habit: today's line on top, its year under it. A wide window sets them side by side,
+                // as many as fit a whole year; a narrow one stacks them and shows fewer weeks.
+                KomutaMasonry(items: store.habits.map(\.id), most: 3, column: HabitGrid.yearCardWidth) { id in
+                    if let habit = store.habits.first(where: { $0.id == id }) {
+                        HabitYearCard(habit: habit, stats: statsLine(habit)) { sheets.habit = habit }
+                    }
                 }
                 .task {
                     store.refreshDay()
                     store.scheduleReminder()
                 }
-                VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                    ForEach(store.habits) { habit in
-                        KomutaCard(habit.goal > 1 ? "\(habit.title) · \(L("günde \(habit.goal)", "\(habit.goal) a day"))" : habit.title,
-                                   summary: statsLine(habit)) {
-                            HabitGrid(habit: habit, weeks: weeks)
-                                .fixedSize()
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, Theme.Spacing.m)
-                            .padding(.vertical, Theme.Spacing.s)
-                        }
-                        .contextMenu { HabitMenu(habit: habit) { sheets.habit = habit } }
-                    }
-                }
-                .onGeometryChange(for: Int.self) { HabitGrid.weeks(fitting: $0.size.width) } action: { weeks = $0 }
             }
         }
     }
@@ -431,6 +418,28 @@ struct KomutaHabitsPage: View {
         if let rate = HabitDays.rate(habit, today: store.today) { parts.append(L("30 günde %\(rate)", "\(rate)% of 30 days")) }
         parts.append(L("Toplam \(total) gün", "\(total) days in all"))
         return parts.joined(separator: " · ")
+    }
+}
+
+/// A habit's card on the Habits page: today's line (tick it, its streak, the week) and the year under it.
+private struct HabitYearCard: View {
+    let habit: Habit
+    let stats: String
+    let edit: () -> Void
+    /// Weeks that fit this card: kept as a count, so resizing redraws the year only when it changes.
+    @State private var weeks = 8
+
+    var body: some View {
+        KomutaCard(habit.goal > 1 ? "\(habit.title) · \(L("günde \(habit.goal)", "\(habit.goal) a day"))" : habit.title, summary: stats) {
+            KomutaHabitRow(habit: habit, title: L("Bugün", "Today")) { _ in edit() }
+            HabitGrid(habit: habit, weeks: weeks)
+                .fixedSize()
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Theme.Spacing.m)
+                .padding(.vertical, Theme.Spacing.s)
+        }
+        .onGeometryChange(for: Int.self) { HabitGrid.weeks(fitting: $0.size.width) } action: { weeks = $0 }
+        .contextMenu { HabitMenu(habit: habit, edit: edit) }
     }
 }
 
@@ -455,13 +464,15 @@ private struct HabitMenu: View {
 private struct KomutaHabitRow: View {
     let habit: Habit
     /// Opens the habit in Komuta's sheet: Edit on hover and in the right-click menu.
+    /// The line's name: the habit's, or "Today" inside the habit's own card.
+    var title: String?
     let edit: (Habit) -> Void
     private let store = HabitStore.shared
 
     var body: some View {
         let count = habit.count(on: store.today)
         let done = habit.done(on: store.today)
-        PanelRow(icon: .symbol(done ? "checkmark.circle.fill" : habit.symbol), title: habit.title,
+        PanelRow(icon: .symbol(done ? "checkmark.circle.fill" : habit.symbol), title: title ?? habit.title,
                  subtitle: subtitle(count: count, done: done), action: { toggle(done: done) }) { hovering in
             if hovering {
                 HStack(spacing: Theme.Spacing.m) {

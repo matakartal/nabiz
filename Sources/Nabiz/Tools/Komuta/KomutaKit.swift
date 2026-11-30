@@ -96,6 +96,8 @@ struct StatTile: View {
 struct KomutaMasonry<Item: Hashable, Content: View>: View {
     let items: [Item]
     var most = 4
+    /// The narrowest a card may get; a page of wider things (a year of days) asks for more.
+    var column: CGFloat = Theme.komutaColumn
     @ViewBuilder let content: (Item) -> Content
     /// Columns that fit, kept rather than the width so a window being resized lays the cards out again only when the
     /// count changes, not on every pixel.
@@ -122,7 +124,7 @@ struct KomutaMasonry<Item: Hashable, Content: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: Int.self) { Int(($0.size.width + Theme.Spacing.s) / (Theme.komutaColumn + Theme.Spacing.s)) } action: { fit = $0 }
+        .onGeometryChange(for: Int.self) { Int(($0.size.width + Theme.Spacing.s) / (column + Theme.Spacing.s)) } action: { fit = $0 }
     }
 }
 

@@ -31,6 +31,9 @@ struct HabitGrid: View {
     /// Room on the left for the weekday names.
     static let labelColumn: CGFloat = Theme.Spacing.xxl
 
+    /// A card holding a whole year: the weekday names, 53 weeks and the card's own inset on each side.
+    static var yearCardWidth: CGFloat { labelColumn + 53 * (Theme.dayCell + Theme.dayGap) - Theme.dayGap + Theme.Spacing.m * 2 }
+
     /// As many weeks as fit in a card `width` wide, up to a year.
     static func weeks(fitting width: CGFloat) -> Int {
         let room = width - Theme.Spacing.m * 2 - labelColumn
