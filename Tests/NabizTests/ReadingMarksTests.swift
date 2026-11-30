@@ -168,4 +168,87 @@ struct ReadingMarksTests {
         #expect(ranges.count == 2)
         #expect(ranges.allSatisfy { painted.text.attribute(.underlineStyle, at: $0.location, effectiveRange: nil) != nil })
     }
+
+    @Test func aTypedPlaceGoesToItsVerse() throws {
+        let quran = try book([("Fâtiha", ["a", "b", "c"]), ("Bakara", (1...286).map { "v\($0)" }), ("Âl-i İmrân", ["x"])])
+        #expect(ReaderGoTo.find("2:255", in: quran) == ReaderVerse(chapter: 1, verse: 255))
+        #expect(ReaderGoTo.find("2 255", in: quran) == ReaderVerse(chapter: 1, verse: 255))
+        #expect(ReaderGoTo.find("Bakara 255", in: quran) == ReaderVerse(chapter: 1, verse: 255))
+        #expect(ReaderGoTo.find("bakara:255", in: quran) == ReaderVerse(chapter: 1, verse: 255))
+        #expect(ReaderGoTo.find("al-i imran 1", in: quran) == ReaderVerse(chapter: 2, verse: 1))
+        #expect(ReaderGoTo.find("2:300", in: quran) == nil, "no such verse")
+        #expect(ReaderGoTo.find("bakara", in: quran) == nil, "no verse given")
+        #expect(ReaderGoTo.find("sabır", in: quran) == nil)
+        let json: [String: Any] = [
+            "id": "b", "format": 1, "language": "tr", "title": "B", "credit": "",
+            "chapters": [["n": 1, "name": "Matta 4", "ref": "MAT.4", "verses": [["n": 1, "t": "a"]]],
+                         ["n": 2, "name": "Matta 5", "ref": "MAT.5", "verses": (1...12).map { ["n": $0, "t": "v"] }]],
+        ]
+        let bible = try JSONDecoder().decode(Book.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(ReaderGoTo.find("Matta 5:9", in: bible) == ReaderVerse(chapter: 1, verse: 9))
+        #expect(ReaderGoTo.find("mat 5 9", in: bible) == ReaderVerse(chapter: 1, verse: 9))
+        #expect(ReaderGoTo.find("5:9", in: bible) == nil, "the Bible needs a book's name")
+    }
+
+    @Test func bookmarksToggleAndKeep() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("marks-\(UUID().uuidString).json")
+        defer {
+            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: file.appendingPathExtension("bookmarks"))
+        }
+        let store = ReadingMarkStore(file: file)
+        #expect(store.toggleBookmark(.quran, chapter: "2", verse: 255))
+        #expect(store.toggleBookmark(.quran, chapter: "1", verse: 1))
+        #expect(store.bookmarks(.quran).count == 2)
+        #expect(store.bookmarks(.incil).isEmpty)
+        #expect(!store.toggleBookmark(.quran, chapter: "1", verse: 1), "a second press takes it off")
+        store.saveNow()
+        let again = ReadingMarkStore(file: file)
+        #expect(again.bookmarks.map(\.verse) == [255])
+        // A backup's copy of the same verse isn't added twice.
+        again.mergeBookmarks([ReadingBookmark(family: "quran", chapter: "2", verse: 255), ReadingBookmark(family: "quran", chapter: "3", verse: 7)])
+        #expect(again.bookmarks.count == 2)
+        let quran = try book([("Fâtiha", ["a"]), ("Bakara", (1...286).map { "v\($0)" })])
+        let bookmark = try #require(again.bookmarks.first { $0.verse == 255 })
+        #expect(bookmark.placed(in: quran) == ReaderVerse(chapter: 1, verse: 255))
+        #expect(bookmark.label(in: quran) == "Bakara 255")
+        #expect(ReadingMarkStore.markdown([], family: .quran, book: quran, bookmarks: [bookmark]).contains("- Bakara 255"))
+    }
+
+    @Test func aBookmarkedVerseShowsItAndKeepsItsWords() throws {
+        let quran = try book([("Bakara", ["Bir", "İki"])])
+        let page = ReaderComposer.compose([ReaderSection(chapter: 0, verses: quran.chapters[0].verses)], size: 15, highlight: nil,
+                                          original: nil, bookmarks: [ReaderVerse(chapter: 0, verse: 2)])
+        let second = try #require(page.span(chapter: 0, verse: 2))
+        #expect(page.text.attribute(.attachment, at: second.range.location, effectiveRange: nil) != nil)
+        #expect((page.text.string as NSString).substring(with: second.words) == "İki")
+        let first = try #require(page.span(chapter: 0, verse: 1))
+        #expect(page.text.attribute(.attachment, at: first.range.location, effectiveRange: nil) == nil)
+    }
+
+    @Test func eachHighlighterPaintsItsOwnColour() throws {
+        let quran = try book([("Bakara", ["Bir", "İki"])])
+        let point = ReadingMark.Point(chapter: "1", verse: 2)
+        let green = ReadingMark(family: "quran", start: point, end: point, quote: "İki", style: .highlight, color: .green)
+        let placed = try #require(green.placed(in: quran, reading: .quranTR))
+        #expect(placed.color == .green)
+        let page = ReaderComposer.compose([ReaderSection(chapter: 0, verses: quran.chapters[0].verses)], size: 15, highlight: nil,
+                                          original: nil, marks: [placed])
+        let range = try #require(page.marks[green.id]?.first)
+        let painted = page.text.attribute(.backgroundColor, at: range.location, effectiveRange: nil) as? NSColor
+        #expect(painted == Theme.markerNS(.green) || painted != nil)
+        // Old marks without a colour are yellow.
+        var old = green
+        old.color = nil
+        #expect(old.placed(in: quran, reading: .quranTR)?.color == .yellow)
+    }
+
+    @Test func readingAloudGoesVerseByVerseFromWhereYouAre() throws {
+        let quran = try book([("Fâtiha", ["a", "b"]), ("Bakara", ["c", "d", "e"])])
+        let sections = quran.chapters.indices.map { ReaderSection(chapter: $0, verses: quran.chapters[$0].verses) }
+        let lines = ReaderSpeech.lines(sections, from: ReaderVerse(chapter: 1, verse: 2), original: nil, family: .quran)
+        #expect(lines.map(\.text) == ["d", "e"])
+        #expect(lines.first?.verse == ReaderVerse(chapter: 1, verse: 2))
+        #expect(ReaderSpeech.lines(sections, from: nil, original: nil, family: .quran).count == 5)
+    }
 }

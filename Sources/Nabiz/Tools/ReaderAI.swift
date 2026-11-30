@@ -4,10 +4,10 @@ import Observation
 
 /// What you can ask the AI about what you're reading.
 enum ReaderAITask: String, CaseIterable, Sendable {
-    case explain, context, own, summarize, questions
+    case explain, context, words, related, own, summarize, questions
 
     /// On a selection, in the bar and the right-click menu.
-    static let forSelection: [ReaderAITask] = [.explain, .context, .own]
+    static let forSelection: [ReaderAITask] = [.explain, .context, .words, .related, .own]
     /// At the end of today's reading.
     static let forReading: [ReaderAITask] = [.summarize, .questions, .own]
 
@@ -15,6 +15,8 @@ enum ReaderAITask: String, CaseIterable, Sendable {
         switch self {
         case .explain: L("AI ile açıkla", "Explain with AI")
         case .context: L("Bağlamı ne?", "What's the context?")
+        case .words: L("Kelime kelime anlamı", "Word by word")
+        case .related: L("Benzer ayetler", "Related verses")
         case .own: L("AI'ya sor…", "Ask AI…")
         case .summarize: L("AI ile özetle", "Summarise with AI")
         case .questions: L("Üzerine düşündüren 3 soru", "3 questions to think about")
@@ -25,6 +27,8 @@ enum ReaderAITask: String, CaseIterable, Sendable {
         switch self {
         case .explain: "sparkles"
         case .context: "text.magnifyingglass"
+        case .words: "character.book.closed"
+        case .related: "link"
         case .own: "bubble.left.and.text.bubble.right"
         case .summarize: "text.append"
         case .questions: "questionmark.bubble"
@@ -36,6 +40,8 @@ enum ReaderAITask: String, CaseIterable, Sendable {
         switch self {
         case .explain: "Explain the passage below in plain words: what it says and what it means. Keep it short."
         case .context: "Give the context of the passage below: what comes before and after it, when and why it was revealed or written as far as is known, and who it speaks to. Keep it short."
+        case .words: "Go through the key words of the passage below one by one: the word in the original language (Arabic, Hebrew or Greek) with its transliteration, its root where it helps, and what it means here. Keep each to a line."
+        case .related: "List up to six other verses from the same scripture that speak to the same theme as the passage below, each with its reference and one line on how it connects. Only give references you are sure of."
         case .summarize: "Summarise the passage below in a few short paragraphs, chapter by chapter where it spans several."
         case .questions: "Ask me three short, open questions about the passage below that help me think about it and apply it to my life. Don't answer them."
         case .own: nil

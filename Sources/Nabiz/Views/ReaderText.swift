@@ -86,9 +86,13 @@ enum ReaderComposer {
     nonisolated static let noteScheme = "nabiz-note"
 
     static func compose(_ sections: [ReaderSection], size: CGFloat, highlight: ReaderHighlight?, original: Book?,
-                        marks: [PlacedMark] = []) -> ReaderPageText {
+                        marks: [PlacedMark] = [], bookmarks: Set<ReaderVerse> = [], serif: Bool = false,
+                        roomy: Bool = false) -> ReaderPageText {
         var builder = Builder(size: size)
         builder.marks = marks
+        builder.bookmarks = bookmarks
+        builder.serif = serif
+        builder.roomy = roomy
         for section in sections {
             if let title = section.title {
                 builder.heading(title, detail: section.detail)
@@ -167,9 +171,25 @@ enum ReaderComposer {
         let hairline = NSColor(Theme.hairline)
         let tint = ReaderComposer.faded(NSColor(Theme.accent), 0.16)
 
+        var bookmarks: Set<ReaderVerse> = []
+        /// A book's typeface (New York) for the verses instead of the app's.
+        var serif = false
+        /// More room between lines.
+        var roomy = false
+
         init(size: CGFloat) { self.size = size }
 
-        var bodyFont: NSFont { Theme.nsFont(size: size) }
+        /// The verses' font: the app's typeface, or the book face.
+        func font(_ size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+            guard serif else { return Theme.nsFont(size: size, weight: weight) }
+            let base = NSFont.systemFont(ofSize: size, weight: weight)
+            return base.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: size) } ?? base
+        }
+
+        /// Line spacing for a size, wider when roomy.
+        func spacing(_ factor: CGFloat) -> CGFloat { size * factor * (roomy ? 1.8 : 1) }
+
+        var bodyFont: NSFont { font(size) }
 
         mutating func heading(_ title: String, detail: String?) {
             let line = NSMutableAttributedString(string: title, attributes: [
@@ -198,7 +218,7 @@ enum ReaderComposer {
                 pending.append((verse.n, NSRange(location: start, length: line.length - start),
                                 NSRange(location: wordsStart, length: line.length - wordsStart)))
             }
-            let offset = append(line, kind: .body, style: style(lineSpacing: size * 0.3))
+            let offset = append(line, kind: .body, style: style(lineSpacing: spacing(0.3)))
             for item in pending {
                 spans.append(ReaderVerseSpan(chapter: chapter, verse: item.verse, range: item.range.shifted(offset),
                                              words: item.words.shifted(offset)))
@@ -212,7 +232,7 @@ enum ReaderComposer {
             var start: Int?
             var arabicLength = 0
             if let arabic {
-                let rtl = style(lineSpacing: size * 0.5)
+                let rtl = style(lineSpacing: spacing(0.5))
                 rtl.alignment = .right
                 rtl.baseWritingDirection = .rightToLeft
                 var attributes: [NSAttributedString.Key: Any] = [.font: Theme.nsFont(size: size + 8), .foregroundColor: color]
@@ -226,7 +246,7 @@ enum ReaderComposer {
             var attributes: [NSAttributedString.Key: Any] = [.font: bodyFont, .foregroundColor: color]
             if tinted { attributes[.backgroundColor] = tint }
             line.append(NSAttributedString(string: ReaderComposer.words(verse), attributes: attributes))
-            let offset = append(line, kind: .translation, style: style(lineSpacing: size * 0.3))
+            let offset = append(line, kind: .translation, style: style(lineSpacing: spacing(0.3)))
             let from = start ?? offset
             spans.append(ReaderVerseSpan(chapter: chapter, verse: verse.n,
                                          range: NSRange(location: from, length: offset + line.length - from),
@@ -274,15 +294,30 @@ enum ReaderComposer {
             }
         }
 
-        /// A verse's number, small and raised, which selects the verse when clicked.
+        /// A verse's number, small and raised, which selects the verse when clicked; a bookmarked one in the accent
+        /// with a bookmark before it.
         private func number(_ verse: Int, chapter: Int) -> NSAttributedString {
+            let marked = bookmarks.contains(ReaderVerse(chapter: chapter, verse: verse))
             var attributes: [NSAttributedString.Key: Any] = [
-                .font: Theme.nsFont(size: size * 0.66, weight: .semibold), .foregroundColor: muted,
+                .font: Theme.nsFont(size: size * 0.66, weight: .semibold), .foregroundColor: marked ? NSColor(Theme.accent) : muted,
                 .baselineOffset: size * 0.3, .cursor: NSCursor.pointingHand,
-                .toolTip: L("Ayeti seç (⇧ ile aralık)", "Select the verse (⇧ for a range)"),
+                .toolTip: marked ? L("Yer imli ayet · seçmek için tıkla", "Bookmarked · click to select")
+                    : L("Ayeti seç (⇧ ile aralık)", "Select the verse (⇧ for a range)"),
             ]
             if let link = URL(string: "\(ReaderComposer.verseScheme):\(chapter)/\(verse)") { attributes[.link] = link }
-            return NSAttributedString(string: "\(verse)\u{202F}", attributes: attributes)
+            let result = NSMutableAttributedString()
+            if marked, let image = NSImage(systemSymbolName: "bookmark.fill", accessibilityDescription: L("Yer imi", "Bookmark"))?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size * 0.7, weight: .semibold)
+                    .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(Theme.accent)]))) {
+                let attachment = NSTextAttachment()
+                attachment.image = image
+                let mark = NSMutableAttributedString(attachment: attachment)
+                mark.addAttributes(attributes, range: NSRange(location: 0, length: mark.length))
+                result.append(mark)
+                result.append(NSAttributedString(string: "\u{2009}", attributes: attributes))
+            }
+            result.append(NSAttributedString(string: "\(verse)\u{202F}", attributes: attributes))
+            return result
         }
 
         private func style(lineSpacing: CGFloat = 0) -> NSMutableParagraphStyle {
@@ -342,7 +377,7 @@ enum ReaderComposer {
                     for range in ranges {
                         covered[mark.id, default: []].append(range)
                         switch mark.style {
-                        case .highlight: text.addAttribute(.backgroundColor, value: Theme.markerNS, range: range)
+                        case .highlight: text.addAttribute(.backgroundColor, value: Theme.markerNS(mark.color), range: range)
                         case .underline:
                             text.addAttributes([.underlineStyle: NSUnderlineStyle.thick.rawValue, .underlineColor: NSColor(Theme.accent)], range: range)
                         case nil: break
@@ -384,6 +419,10 @@ struct ReaderTextView: NSViewRepresentable {
     var onAction: (@MainActor (ReaderAction) -> Void)?
     /// A note under a verse was clicked.
     var onNote: (@MainActor (UUID) -> Void)?
+    /// Bookmarked verses, shown at their numbers.
+    var bookmarks: Set<ReaderVerse> = []
+    /// The verse being read aloud: marked and kept in sight.
+    var speaking: ReaderVerse?
 
     /// What the text is made from: when this changes it is laid out again.
     struct Input: Equatable {
@@ -394,11 +433,15 @@ struct ReaderTextView: NSViewRepresentable {
         var chatText: CGFloat
         var design: String?
         var marks: [PlacedMark]
+        var bookmarks: [ReaderVerse]
+        var serif: Bool
+        var roomy: Bool
     }
 
     private var input: Input {
         Input(sections: sections, highlight: highlight, original: original?.id, size: size, chatText: Theme.chatText,
-              design: UserDefaults.standard.string(forKey: "fontDesign"), marks: marks)
+              design: UserDefaults.standard.string(forKey: "fontDesign"), marks: marks, bookmarks: bookmarks.sorted(),
+              serif: Prefs.string(Prefs.readingFont) == "serif", roomy: Prefs.bool(Prefs.readingRoomy))
     }
 
     final class Coordinator {
@@ -444,6 +487,7 @@ struct ReaderTextView: NSViewRepresentable {
             // A colour added or taken off moves nothing, so the page stays exactly where it is.
             var before = coordinator.input
             before?.marks = input.marks
+            before?.bookmarks = input.bookmarks
             let paintOnly = before == input && coordinator.input?.marks.map(\.note) == input.marks.map(\.note)
             let keep = coordinator.input?.sections == input.sections && !paintOnly
                 ? view.settled ?? (view.visibleRect.minY > 1 ? view.topSpan() : nil).map { ReaderScrollTarget(chapter: $0.chapter, verse: $0.verse, anchor: 0) }
@@ -451,7 +495,11 @@ struct ReaderTextView: NSViewRepresentable {
             let scroll = paintOnly ? view.enclosingScrollView?.contentView.bounds.origin : nil
             coordinator.input = input
             let sections = sections, highlight = highlight, original = original, size = size, marks = marks
-            view.compose = { ReaderComposer.compose(sections, size: size, highlight: highlight, original: original, marks: marks) }
+            let bookmarks = bookmarks, serif = input.serif, roomy = input.roomy
+            view.compose = {
+                ReaderComposer.compose(sections, size: size, highlight: highlight, original: original, marks: marks,
+                                       bookmarks: bookmarks, serif: serif, roomy: roomy)
+            }
             view.show(view.compose?() ?? .empty)
             if let scroll, let clip = view.enclosingScrollView?.contentView {
                 clip.scroll(to: scroll)
@@ -459,6 +507,7 @@ struct ReaderTextView: NSViewRepresentable {
             }
             if let keep, view.pendingTarget == nil { view.pendingTarget = keep }
         }
+        view.speak(speaking)
         if jump != coordinator.jump {
             coordinator.jump = jump
             if let jump { view.pendingTarget = jump }
@@ -566,6 +615,32 @@ final class ReaderNSTextView: NSTextView {
         }
     }
 
+    // MARK: Reading aloud
+
+    private var spoken: [NSRange] = []
+
+    /// Marks the verse being read aloud (without touching the text) and scrolls it into sight when it isn't.
+    func speak(_ verse: ReaderVerse?) {
+        guard let layoutManager else { return }
+        let ranges = verse.flatMap { page.span(chapter: $0.chapter, verse: $0.verse) }.map { [$0.words] + ($0.arabic.map { [$0] } ?? []) } ?? []
+        guard ranges != spoken else { return }
+        for range in spoken where NSMaxRange(range) <= (string as NSString).length {
+            layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: range)
+        }
+        spoken = ranges
+        for range in ranges {
+            layoutManager.addTemporaryAttribute(.backgroundColor, value: NSColor(Theme.hover), forCharacterRange: range)
+        }
+        guard let first = ranges.min(by: { $0.location < $1.location }), let container = textContainer else { return }
+        let glyphs = layoutManager.glyphRange(forCharacterRange: first, actualCharacterRange: nil)
+        let rect = layoutManager.boundingRect(forGlyphRange: glyphs, in: container)
+        let visible = visibleRect
+        if rect.minY < visible.minY || rect.minY > visible.maxY - min(rect.height, visible.height / 3) {
+            // Brought up to a third of the way down, so the next lines are in sight too.
+            _ = scrollToVisible(NSRect(x: 0, y: rect.minY - visible.height / 3, width: 1, height: visible.height))
+        }
+    }
+
     // MARK: Selection
 
     /// What is selected now, read off the page.
@@ -581,13 +656,14 @@ final class ReaderNSTextView: NSTextView {
         DispatchQueue.main.async { [weak self] in self?.onSelect?(now) }
     }
 
-    /// ⌘U underlines, ⌘Y paints yellow, Escape lets go of the selection.
+    /// ⌘U underlines, ⌘Y paints in the last colour, ⌘D bookmarks; Escape lets go of the selection.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags == .command, selection != nil, window?.firstResponder === self {
             switch event.charactersIgnoringModifiers {
             case "u": onAction?(.underline); return true
-            case "y": onAction?(.highlight); return true
+            case "y": onAction?(.highlight(MarkerColor.last)); return true
+            case "d": onAction?(.bookmark); return true
             default: break
             }
         }
@@ -603,10 +679,19 @@ final class ReaderNSTextView: NSTextView {
         let menu = super.menu(for: event) ?? NSMenu()
         guard selection != nil else { return menu }
         let marked = !page.marks(touching: selectedRange()).isEmpty
+        let colours = NSMenu()
+        for colour in MarkerColor.allCases {
+            colours.addItem(ReaderMenuItem(colour.title, symbol: "circle.fill") { [weak self] in self?.onAction?(.highlight(colour)) })
+        }
+        let paint = NSMenuItem(title: L("Renkle işaretle", "Highlight"), action: nil, keyEquivalent: "")
+        paint.image = NSImage(systemSymbolName: "highlighter", accessibilityDescription: nil)
+        paint.submenu = colours
         var items: [NSMenuItem] = [
-            ReaderMenuItem(L("Sarıyla işaretle", "Highlight in yellow"), symbol: "highlighter") { [weak self] in self?.onAction?(.highlight) },
+            paint,
             ReaderMenuItem(L("Altını çiz", "Underline"), symbol: "underline") { [weak self] in self?.onAction?(.underline) },
             ReaderMenuItem(L("Not ekle…", "Add a note…"), symbol: "square.and.pencil") { [weak self] in self?.onAction?(.note) },
+            ReaderMenuItem(L("Yer imi ekle ya da kaldır", "Add or remove a bookmark"), symbol: "bookmark") { [weak self] in self?.onAction?(.bookmark) },
+            ReaderMenuItem(L("Buradan sesli oku", "Read aloud from here"), symbol: "speaker.wave.2") { [weak self] in self?.onAction?(.listen) },
         ]
         if marked {
             items.append(ReaderMenuItem(L("İşareti kaldır", "Remove the mark"), symbol: "eraser") { [weak self] in self?.onAction?(.clear) })
@@ -693,7 +778,8 @@ final class ReaderNSTextView: NSTextView {
 
 /// What you can do with what is selected on a reading page.
 enum ReaderAction: Equatable {
-    case highlight, underline, note, clear, copy
+    case underline, note, clear, copy, bookmark, listen
+    case highlight(MarkerColor)
     case ask(ReaderAITask)
 }
 

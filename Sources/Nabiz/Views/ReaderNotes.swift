@@ -22,9 +22,25 @@ struct ReaderSelectionBar: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.xs) {
-            item(L("Sarı", "Yellow"), "highlighter", help: L("Sarıyla işaretle (⌘Y)", "Highlight in yellow (⌘Y)")) { perform(.highlight) }
+            // One dot per highlighter colour; ⌘Y uses the last one.
+            HStack(spacing: Theme.Spacing.xs) {
+                Image(systemName: "highlighter").font(Theme.body).foregroundStyle(Theme.textMuted)
+                ForEach(MarkerColor.allCases, id: \.self) { colour in
+                    Button { perform(.highlight(colour)) } label: {
+                        Circle().fill(Theme.marker(colour)).overlay { Circle().strokeBorder(Theme.textMuted.opacity(0.4)) }
+                            .frame(width: 16, height: 16)
+                    }
+                    .buttonStyle(.plain)
+                    .help(colour == MarkerColor.last ? L("\(colour.title) ile işaretle (⌘Y)", "Highlight \(colour.title.lowercased()) (⌘Y)")
+                                                     : L("\(colour.title) ile işaretle", "Highlight \(colour.title.lowercased())"))
+                    .accessibilityLabel(colour.title)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.s)
             item(L("Altını çiz", "Underline"), "underline", help: L("Altını çiz (⌘U)", "Underline (⌘U)")) { perform(.underline) }
             item(L("Not", "Note"), "square.and.pencil", help: L("Not ekle", "Add a note")) { perform(.note) }
+            item(nil, "bookmark", help: L("Yer imi ekle ya da kaldır (⌘D)", "Add or remove a bookmark (⌘D)")) { perform(.bookmark) }
+            item(nil, "speaker.wave.2", help: L("Buradan sesli oku", "Read aloud from here")) { perform(.listen) }
             if marked {
                 item(L("Kaldır", "Remove"), "eraser", help: L("İşareti kaldır", "Remove the mark")) { perform(.clear) }
             }
@@ -167,7 +183,7 @@ struct ReaderMarkRow: View {
     private var quote: some View {
         let text = Text(verbatim: mark.quote).font(Theme.body).foregroundStyle(Theme.text)
         switch mark.style {
-        case .highlight: text.background(Theme.marker)
+        case .highlight: text.background(Theme.marker(mark.color ?? .yellow))
         case .underline: text.underline(true, color: Theme.accent)
         case nil: text.foregroundStyle(Theme.textMuted)
         }
@@ -199,5 +215,29 @@ struct ReaderChatPanel: View {
             Rectangle().fill(Theme.hairline).frame(height: 1)
             AIChatDetail(state: chat.state)
         }
+    }
+}
+
+/// A bookmark on the notes page: where it is and the verse's start; remove on hover.
+struct ReaderBookmarkRow: View {
+    let label: String
+    let text: String
+    let open: () -> Void
+    let remove: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+            Image(systemName: "bookmark.fill").font(Theme.small).foregroundStyle(Theme.accent)
+            Text(verbatim: label).font(Theme.bodyStrong).fixedSize()
+            Text(verbatim: text).font(Theme.body).foregroundStyle(Theme.textMuted).lineLimit(1).help(text)
+            Spacer(minLength: 0)
+            RowButton(symbol: "bookmark.slash", help: L("Yer imini kaldır", "Remove the bookmark")) { remove() }
+                .opacity(hovering ? 1 : 0)
+        }
+        .padding(.vertical, Theme.Spacing.xs)
+        .contentShape(Rectangle())
+        .onTapGesture { open() }
+        .onHover { hovering = $0 }
     }
 }

@@ -2,6 +2,51 @@
 import Foundation
 import Observation
 
+/// The highlighter's colours.
+enum MarkerColor: String, CaseIterable, Codable, Sendable {
+    case yellow, green, blue, pink
+
+    var title: String {
+        switch self {
+        case .yellow: L("Sarı", "Yellow")
+        case .green: L("Yeşil", "Green")
+        case .blue: L("Mavi", "Blue")
+        case .pink: L("Pembe", "Pink")
+        }
+    }
+
+    /// The one used last, for ⌘Y.
+    static var last: MarkerColor {
+        get { MarkerColor(rawValue: Prefs.string(Prefs.readerMarker)) ?? .yellow }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: Prefs.readerMarker) }
+    }
+}
+
+/// A verse in a loaded book: the chapter's index and the verse's number.
+struct ReaderVerse: Hashable, Comparable, Sendable {
+    let chapter: Int
+    let verse: Int
+    static func < (a: ReaderVerse, b: ReaderVerse) -> Bool { (a.chapter, a.verse) < (b.chapter, b.verse) }
+}
+
+/// A verse you keep to come back to, by the chapter's own name so it holds in either translation.
+struct ReadingBookmark: Codable, Identifiable, Equatable, Sendable {
+    var id = UUID()
+    var family: String
+    var chapter: String
+    var verse: Int
+    var created = Date()
+
+    func placed(in book: Book) -> ReaderVerse? {
+        book.chapters.firstIndex { $0.key == chapter }.map { ReaderVerse(chapter: $0, verse: verse) }
+    }
+
+    func label(in book: Book) -> String {
+        guard let place = placed(in: book) else { return "\(chapter) \(verse)" }
+        return ReadingMark.label(from: (place.chapter, verse), to: (place.chapter, verse), in: book)
+    }
+}
+
 /// Something you marked while reading: words or verses painted yellow or underlined, and a note of yours. It is kept
 /// by the chapter's own name and the verse ("2", "MAT.5" and 255), so it holds in either translation; where in the
 /// words it starts and ends counts in the text it was made in, and in another translation the whole verses are marked.
@@ -25,6 +70,8 @@ struct ReadingMark: Codable, Identifiable, Equatable, Sendable {
     /// The words marked, to list them and to give them to the AI.
     var quote: String
     var style: Style?
+    /// The highlighter's colour; nil is yellow.
+    var color: MarkerColor?
     var note = ""
     var created = Date()
     var modified = Date()
@@ -39,10 +86,11 @@ struct PlacedMark: Equatable, Sendable {
     let start: (chapter: Int, verse: Int, offset: Int?)
     let end: (chapter: Int, verse: Int, offset: Int?)
     let style: ReadingMark.Style?
+    var color: MarkerColor = .yellow
     let note: String
 
     static func == (a: PlacedMark, b: PlacedMark) -> Bool {
-        a.id == b.id && a.start == b.start && a.end == b.end && a.style == b.style && a.note == b.note
+        a.id == b.id && a.start == b.start && a.end == b.end && a.style == b.style && a.color == b.color && a.note == b.note
     }
 
     /// Whether a verse is inside the mark.
@@ -58,7 +106,7 @@ extension ReadingMark {
               let to = book.chapters.firstIndex(where: { $0.key == end.chapter }) else { return nil }
         let exact = text == reading.rawValue
         return PlacedMark(id: id, start: (from, start.verse, exact ? start.offset : nil), end: (to, end.verse, exact ? end.offset : nil),
-                          style: style, note: note)
+                          style: style, color: color ?? .yellow, note: note)
     }
 
     /// "Bakara 255", "Bakara 255–257", "Matta 5:3–9", "Bakara 286 – Âl-i İmrân 3".
@@ -118,12 +166,12 @@ struct ReaderSelection: Equatable {
     }
 
     /// A mark over this selection.
-    func mark(_ family: BookID.Family, in book: Book, style: ReadingMark.Style?, note: String = "") -> ReadingMark? {
+    func mark(_ family: BookID.Family, in book: Book, style: ReadingMark.Style?, color: MarkerColor? = nil, note: String = "") -> ReadingMark? {
         guard book.chapters.indices.contains(start.chapter), book.chapters.indices.contains(end.chapter) else { return nil }
         return ReadingMark(family: family.rawValue,
                            start: .init(chapter: book.chapters[start.chapter].key, verse: start.verse, offset: start.offset),
                            end: .init(chapter: book.chapters[end.chapter].key, verse: end.verse, offset: end.offset),
-                           text: family.reading.rawValue, quote: quote, style: style, note: note)
+                           text: family.reading.rawValue, quote: quote, style: style, color: color, note: note)
     }
 }
 
@@ -134,7 +182,10 @@ final class ReadingMarkStore {
     static let shared = ReadingMarkStore()
 
     private(set) var marks: [ReadingMark] = []
+    private(set) var bookmarks: [ReadingBookmark] = []
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private let bookmarksFile: URL
+    @ObservationIgnored private var bookmarksBlocked = false
     /// Set when the file couldn't be read nor moved aside: saving then would replace it, so nothing is saved.
     @ObservationIgnored private var fileBlocked = false
     @ObservationIgnored private let file: URL
@@ -147,8 +198,24 @@ final class ReadingMarkStore {
         return folder.appendingPathComponent("reading-marks.json")
     }
 
-    init(file: URL = ReadingMarkStore.defaultFile) {
+    static var defaultBookmarksFile: URL {
+        if let path = ProcessInfo.processInfo.environment["NABIZ_READING_BOOKMARKS_FILE"] { return URL(fileURLWithPath: path) }
+        return defaultFile.deletingLastPathComponent().appendingPathComponent("reading-bookmarks.json")
+    }
+
+    init(file: URL = ReadingMarkStore.defaultFile, bookmarksFile: URL? = nil) {
         self.file = file
+        self.bookmarksFile = bookmarksFile ?? (file == Self.defaultFile ? Self.defaultBookmarksFile : file.appendingPathExtension("bookmarks"))
+        if let data = try? Data(contentsOf: self.bookmarksFile),
+           let saved = try? JSONDecoder().decode([ReadingBookmark].self, from: data) {
+            bookmarks = saved
+        } else if FileManager.default.fileExists(atPath: self.bookmarksFile.path) {
+            if let copy = SafeFile.setAside(self.bookmarksFile) {
+                SafeFile.tellKeptAside(L("Yer imleri", "Bookmarks"), at: copy)
+            } else {
+                bookmarksBlocked = true
+            }
+        }
         if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([ReadingMark].self, from: data) {
             marks = saved
         } else if FileManager.default.fileExists(atPath: file.path) {
@@ -162,6 +229,47 @@ final class ReadingMarkStore {
     }
 
     func marks(_ family: BookID.Family) -> [ReadingMark] { marks.filter { $0.family == family.rawValue } }
+
+    // MARK: Bookmarks
+
+    func bookmarks(_ family: BookID.Family) -> [ReadingBookmark] { bookmarks.filter { $0.family == family.rawValue } }
+
+    func bookmark(_ family: BookID.Family, chapter: String, verse: Int) -> ReadingBookmark? {
+        bookmarks.first { $0.family == family.rawValue && $0.chapter == chapter && $0.verse == verse }
+    }
+
+    /// Adds a bookmark at a verse, or takes it off when there is one; says whether the verse is bookmarked now.
+    @discardableResult
+    func toggleBookmark(_ family: BookID.Family, chapter: String, verse: Int) -> Bool {
+        if let existing = bookmark(family, chapter: chapter, verse: verse) {
+            bookmarks.removeAll { $0.id == existing.id }
+            scheduleSave()
+            return false
+        }
+        bookmarks.append(ReadingBookmark(family: family.rawValue, chapter: chapter, verse: verse))
+        scheduleSave()
+        return true
+    }
+
+    func deleteBookmark(_ id: UUID) {
+        bookmarks.removeAll { $0.id == id }
+        scheduleSave()
+    }
+
+    /// Bookmarks from a backup: new ones are added.
+    func mergeBookmarks(_ incoming: [ReadingBookmark]) {
+        for bookmark in incoming where !bookmarks.contains(where: { $0.id == bookmark.id || ($0.family == bookmark.family && $0.chapter == bookmark.chapter && $0.verse == bookmark.verse) }) {
+            bookmarks.append(bookmark)
+        }
+        saveNow()
+    }
+
+    /// Bookmarks in the book's order.
+    static func ordered(_ bookmarks: [ReadingBookmark], in book: Book) -> [ReadingBookmark] {
+        var order: [String: Int] = [:]
+        for (index, chapter) in book.chapters.enumerated() { order[chapter.key] = index }
+        return bookmarks.sorted { (order[$0.chapter] ?? Int.max, $0.verse) < (order[$1.chapter] ?? Int.max, $1.verse) }
+    }
     func mark(_ id: UUID) -> ReadingMark? { marks.first { $0.id == id } }
 
     func add(_ mark: ReadingMark) {
@@ -219,17 +327,30 @@ final class ReadingMarkStore {
 
     func saveNow() {
         saveTask?.cancel()
-        guard !fileBlocked else { return }
-        do {
-            try JSONEncoder().encode(marks).write(to: file, options: [.atomic, .completeFileProtection])
-        } catch {
-            Log.storage.error("reading marks couldn't be saved: \(error.localizedDescription, privacy: .public)")
+        if !fileBlocked {
+            do {
+                try JSONEncoder().encode(marks).write(to: file, options: [.atomic, .completeFileProtection])
+            } catch {
+                Log.storage.error("reading marks couldn't be saved: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        if !bookmarksBlocked {
+            do {
+                try JSONEncoder().encode(bookmarks).write(to: bookmarksFile, options: [.atomic, .completeFileProtection])
+            } catch {
+                Log.storage.error("reading bookmarks couldn't be saved: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 
     /// Every mark of a book as Markdown, in the book's order: the place, the words, the note.
-    static func markdown(_ marks: [ReadingMark], family: BookID.Family, book: Book) -> String {
+    static func markdown(_ marks: [ReadingMark], family: BookID.Family, book: Book, bookmarks: [ReadingBookmark] = []) -> String {
         var lines = ["# \(family.title) — " + L("notlarım", "my notes"), ""]
+        if !bookmarks.isEmpty {
+            lines += ["## " + L("Yer imleri", "Bookmarks"), ""]
+            lines += ordered(bookmarks, in: book).map { "- \($0.label(in: book))" }
+            lines += ["", "## " + L("İşaretler ve notlar", "Marks and notes"), ""]
+        }
         for mark in ordered(marks, in: book) {
             lines.append("**\(mark.label(in: book))**")
             if !mark.quote.isEmpty { lines.append("> " + mark.quote.replacingOccurrences(of: "\n", with: " ")) }
@@ -248,5 +369,39 @@ final class ReadingMarkStore {
             let b = (order[$1.start.chapter] ?? Int.max, $1.start.verse, $1.start.offset ?? 0)
             return a < b
         }
+    }
+}
+
+/// "2:255", "Bakara 255", "bakara:255", "Matta 5:9", "mat 5 9": a place typed into the search, found in a book.
+enum ReaderGoTo {
+    static func find(_ query: String, in book: Book) -> ReaderVerse? {
+        let folded = Fuzzy.fold(query).trimmingCharacters(in: .whitespaces)
+        let numbers = folded.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        // The name's words, split the way chapter names are ("al-i imran" → al, i, imran).
+        let name = folded.split(whereSeparator: { !$0.isLetter }).joined(separator: " ")
+        guard let verse = numbers.last, !numbers.isEmpty else { return nil }
+        let isBible = book.chapters.first?.ref != nil
+        let index: Int?
+        if name.isEmpty {
+            // Only numbers: a sura and a verse ("2:255"); in the Bible a name is needed.
+            guard !isBible, numbers.count == 2 else { return nil }
+            index = book.chapters.firstIndex { $0.n == numbers[0] }
+        } else {
+            let words = name.split(separator: " ").map(String.init)
+            let matching = book.chapters.indices.filter { index in
+                let chapterWords = Fuzzy.fold(book.chapters[index].name).split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+                return words.allSatisfy { word in chapterWords.contains { $0.hasPrefix(word) } }
+            }
+            if isBible {
+                // "Matta 5:9": the book's chapter 5, verse 9; "Matta 5" alone is no verse.
+                guard numbers.count >= 2 else { return nil }
+                index = matching.first { book.chapters[$0].number == numbers[numbers.count - 2] }
+            } else {
+                guard numbers.count == 1 || numbers.count == 2 else { return nil }
+                index = matching.first
+            }
+        }
+        guard let index, book.chapters[index].verses.contains(where: { $0.n == verse }) else { return nil }
+        return ReaderVerse(chapter: index, verse: verse)
     }
 }
