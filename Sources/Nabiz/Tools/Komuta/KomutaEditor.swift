@@ -52,6 +52,7 @@ struct KomutaSheet<Content: View>: View {
             Form { content() }
                 .formStyle(.grouped)
                 .scrollContentBackground(.hidden)
+                .scrollIndicators(.never)
             HStack(spacing: Theme.Spacing.s) {
                 if let delete {
                     Button(L("Sil", "Delete"), role: .destructive) {

@@ -197,6 +197,7 @@ struct OverviewEditorSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollIndicators(.never)
             HStack {
                 Button(L("Varsayılana dön", "Reset")) { store.reset() }
                 Spacer()
