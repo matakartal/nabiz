@@ -137,12 +137,15 @@ struct KomutaSidebarButton: View {
     var indent: CGFloat = 0
     /// A row that adds something, in the muted colour.
     var muted = false
+    /// A company's or product's logo file, shown in place of the symbol.
+    var logo: String?
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            ShellSidebarRow(symbol: symbol, title: title, trailing: trailing, trailingColor: trailingColor)
+            ShellSidebarRow(symbol: symbol, title: title, trailing: trailing, trailingColor: trailingColor,
+                            logo: logo.flatMap { KomutaLogoCache.image($0) })
                 .foregroundStyle(muted ? Theme.textMuted : Theme.text)
                 .padding(.leading, indent)
                 .padding(.horizontal, Theme.menuHighlightInset)

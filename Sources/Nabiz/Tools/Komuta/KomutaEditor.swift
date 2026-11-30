@@ -260,3 +260,253 @@ private struct ExpirySheet: View {
         }
     }
 }
+
+/// Adding or changing one of a company's facts: the card it sits in, what it's called and its value.
+struct CompanyFactSheet: View {
+    let company: UUID
+    let edit: KomutaCompanyPage.FactEdit
+    @State private var fact = CompanyFact(kind: .registry, label: "", value: "")
+    private let store = CompanyStore.shared
+
+    var body: some View {
+        let groups = (store.company(company)?.factGroups(fact.kind).map(\.group) ?? []).filter { !$0.isEmpty }
+        KomutaSheet(title: edit.isNew ? L("Yeni bilgi", "New detail") : L("Bilgiyi düzenle", "Edit detail"), height: 330,
+                    canSave: !blank(fact.label) && !blank(fact.value),
+                    delete: edit.isNew ? nil : { store.change(company) { $0.facts.removeAll { $0.id == edit.fact.id } } },
+                    save: {
+                        var edited = fact
+                        edited.group = edited.group.trimmingCharacters(in: .whitespaces)
+                        edited.label = edited.label.trimmingCharacters(in: .whitespaces)
+                        edited.value = edited.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                        store.change(company) { company in
+                            if let index = company.facts.firstIndex(where: { $0.id == edited.id }) { company.facts[index] = edited } else { company.facts.append(edited) }
+                        }
+                    }) {
+            Section {
+                Picker(L("Sekme", "Tab"), selection: $fact.kind) {
+                    ForEach(CompanyFact.Kind.allCases, id: \.self) { Text(verbatim: $0.title).tag($0) }
+                }
+                HStack {
+                    TextField(L("Grup", "Group"), text: $fact.group, prompt: Text(L("boş: sekmenin kendi kartı", "empty: the tab's own card")))
+                    if !groups.isEmpty {
+                        Menu {
+                            ForEach(groups, id: \.self) { group in Button(group) { fact.group = group } }
+                        } label: { Image(systemName: "chevron.down") }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                    }
+                }
+            }
+            Section {
+                TextField(L("Ad", "Name"), text: $fact.label, prompt: Text(L("SWIFT, Team ID, Sicil no…", "SWIFT, Team ID, registry no…")))
+                TextField(L("Değer", "Value"), text: $fact.value, axis: .vertical)
+            }
+        }
+        .onAppear { fact = edit.fact }
+    }
+}
+
+/// A whole card of facts at once: a bank account with its own form (IBAN checked and spaced, the bank named from a
+/// Turkish IBAN), or an account picked from a few ready shapes (Apple Developer, D-U-N-S, a domain…), each line a name
+/// and a value.
+struct CompanyFactGroupSheet: View {
+    let company: UUID
+    let edit: KomutaCompanyPage.GroupEdit
+    private let store = CompanyStore.shared
+
+    private struct Line: Identifiable, Hashable {
+        var id = UUID()
+        var label: String
+        var value: String
+    }
+
+    @State private var name = ""
+    @State private var bank = ""
+    @State private var currency = "TRY"
+    @State private var iban = ""
+    @State private var lines: [Line] = []
+
+    private static let currencies = ["TRY", "USD", "EUR", "GBP", "AED"]
+    private static let bankLines = ["SWIFT/BIC", L("Hesap sahibi", "Account holder"), L("Şube", "Branch"), L("Hesap no", "Account no"), L("Müşteri no", "Customer no")]
+
+    /// Ready shapes for an account card: its name and the lines it usually has.
+    private static let templates: [(name: String, lines: [String])] = [
+        ("Apple Developer", ["Team ID", L("Apple hesabı", "Apple account"), "Enrollment ID", L("Yenileme", "Renews")]),
+        ("Google Play", [L("Geliştirici hesabı ID", "Developer account ID"), L("E-posta", "Email")]),
+        ("D-U-N-S", [L("Numara", "Number")]),
+        ("Paddle", ["Vendor ID", L("E-posta", "Email")]),
+        ("Stripe", [L("Hesap ID", "Account ID"), L("E-posta", "Email")]),
+        (L("Alan adı", "Domain"), [L("Alan adı", "Domain"), L("Kayıt firması", "Registrar"), L("Bitiş", "Expires")]),
+        (L("İletişim", "Contact"), [L("E-posta", "Email"), L("Telefon", "Phone")]),
+    ]
+
+    private var isBank: Bool { edit.kind == .bank }
+    private var groupName: String {
+        isBank ? [bank.trimmingCharacters(in: .whitespaces), currency].filter { !$0.isEmpty }.joined(separator: " · ") : name.trimmingCharacters(in: .whitespaces)
+    }
+    private var canSave: Bool {
+        if isBank { return !blank(bank) && (IBAN.isValid(iban) || (blank(iban) && lines.contains { !blank($0.value) })) }
+        return !blank(name) && lines.contains { !blank($0.label) && !blank($0.value) }
+    }
+
+    var body: some View {
+        KomutaSheet(title: title, height: 560, canSave: canSave, delete: edit.group == nil ? nil : { remove() }, save: save) {
+            if isBank {
+                Section {
+                    TextField(L("Banka", "Bank"), text: $bank, prompt: Text(verbatim: "Akbank, Wio…"))
+                    Picker(L("Para birimi", "Currency"), selection: $currency) {
+                        ForEach(Self.currencies + (Self.currencies.contains(currency) ? [] : [currency]), id: \.self) { Text(verbatim: $0).tag($0) }
+                    }
+                    TextField("IBAN", text: $iban, prompt: Text(verbatim: "TR00 0000 0000 0000 0000 0000 00"))
+                        .font(Theme.body.monospacedDigit())
+                        .onChange(of: iban) { _, value in
+                            let spaced = IBAN.spaced(value)
+                            if spaced != value { iban = spaced }
+                            if blank(bank), let found = IBAN.turkishBank(value) { bank = found }
+                        }
+                } footer: {
+                    if !blank(iban) {
+                        Text(IBAN.isValid(iban) ? L("IBAN doğru", "The IBAN checks out") : L("Bu IBAN'ın kontrol hanesi tutmuyor", "This IBAN's check digits don't match"))
+                            .foregroundStyle(IBAN.isValid(iban) ? Theme.textMuted : Theme.danger)
+                    }
+                }
+            } else {
+                Section {
+                    TextField(L("Kartın adı", "Card name"), text: $name, prompt: Text(L("Apple Developer, Paddle…", "Apple Developer, Paddle…")))
+                    if edit.group == nil && edit.kind == .account {
+                        Picker(L("Hazır şablon", "Template"), selection: Binding(get: { "" }, set: { apply($0) })) {
+                            Text(L("Seç…", "Choose…")).tag("")
+                            ForEach(Self.templates, id: \.name) { Text(verbatim: $0.name).tag($0.name) }
+                        }
+                    }
+                }
+            }
+            Section {
+                ForEach($lines) { $line in
+                    HStack(spacing: Theme.Spacing.s) {
+                        TextField(L("Ad", "Name"), text: $line.label).frame(width: 140)
+                        TextField(L("Değer", "Value"), text: $line.value)
+                        Button { lines.removeAll { $0.id == line.id } } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless)
+                            .help(L("Satırı sil", "Remove the line"))
+                    }
+                    .labelsHidden()
+                }
+                Button { lines.append(Line(label: "", value: "")) } label: { Label(L("Satır ekle", "Add a line"), systemImage: "plus") }
+                    .buttonStyle(.borderless)
+            } header: {
+                Text(isBank ? L("Diğer bilgiler", "More") : L("Bilgiler", "Details"))
+            } footer: {
+                Text(L("Boş bırakılan satırlar kaydedilmez. Her değer şirket sayfasında tek tıkla kopyalanır.",
+                       "Empty lines aren't saved. Each value is copied with one click on the company's page."))
+            }
+        }
+        .onAppear(perform: load)
+    }
+
+    private var title: String {
+        switch (edit.kind, edit.group == nil) {
+        case (.bank, true): L("Banka hesabı ekle", "Add a bank account")
+        case (.bank, false): L("Banka hesabını düzenle", "Edit the bank account")
+        case (_, true): L("Yeni kart", "New card")
+        case (_, false): L("Kartı düzenle", "Edit the card")
+        }
+    }
+
+    private func apply(_ template: String) {
+        guard let found = Self.templates.first(where: { $0.name == template }) else { return }
+        if blank(name) { name = found.name }
+        let filled = lines.filter { !blank($0.value) }
+        lines = filled + found.lines.filter { label in !filled.contains { $0.label == label } }.map { Line(label: $0, value: "") }
+    }
+
+    private func load() {
+        let existing = edit.group.flatMap { group in store.company(company)?.facts.filter { $0.kind == edit.kind && $0.group == group } } ?? []
+        var rest = existing.map { Line(id: $0.id, label: $0.label, value: $0.value) }
+        if isBank {
+            if let group = edit.group {
+                let parts = group.components(separatedBy: " · ")
+                bank = parts.first ?? group
+                if parts.count > 1 { currency = parts[1] }
+            }
+            if let index = rest.firstIndex(where: { $0.label.uppercased() == "IBAN" }) {
+                iban = IBAN.spaced(rest[index].value)
+                rest.remove(at: index)
+            }
+            if edit.group == nil {
+                rest = Self.bankLines.map { Line(label: $0, value: "") }
+            }
+        } else {
+            name = edit.group ?? ""
+            if rest.isEmpty { rest = [Line(label: "", value: "")] }
+        }
+        lines = rest
+    }
+
+    private func save() {
+        var facts: [CompanyFact] = []
+        let group = groupName
+        if isBank, !blank(iban) { facts.append(CompanyFact(kind: .bank, group: group, label: "IBAN", value: IBAN.spaced(iban))) }
+        for line in lines where !blank(line.label) && !blank(line.value) {
+            facts.append(CompanyFact(id: line.id, kind: edit.kind, group: group,
+                                     label: line.label.trimmingCharacters(in: .whitespaces), value: line.value.trimmingCharacters(in: .whitespacesAndNewlines)))
+        }
+        let old = edit.group
+        let kind = edit.kind
+        store.change(company) { company in
+            let at = old.flatMap { group in company.facts.firstIndex { $0.kind == kind && $0.group == group } } ?? company.facts.endIndex
+            if let old { company.facts.removeAll { $0.kind == kind && $0.group == old } }
+            company.facts.insert(contentsOf: facts, at: min(at, company.facts.endIndex))
+        }
+    }
+
+    private func remove() {
+        guard let old = edit.group else { return }
+        let kind = edit.kind
+        store.change(company) { $0.facts.removeAll { $0.kind == kind && $0.group == old } }
+    }
+}
+
+/// Checking and spacing IBANs.
+enum IBAN {
+    /// The letters and digits alone, upper-cased.
+    static func compact(_ text: String) -> String { text.uppercased().filter { $0.isLetter || $0.isNumber } }
+
+    /// In groups of four, the way banks print it.
+    static func spaced(_ text: String) -> String {
+        let clean = compact(text)
+        guard !clean.isEmpty else { return text.trimmingCharacters(in: .whitespaces).isEmpty ? "" : text }
+        return stride(from: 0, to: clean.count, by: 4).map { start -> String in
+            let from = clean.index(clean.startIndex, offsetBy: start)
+            let to = clean.index(from, offsetBy: min(4, clean.count - start))
+            return String(clean[from..<to])
+        }.joined(separator: " ")
+    }
+
+    /// The ISO 13616 check (mod 97 = 1).
+    static func isValid(_ text: String) -> Bool {
+        let clean = compact(text)
+        guard clean.count >= 15, clean.count <= 34, clean.prefix(2).allSatisfy(\.isLetter) else { return false }
+        let moved = clean.dropFirst(4) + clean.prefix(4)
+        var remainder = 0
+        for character in moved {
+            let digits: String
+            if let digit = character.wholeNumberValue { digits = String(digit) } else if let ascii = character.asciiValue { digits = String(Int(ascii) - 55) } else { return false }
+            for digit in digits { remainder = (remainder * 10 + Int(String(digit))!) % 97 }
+        }
+        return remainder == 1
+    }
+
+    /// The bank's name from a Turkish IBAN's bank code, for the common ones.
+    static func turkishBank(_ text: String) -> String? {
+        let clean = compact(text)
+        guard clean.hasPrefix("TR"), clean.count >= 9 else { return nil }
+        let code = String(clean.dropFirst(4).prefix(5))
+        let banks = ["00010": "Ziraat Bankası", "00012": "Halkbank", "00015": "VakıfBank", "00032": "TEB", "00046": "Akbank", "00059": "Şekerbank",
+                     "00062": "Garanti BBVA", "00064": "İş Bankası", "00067": "Yapı Kredi", "00099": "ING", "00111": "QNB", "00123": "HSBC",
+                     "00134": "DenizBank", "00135": "Anadolubank", "00146": "Odeabank", "00203": "Albaraka Türk", "00205": "Kuveyt Türk",
+                     "00206": "Türkiye Finans", "00209": "Ziraat Katılım", "00210": "Vakıf Katılım"]
+        return banks[code]
+    }
+}

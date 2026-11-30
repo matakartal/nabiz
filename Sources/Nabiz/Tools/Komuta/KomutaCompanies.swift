@@ -57,50 +57,193 @@ struct KomutaCompanyPage: View {
     let state: KomutaState
     private let store = CompanyStore.shared
     @State private var documents: [CompanyDocument] = []
+    @State private var tab: Tab = .overview
+    @State private var fact: FactEdit?
+    @State private var group: GroupEdit?
 
-    private enum Card: Hashable { case work, products, meetings, documents, details, links, people, notes }
+    private enum Card: Hashable { case work, products, meetings, links }
+
+    /// The company page's tabs: the day-to-day first, then each kind of record on its own.
+    enum Tab: String, CaseIterable, Identifiable {
+        case overview, registry, bank, accounts, documents, people, notes
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .overview: L("Genel", "Overview")
+            case .registry: L("Künye", "Details")
+            case .bank: L("Banka", "Bank")
+            case .accounts: L("Hesaplar", "Accounts")
+            case .documents: L("Belgeler", "Documents")
+            case .people: L("Kişiler", "People")
+            case .notes: L("Notlar", "Notes")
+            }
+        }
+    }
+
+    /// A whole card of facts (a bank account, an Apple account…) being added or changed at once.
+    struct GroupEdit: Identifiable {
+        let id = UUID()
+        var kind: CompanyFact.Kind
+        /// The card's current name; nil for a new one.
+        var group: String?
+    }
+
+    /// A fact being added (no id yet) or changed, for the sheet.
+    struct FactEdit: Identifiable {
+        var fact: CompanyFact
+        var isNew: Bool
+        var id: UUID { fact.id }
+    }
 
     var body: some View {
         if let company = store.company(id) {
             KomutaScroll {
                 HStack(alignment: .center, spacing: Theme.Spacing.m) {
-                    ShellPageHeader(symbol: "building.2", title: company.name, subtitle: subtitle(company))
+                    KomutaLogoHeader(symbol: "building.2", logo: company.logo, title: company.name, subtitle: subtitle(company))
+                    Menu {
+                        Button(L("Logo seç…", "Choose a logo…")) { if let path = KomutaLogoCache.pick() { store.change(id) { $0.logo = path } } }
+                        Button(L("Logoyu otomatik bul", "Find the logo")) { KomutaLogoCache.findForCompany(id) }
+                        if company.logo != nil { Button(L("Logoyu kaldır", "Remove the logo")) { store.change(id) { $0.logo = nil } } }
+                    } label: { Text(L("Logo", "Logo")) }
+                    .fixedSize()
                     Button(L("Düzenle…", "Edit…")) { state.editing = .company(id) }
                 }
-                KomutaTiles {
-                    StatTile(label: L("Ürünler", "Products"), value: "\(company.products.count)",
-                             detail: company.products.map(\.name).joined(separator: " · ")) { state.editing = .newProduct(id) }
-                    let next = company.openTasks.compactMap(\.due).min()
-                    StatTile(label: L("Yapılacak", "To do"), value: "\(company.openTasks.count)",
-                             detail: next.map { L("ilki \(CompanyDates.text($0))", "next \(CompanyDates.text($0))") } ?? "") {}
-                    let expiring = company.notices().filter { $0.id.hasPrefix("d:") }.count
-                    StatTile(label: L("Belgeler", "Documents"), value: company.documents == nil ? "—" : "\(documents.count)",
-                             detail: expiring > 0 ? L("\(expiring) tanesinin süresi doluyor", "\(expiring) running out")
-                                : company.documents == nil ? L("klasör seçilmedi", "no folder yet") : "",
-                             valueColor: expiring > 0 ? Theme.warning.mark : Theme.text) {
-                        if let folder = company.documents { NSWorkspace.shared.open(URL(fileURLWithPath: folder)) } else { KomutaFolders.pickDocuments(for: id) }
-                    }
-                    let meeting = meetings(company).first
-                    StatTile(label: L("Toplantı", "Meeting"), value: meeting.map { CompanyDates.text($0.start) } ?? "—",
-                             detail: meeting?.title ?? L("yaklaşan yok", "none coming")) {}
+                Picker(L("Bölüm", "Section"), selection: $tab) {
+                    ForEach(Tab.allCases) { Text(verbatim: $0.title).tag($0) }
                 }
-                KomutaMasonry(items: [Card.work, .products, .meetings, .documents, .details, .links, .people, .notes], most: 3) { card in
-                    switch card {
-                    case .work: workCard(company)
-                    case .products: productsCard(company)
-                    case .meetings: meetingsCard(company)
-                    case .documents: documentsCard(company)
-                    case .details: detailsCard(company)
-                    case .links: linksCard(company)
-                    case .people: peopleCard(company)
-                    case .notes: KomutaNotesCard(text: company.notes) { text in store.change(id) { $0.notes = text } }
-                    }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                switch tab {
+                case .overview: overview(company)
+                case .registry: registryTab(company)
+                case .bank: factsTab(company, kind: .bank, empty: L("Banka hesabı ekle…", "Add a bank account…"),
+                                     groupPrompt: L("Banka ve para birimi (Akbank · TRY)", "Bank and currency"))
+                case .accounts: factsTab(company, kind: .account, empty: L("Hesap bilgisi ekle…", "Add an account detail…"),
+                                         groupPrompt: L("Apple, Paddle, D-U-N-S…", "Apple, Paddle, D-U-N-S…"))
+                case .documents: documentsCard(company, limit: 60)
+                case .people: peopleCard(company)
+                case .notes: KomutaNotesCard(text: company.notes) { text in store.change(id) { $0.notes = text } }
                 }
             }
+            .sheet(item: $fact) { edit in CompanyFactSheet(company: id, edit: edit) }
+            .sheet(item: $group) { edit in CompanyFactGroupSheet(company: id, edit: edit) }
             .task(id: company.documents) { await loadDocuments(company.documents) }
         } else {
             KomutaEmpty(symbol: "building.2", title: L("Bu şirket artık yok", "This company is gone"), text: "")
         }
+    }
+
+    private func overview(_ company: Company) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+            KomutaTiles {
+                StatTile(label: L("Ürünler", "Products"), value: "\(company.products.count)",
+                         detail: company.products.map(\.name).joined(separator: " · ")) { state.editing = .newProduct(id) }
+                let next = company.openTasks.compactMap(\.due).min()
+                StatTile(label: L("Yapılacak", "To do"), value: "\(company.openTasks.count)",
+                         detail: next.map { L("ilki \(CompanyDates.text($0))", "next \(CompanyDates.text($0))") } ?? "") {}
+                let expiring = company.notices().filter { $0.id.hasPrefix("d:") }.count
+                StatTile(label: L("Belgeler", "Documents"), value: company.documents == nil ? "—" : "\(documents.count)",
+                         detail: expiring > 0 ? L("\(expiring) tanesinin süresi doluyor", "\(expiring) running out")
+                            : company.documents == nil ? L("klasör seçilmedi", "no folder yet") : "",
+                         valueColor: expiring > 0 ? Theme.warning.mark : Theme.text) { tab = .documents }
+                let meeting = meetings(company).first
+                StatTile(label: L("Toplantı", "Meeting"), value: meeting.map { CompanyDates.text($0.start) } ?? "—",
+                         detail: meeting?.title ?? L("yaklaşan yok", "none coming")) {}
+            }
+            KomutaMasonry(items: [Card.work, .meetings, .products, .links], most: 2) { card in
+                switch card {
+                case .work: workCard(company)
+                case .products: productsCard(company)
+                case .meetings: meetingsCard(company)
+                case .links: linksCard(company)
+                }
+            }
+        }
+    }
+
+    // MARK: Record tabs
+
+    /// The registered details: the fixed fields first, then any more (sicil, D-U-N-S, ETBİS, licence…), and other groups.
+    private func registryTab(_ company: Company) -> some View {
+        let groups = company.factGroups(.registry)
+        let own = groups.first { $0.group.isEmpty }?.facts ?? []
+        let rest = groups.filter { !$0.group.isEmpty }
+        return VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+            KomutaCard(L("Resmî bilgiler", "Registered details")) {
+                ForEach(company.details.filled, id: \.label) { item in
+                    valueRow(item.label, item.value, edit: { state.editing = .company(id) })
+                }
+                ForEach(own) { fact in factRow(fact) }
+                addFactRow(L("Bilgi ekle…", "Add a detail…"), kind: .registry, group: "")
+            }
+            ForEach(rest, id: \.group) { item in
+                KomutaCard(item.group) {
+                    ForEach(item.facts) { fact in factRow(fact) }
+                    PanelRow(icon: .symbol("pencil"), title: L("Kartı düzenle…", "Edit this card…"), titleColor: Theme.textMuted,
+                             action: { group = GroupEdit(kind: .registry, group: item.group) }) { _ in EmptyView() }
+                }
+            }
+            addGroupButton(L("Yeni kart", "New card"), kind: .registry)
+        }
+        .frame(maxWidth: Theme.komutaColumn * 2, alignment: .leading)
+    }
+
+    /// Bank accounts or other accounts: one card per group (a bank, Apple…), each value copied with one click.
+    private func factsTab(_ company: Company, kind: CompanyFact.Kind, empty: String, groupPrompt: String) -> some View {
+        let groups = company.factGroups(kind)
+        let iban = kind == .bank ? company.details.iban.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let shown = !iban.isEmpty && !company.facts.contains { $0.kind == .bank && $0.value == iban }
+        return VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+            if groups.isEmpty && !shown {
+                KomutaEmpty(symbol: kind == .bank ? "building.columns" : "person.badge.key", title: kind.title,
+                            text: groupPrompt, button: empty) { group = GroupEdit(kind: kind) }
+            } else {
+                if shown {
+                    KomutaCard(L("Ana hesap", "Main account")) {
+                        valueRow("IBAN", iban, edit: { state.editing = .company(id) })
+                    }
+                }
+                KomutaMasonry(items: groups.map(\.group), most: 2) { name in
+                    let facts = groups.first { $0.group == name }?.facts ?? []
+                    KomutaCard(name.isEmpty ? kind.title : name) {
+                        ForEach(facts) { fact in factRow(fact) }
+                        PanelRow(icon: .symbol("pencil"), title: L("Kartı düzenle…", "Edit this card…"), titleColor: Theme.textMuted,
+                                 action: { group = GroupEdit(kind: kind, group: name) }) { _ in EmptyView() }
+                    }
+                }
+                addGroupButton(kind == .bank ? L("Banka hesabı ekle", "Add a bank account") : L("Hesap ekle", "Add an account"), kind: kind)
+            }
+        }
+    }
+
+    private func valueRow(_ label: String, _ value: String, edit: @escaping () -> Void) -> some View {
+        PanelRow(icon: .none, title: label, hoverable: true, action: { KomutaFolders.copy(value) }) { hovering in
+            if hovering {
+                HStack(spacing: Theme.Spacing.m) {
+                    InlineButton(L("Kopyala", "Copy")) { KomutaFolders.copy(value) }
+                    InlineButton(L("Düzenle", "Edit"), action: edit)
+                }
+            } else {
+                Value(value.replacingOccurrences(of: "\n", with: " "))
+            }
+        }
+        .help(value)
+    }
+
+    private func factRow(_ item: CompanyFact) -> some View {
+        valueRow(item.label, item.value) { fact = FactEdit(fact: item, isNew: false) }
+    }
+
+    private func addFactRow(_ title: String, kind: CompanyFact.Kind, group: String) -> some View {
+        PanelRow(icon: .symbol("plus.circle"), title: title, titleColor: Theme.textMuted,
+                 action: { fact = FactEdit(fact: CompanyFact(kind: kind, group: group, label: "", value: ""), isNew: true) }) { _ in EmptyView() }
+    }
+
+    private func addGroupButton(_ title: String, kind: CompanyFact.Kind) -> some View {
+        Button { group = GroupEdit(kind: kind) } label: { Label(title, systemImage: "plus") }
+            .controlSize(.regular)
     }
 
     private func subtitle(_ company: Company) -> String {
@@ -200,10 +343,10 @@ struct KomutaCompanyPage: View {
         }
     }
 
-    private func documentsCard(_ company: Company) -> some View {
+    private func documentsCard(_ company: Company, limit: Int = 10) -> some View {
         KomutaCard(L("Belgeler", "Documents"), summary: company.documents.map { ($0 as NSString).lastPathComponent }) {
             if let folder = company.documents {
-                ForEach(documents.prefix(10)) { document in
+                ForEach(documents.prefix(limit)) { document in
                     let expiry = company.expiries[document.name]
                     PanelRow(icon: .app(document.path), title: document.name, hoverable: true,
                              action: { NSWorkspace.shared.open(URL(fileURLWithPath: document.path)) }) { hovering in
@@ -224,7 +367,7 @@ struct KomutaCompanyPage: View {
                 }
                 PanelRow(icon: .symbol("folder"), title: L("Klasörü Finder'da aç", "Open the folder in Finder"), titleColor: Theme.textMuted,
                          action: { NSWorkspace.shared.open(URL(fileURLWithPath: folder)) }) { _ in
-                    Value(documents.count > 10 ? L("+\(documents.count - 10) daha", "+\(documents.count - 10) more") : "")
+                    Value(documents.count > limit ? L("+\(documents.count - limit) daha", "+\(documents.count - limit) more") : "")
                 }
             } else {
                 PanelRow(icon: .symbol("folder.badge.plus"), title: L("Belge klasörü seç…", "Choose the documents folder…"),
@@ -237,26 +380,6 @@ struct KomutaCompanyPage: View {
     private func expiringSoon(_ date: Date) -> Bool {
         let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: Calendar.current.startOfDay(for: date)).day ?? 0
         return days <= 30
-    }
-
-    private func detailsCard(_ company: Company) -> some View {
-        KomutaCard(L("Künye", "Details")) {
-            let filled = company.details.filled
-            if filled.isEmpty {
-                PanelRow(icon: .symbol("plus.circle"), title: L("Unvan, vergi no, MERSİS, adres, IBAN ekle…", "Add the legal name, tax number, address, IBAN…"),
-                         titleColor: Theme.textMuted, action: { state.editing = .company(id) }) { _ in EmptyView() }
-            }
-            ForEach(filled, id: \.label) { item in
-                PanelRow(icon: .none, title: item.label, hoverable: true, action: { KomutaFolders.copy(item.value) }) { hovering in
-                    if hovering {
-                        InlineButton(L("Kopyala", "Copy")) { KomutaFolders.copy(item.value) }
-                    } else {
-                        Value(item.value.replacingOccurrences(of: "\n", with: " "))
-                    }
-                }
-                .help(item.value)
-            }
-        }
     }
 
     private func linksCard(_ company: Company) -> some View {
@@ -307,6 +430,7 @@ struct KomutaProductPage: View {
     let state: KomutaState
     private let store = CompanyStore.shared
     @State private var read: [String: Project] = [:]
+    @State private var looked = false
 
     private enum Card: Hashable { case folders, links, connections, notes }
 
@@ -314,7 +438,13 @@ struct KomutaProductPage: View {
         if let product = store.product(id, in: company) {
             KomutaScroll {
                 HStack(alignment: .center, spacing: Theme.Spacing.m) {
-                    ShellPageHeader(symbol: "app", title: product.name, subtitle: store.company(company)?.name ?? "")
+                    KomutaLogoHeader(symbol: "app", logo: product.logo, title: product.name, subtitle: store.company(company)?.name ?? "")
+                    Menu {
+                        Button(L("Logo seç…", "Choose a logo…")) { if let path = KomutaLogoCache.pick() { store.changeProduct(id, in: company) { $0.logo = path } } }
+                        Button(L("Logoyu otomatik bul", "Find the logo")) { KomutaLogoCache.findForProduct(id, in: company) }
+                        if product.logo != nil { Button(L("Logoyu kaldır", "Remove the logo")) { store.changeProduct(id, in: company) { $0.logo = nil } } }
+                    } label: { Text(L("Logo", "Logo")) }
+                    .fixedSize()
                     Button(L("Düzenle…", "Edit…")) { state.editing = .product(company, id) }
                 }
                 KomutaMasonry(items: [Card.folders, .links, .connections, .notes], most: 2) { card in
@@ -332,7 +462,14 @@ struct KomutaProductPage: View {
                     }
                 }
             }
-            .task(id: product.folders) { await readFolders(product.folders) }
+            .task(id: product.folders) {
+                await readFolders(product.folders)
+                // A product with code but no logo gets its app icon on its own, once.
+                if product.logo == nil, !product.folders.isEmpty, !looked {
+                    looked = true
+                    KomutaLogoCache.findForProduct(id, in: company, quiet: true)
+                }
+            }
         } else {
             KomutaEmpty(symbol: "app", title: L("Bu ürün artık yok", "This product is gone"), text: "")
         }

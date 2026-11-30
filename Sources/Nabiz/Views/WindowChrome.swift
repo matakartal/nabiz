@@ -192,14 +192,25 @@ struct ShellSidebarRow: View {
     let title: String
     var trailing: String?
     var trailingColor: Color = Theme.textMuted
+    /// An image file shown in place of the symbol tile (a company's or a product's logo).
+    var logo: NSImage?
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
-            Image(systemName: symbol)
-                .font(Theme.small)
-                .foregroundStyle(.white)
-                .frame(width: Theme.settingsIcon, height: Theme.settingsIcon)
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+            if let logo {
+                Image(nsImage: logo)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: Theme.settingsIcon, height: Theme.settingsIcon)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+            } else {
+                Image(systemName: symbol)
+                    .font(Theme.small)
+                    .foregroundStyle(.white)
+                    .frame(width: Theme.settingsIcon, height: Theme.settingsIcon)
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+            }
             Text(verbatim: title).font(Theme.body).lineLimit(1).minimumScaleFactor(0.85)
             if let trailing, !trailing.isEmpty {
                 Spacer(minLength: Theme.Spacing.xs)

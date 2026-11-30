@@ -552,6 +552,39 @@ private struct KomutaTitleBar: View {
 
 // MARK: - Sidebar
 
+/// A group's small heading that folds its rows away with a click; the chevron shows while pointed at, or always when
+/// the group is shut so it is clear something is hidden.
+private struct KomutaGroupHeader: View {
+    let title: String
+    let expanded: Bool
+    let toggle: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(verbatim: title).font(Theme.smallStrong).foregroundStyle(Theme.textMuted)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(Theme.small.weight(.semibold))
+                .foregroundStyle(Theme.textMuted)
+                .rotationEffect(.degrees(expanded ? 90 : 0))
+                .opacity(hovering || !expanded ? 1 : 0)
+                .padding(.trailing, Theme.Spacing.xs)
+        }
+        .padding(.leading, Theme.Spacing.xs)
+        .padding(.top, Theme.Spacing.m)
+        .padding(.bottom, Theme.Spacing.xs)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: toggle)
+        .onHover { over in withAnimation(.easeOut(duration: 0.12)) { hovering = over } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits([.isHeader, .isButton])
+        .accessibilityValue(expanded ? L("Açık", "Expanded") : L("Kapalı", "Collapsed"))
+        .accessibilityAction(named: expanded ? L("Kapat", "Collapse") : L("Aç", "Expand"), toggle)
+    }
+}
+
 /// Laid out like Settings' sidebar: the search, then one list with small headings, each row a 22 pt icon tile and the
 /// name, with a short value on the right where there is one worth knowing.
 private struct KomutaSidebar: View {
@@ -559,6 +592,16 @@ private struct KomutaSidebar: View {
     let monitor: Monitor
     /// The search result ↑↓ have lit.
     @State private var highlighted = 0
+    /// The groups folded shut, by their raw values, kept between launches.
+    @AppStorage("komutaCollapsedGroups") private var collapsedRaw = ""
+
+    private var collapsedGroups: Set<String> { Set(collapsedRaw.split(separator: ",").map(String.init)) }
+
+    private func toggle(_ group: KomutaGroup) {
+        var set = collapsedGroups
+        if set.contains(group.rawValue) { set.remove(group.rawValue) } else { set.insert(group.rawValue) }
+        withAnimation(.easeOut(duration: 0.18)) { collapsedRaw = set.sorted().joined(separator: ",") }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -597,15 +640,14 @@ private struct KomutaSidebar: View {
                         row(.notes)
                         row(.todos)
                         ForEach(KomutaGroup.allCases.filter(\.inSidebar)) { group in
-                            Text(verbatim: group.title).font(Theme.smallStrong).foregroundStyle(Theme.textMuted)
-                                .padding(.leading, Theme.Spacing.xs)
-                                .padding(.top, Theme.Spacing.m)
-                                .padding(.bottom, Theme.Spacing.xs)
-                                .accessibilityAddTraits(.isHeader)
-                            if group == .companies {
-                                companyRows
-                            } else {
-                                ForEach(group.pages) { row($0) }
+                            let open = !collapsedGroups.contains(group.rawValue)
+                            KomutaGroupHeader(title: group.title, expanded: open) { toggle(group) }
+                            if open {
+                                if group == .companies {
+                                    companyRows
+                                } else {
+                                    ForEach(group.pages) { row($0) }
+                                }
                             }
                         }
                     }
@@ -625,9 +667,6 @@ private struct KomutaSidebar: View {
         } else {
             ForEach(companies) { company in
                 row(.company(company.id))
-                ForEach(company.products) { product in
-                    row(.product(company.id, product.id), indent: Theme.Spacing.l)
-                }
             }
         }
         KomutaSidebarButton(symbol: "plus", title: L("Şirket ekle…", "Add a company…"), selected: false, muted: true) {
@@ -665,8 +704,14 @@ private struct KomutaSidebar: View {
 
     private func row(_ page: KomutaPage, indent: CGFloat = 0) -> some View {
         let badge = badge(page)
-        return KomutaSidebarButton(symbol: page.symbol, title: page.title, selected: state.page == page,
-                                   trailing: badge?.text, trailingColor: badge?.color ?? Theme.textMuted, indent: indent) { open(page) }
+        return KomutaSidebarButton(symbol: page.symbol, title: page.title, selected: isSelected(page),
+                                   trailing: badge?.text, trailingColor: badge?.color ?? Theme.textMuted, indent: indent, logo: page.logo) { open(page) }
+    }
+
+    /// A company stays lit while one of its products is open, since products aren't listed in the sidebar.
+    private func isSelected(_ page: KomutaPage) -> Bool {
+        if case .company(let id) = page, case .product(let company, _) = state.page { return id == company }
+        return state.page == page
     }
 
     /// The short value beside a page's name: what needs you, or how far today got.

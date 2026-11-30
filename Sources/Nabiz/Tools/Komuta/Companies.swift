@@ -19,6 +19,10 @@ struct Company: Codable, Identifiable, Hashable, Sendable {
     /// Calendar events with this in their title are the company's meetings; its name when empty.
     var meetingWord = ""
     var products: [CompanyProduct] = []
+    /// Details beyond the fixed ones (registry numbers, bank accounts, Apple and other accounts), each under its tab.
+    var facts: [CompanyFact] = []
+    /// An image file for its logo, shown in its page's header.
+    var logo: String?
     var notes = ""
 
     init(name: String) { self.name = name }
@@ -37,7 +41,18 @@ struct Company: Codable, Identifiable, Hashable, Sendable {
         expiries = try c.decodeIfPresent([String: Date].self, forKey: .expiries) ?? [:]
         meetingWord = try c.decodeIfPresent(String.self, forKey: .meetingWord) ?? ""
         products = try c.decodeIfPresent([CompanyProduct].self, forKey: .products) ?? []
+        facts = try c.decodeIfPresent([CompanyFact].self, forKey: .facts) ?? []
+        logo = try c.decodeIfPresent(String.self, forKey: .logo)
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+    }
+
+    /// The facts of one kind, in groups in the order they first appear ("" first, as the kind's own card).
+    func factGroups(_ kind: CompanyFact.Kind) -> [(group: String, facts: [CompanyFact])] {
+        let list = facts.filter { $0.kind == kind }
+        var order: [String] = []
+        for fact in list where !order.contains(fact.group) { order.append(fact.group) }
+        order.sort { $0.isEmpty && !$1.isEmpty }
+        return order.map { group in (group, list.filter { $0.group == group }) }
     }
 
     var openTasks: [CompanyTask] { tasks.filter { $0.done == nil } }
@@ -70,9 +85,31 @@ struct CompanyDetails: Codable, Hashable, Sendable {
     /// The filled-in ones, in order: what each is called and its value.
     var filled: [(label: String, value: String)] {
         [(L("Unvan", "Legal name"), legalName), (L("Vergi dairesi", "Tax office"), taxOffice), (L("Vergi no", "Tax number"), taxNumber),
-         ("MERSİS", mersis), (L("Adres", "Address"), address), ("IBAN", iban)]
+         ("MERSİS", mersis), (L("Adres", "Address"), address)]
             .filter { !$0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
+}
+
+/// One labelled value under a company tab: a registry number, a bank account's SWIFT, an Apple team ID…
+struct CompanyFact: Codable, Identifiable, Hashable, Sendable {
+    enum Kind: String, Codable, CaseIterable, Sendable {
+        case registry, bank, account
+
+        var title: String {
+            switch self {
+            case .registry: L("Künye", "Details")
+            case .bank: L("Banka", "Bank")
+            case .account: L("Hesaplar", "Accounts")
+            }
+        }
+    }
+
+    var id = UUID()
+    var kind: Kind
+    /// The card it sits in: the bank and currency, "Apple", "Vergi"…; empty for the tab's own card.
+    var group = ""
+    var label: String
+    var value: String
 }
 
 struct CompanyLink: Codable, Identifiable, Hashable, Sendable {
@@ -121,6 +158,8 @@ struct CompanyProduct: Codable, Identifiable, Hashable, Sendable {
     var bundleID = ""
     var repo = ""
     var notes = ""
+    /// Its icon file; found in its code folders when not chosen.
+    var logo: String?
 
     init(name: String) { self.name = name }
 
@@ -133,6 +172,50 @@ struct CompanyProduct: Codable, Identifiable, Hashable, Sendable {
         bundleID = try c.decodeIfPresent(String.self, forKey: .bundleID) ?? ""
         repo = try c.decodeIfPresent(String.self, forKey: .repo) ?? ""
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        logo = try c.decodeIfPresent(String.self, forKey: .logo)
+    }
+}
+
+/// Finds a logo on disk: an app's 1024 icon or a file with "logo" or "icon" in its name.
+enum LogoFinder {
+    private static let images: Set<String> = ["png", "jpg", "jpeg", "pdf", "svg", "heic", "webp"]
+    private static let skipped: Set<String> = ["node_modules", ".git", "build", ".build", "Pods", "DerivedData", "dist", ".next", "vendor", "target"]
+
+    /// The best match under `folders`, looking at most `limit` entries in each. Blocking: run it off the main thread.
+    nonisolated static func find(in folders: [String], limit: Int = 6000) -> String? {
+        var best: (score: Int, path: String)?
+        for folder in folders {
+            guard let walker = FileManager.default.enumerator(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: [.isDirectoryKey],
+                                                              options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+            var seen = 0
+            for case let url as URL in walker {
+                seen += 1
+                if seen > limit { break }
+                if skipped.contains(url.lastPathComponent) { walker.skipDescendants(); continue }
+                if walker.level > 6 { walker.skipDescendants(); continue }
+                guard images.contains(url.pathExtension.lowercased()) else { continue }
+                let score = Self.score(url)
+                if score > 0, score > (best?.score ?? 0) { best = (score, url.path) }
+            }
+        }
+        return best?.path
+    }
+
+    nonisolated private static func score(_ url: URL) -> Int {
+        let name = url.deletingPathExtension().lastPathComponent.lowercased()
+        let path = url.path.lowercased()
+        var score = 0
+        if name.hasPrefix("appicon") { score = 50 } else if name.hasPrefix("apple-touch-icon") { score = 45 } else if name.contains("logo") { score = 40 } else if name == "icon" || name.hasPrefix("icon-") || name.hasPrefix("icon_") { score = 30 } else { return 0 }
+        if name.contains("1024") { score += 15 }
+        if path.contains(".appiconset") { score += 10 }
+        if name.contains("512") { score += 8 }
+        if name.contains("dark") || name.contains("white") || name.contains("mono") || name.contains("tinted") { score -= 12 }
+        if url.pathExtension.lowercased() == "png" { score += 3 }
+        if path.contains("/test") || path.contains("fixture") { score -= 25 }
+        // Someone else's logo: a payment provider, a wallet pass, a mail template, a partner.
+        if ["wallet", "mail", "payment", "partner", "sponsor", "provider", "brands", "third"].contains(where: { path.contains($0) }) { score -= 30 }
+        if path.hasSuffix("/app/icon.png") || path.contains("/public/") { score += 5 }
+        return score
     }
 }
 
@@ -229,6 +312,23 @@ final class CompanyStore {
     init() {
         Self.started = true
         load()
+        fillLogos()
+    }
+
+    /// Products with code folders but no logo get their app icon, found once each run off the main thread.
+    private func fillLogos() {
+        guard Self.persists else { return }
+        let missing = companies.flatMap { company in
+            company.products.filter { $0.logo == nil && !$0.folders.isEmpty }.map { (company: company.id, product: $0.id, folders: $0.folders) }
+        }
+        guard !missing.isEmpty else { return }
+        Task { [weak self] in
+            for item in missing {
+                let folders = item.folders
+                guard let found = await Task.detached(priority: .utility, operation: { LogoFinder.find(in: folders) }).value else { continue }
+                self?.changeProduct(item.product, in: item.company) { if $0.logo == nil { $0.logo = found } }
+            }
+        }
     }
 
     /// Reads the saved companies. With no Keychain key yet, nothing is read and nothing will be written over the file.
