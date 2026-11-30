@@ -114,16 +114,15 @@ struct ReadingPlanTests {
         #expect(quran.search("ayet", limit: 1).count == 1)
     }
 
-    @Test func eachBookRemembersItsChapter() {
-        let saved = UserDefaults.standard.string(forKey: Prefs.readerLastChapter)
-        defer { UserDefaults.standard.set(saved, forKey: Prefs.readerLastChapter) }
-        UserDefaults.standard.removeObject(forKey: Prefs.readerLastChapter)
-        #expect(ReaderPlace.chapter(.incil) == 0)
-        ReaderPlace.remember(.incil, 4)
-        ReaderPlace.remember(.quran, 17)
-        #expect(ReaderPlace.chapter(.incil) == 4)
-        #expect(ReaderPlace.chapter(.quran) == 17)
-        #expect(ReaderPlace.chapter(.tevrat) == 0)
+    @Test func eachBookRemembersItsChapter() throws {
+        let defaults = try #require(UserDefaults(suiteName: "nabiz-place-\(UUID().uuidString)"))
+        let quran = try book((1...20).map { ("Sure \($0)", ["a", "b"]) })
+        #expect(ReaderPlace.place(.incil, in: quran, defaults: defaults) == nil)
+        ReaderPlace.remember(.incil, chapter: 4, verse: 1, in: quran, defaults: defaults)
+        ReaderPlace.remember(.quran, chapter: 17, verse: 2, in: quran, defaults: defaults)
+        #expect(ReaderPlace.place(.incil, in: quran, defaults: defaults)?.chapter == 4)
+        #expect(ReaderPlace.place(.quran, in: quran, defaults: defaults)?.chapter == 17)
+        #expect(ReaderPlace.place(.tevrat, in: quran, defaults: defaults) == nil)
     }
 
     @Test func theBibleReadsAsTevratAndIncil() throws {

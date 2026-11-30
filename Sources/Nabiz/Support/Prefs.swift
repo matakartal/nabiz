@@ -103,8 +103,10 @@ enum Prefs {
     static let readingOriginal = "readingOriginal"
     /// The reading window's text size, 0 (smallest) to 5.
     static let readingTextSize = "readingTextSize"
-    /// The chapter last open in each book ("quran:1,incil:4"), so switching books goes back to where you were.
+    /// The chapter last open in each book ("quran:1,incil:4") as kept before `readerPlace`; only read now.
     static let readerLastChapter = "readerLastChapter"
+    /// Where you were in each book and in today's reading, down to the verse (JSON, see `ReaderPlace`).
+    static let readerPlace = "readerPlace"
     /// The weather's city (JSON of `WeatherStore.Place`); empty: found from the time zone.
     static let weatherPlace = "weatherPlace"
     /// "system", "c" or "f".

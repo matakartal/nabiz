@@ -127,6 +127,9 @@ struct Book: Decodable, Sendable {
         /// The chapter's own number: a sura's, or a Bible chapter's within its book ("MAT.5" → 5; `n` counts on
         /// through the whole Bible).
         var number: Int { ref.flatMap { $0.split(separator: ".").last.flatMap { Int($0) } } ?? n }
+
+        /// What names the chapter in every translation: "MAT.5" in the Bible, the sura's number in the Quran.
+        var key: String { ref ?? String(n) }
     }
 
     let id: String
@@ -184,21 +187,75 @@ extension Book {
     }
 }
 
-/// The chapter last open in each book, so a book opens where you left it.
+/// Where you were in each book: the chapter by its own name (a sura's number, "MAT.5") and the verse at the top of
+/// the window, so it holds in either translation. Today's reading keeps its own place, for the day of the plan it
+/// was read on.
 enum ReaderPlace {
-    static func chapter(_ family: BookID.Family) -> Int {
-        stored()[family.rawValue] ?? 0
+    struct Spot: Codable, Equatable, Sendable {
+        var chapter: String
+        var verse: Int
     }
 
-    static func remember(_ family: BookID.Family, _ chapter: Int) {
-        var all = stored()
-        all[family.rawValue] = chapter
-        UserDefaults.standard.set(all.map { "\($0.key):\($0.value)" }.sorted().joined(separator: ","), forKey: Prefs.readerLastChapter)
+    struct Day: Codable, Equatable, Sendable {
+        /// The plan's day (`ReadingPlan.done`) the place belongs to; once that day is read, it is out of date.
+        var day: Int
+        var spot: Spot
     }
 
-    private static func stored() -> [String: Int] {
+    private struct Saved: Codable {
+        var books: [String: Spot] = [:]
+        var today: [String: Day] = [:]
+    }
+
+    /// The chapter (its index in the book) and verse you were at, if the book still has that chapter.
+    static func place(_ family: BookID.Family, in book: Book, defaults: UserDefaults = .standard) -> (chapter: Int, verse: Int)? {
+        if let spot = saved(defaults).books[family.rawValue] { return locate(spot, in: book) }
+        // Before, only the chapter was kept, by its index.
+        guard let index = legacy(defaults)[family.rawValue], book.chapters.indices.contains(index) else { return nil }
+        return (index, book.chapters[index].verses.first?.n ?? 1)
+    }
+
+    static func remember(_ family: BookID.Family, chapter: Int, verse: Int, in book: Book, defaults: UserDefaults = .standard) {
+        guard book.chapters.indices.contains(chapter) else { return }
+        var all = saved(defaults)
+        all.books[family.rawValue] = Spot(chapter: book.chapters[chapter].key, verse: verse)
+        save(all, defaults)
+    }
+
+    /// Where you were in today's reading, while it is still the same day of the plan.
+    static func today(_ family: BookID.Family, day: Int, in book: Book, defaults: UserDefaults = .standard) -> (chapter: Int, verse: Int)? {
+        guard let saved = saved(defaults).today[family.rawValue], saved.day == day else { return nil }
+        return locate(saved.spot, in: book)
+    }
+
+    static func rememberToday(_ family: BookID.Family, day: Int, chapter: Int, verse: Int, in book: Book, defaults: UserDefaults = .standard) {
+        guard book.chapters.indices.contains(chapter) else { return }
+        var all = saved(defaults)
+        all.today[family.rawValue] = Day(day: day, spot: Spot(chapter: book.chapters[chapter].key, verse: verse))
+        save(all, defaults)
+    }
+
+    /// The chapter's index in this book, and the verse.
+    static func locate(_ spot: Spot, in book: Book) -> (chapter: Int, verse: Int)? {
+        guard let index = book.chapters.firstIndex(where: { $0.key == spot.chapter }) else { return nil }
+        return (index, spot.verse)
+    }
+
+    private static func saved(_ defaults: UserDefaults) -> Saved {
+        defaults.data(forKey: Prefs.readerPlace).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
+    }
+
+    private static func save(_ saved: Saved, _ defaults: UserDefaults) {
+        // A snapshot opens pages to draw them; that isn't you reading.
+        guard !ProcessInfo.processInfo.arguments.contains("--snapshot"),
+              let data = try? JSONEncoder().encode(saved) else { return }
+        defaults.set(data, forKey: Prefs.readerPlace)
+    }
+
+    /// "quran:1,incil:4": the chapter indexes kept before verses were.
+    private static func legacy(_ defaults: UserDefaults) -> [String: Int] {
         var result: [String: Int] = [:]
-        for pair in Prefs.string(Prefs.readerLastChapter).split(separator: ",") {
+        for pair in (defaults.string(forKey: Prefs.readerLastChapter) ?? "").split(separator: ",") {
             let parts = pair.split(separator: ":")
             if parts.count == 2, let index = Int(parts[1]) { result[String(parts[0])] = index }
         }
