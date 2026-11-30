@@ -264,11 +264,8 @@ struct KomutaJournalPage: View {
                 .hidden()
             }
             KomutaCard(L("Son bir yıl", "The last year"), summary: yearSummary) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                    JournalGrid(journal: store.journal, weeks: weeks, picked: day) { picked in day = picked }
-                    JournalLegend()
-                }
-                .fixedSize()
+                JournalGrid(journal: store.journal, weeks: weeks, picked: day) { picked in day = picked }
+                    .fixedSize()
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, Theme.Spacing.m)
                 .padding(.vertical, Theme.Spacing.s)
@@ -375,7 +372,6 @@ struct JournalStats {
 private struct JournalLegend: View {
     var body: some View {
         HStack(spacing: Theme.dayGap) {
-            Spacer(minLength: 0)
             Text(MoodButton.title(1)).font(Theme.small).foregroundStyle(Theme.textMuted)
                 .padding(.trailing, Theme.Spacing.xs)
             ForEach(1...4, id: \.self) { DaySquare(level: $0) }
@@ -439,20 +435,17 @@ private struct JournalGrid: View {
     let pick: (Date) -> Void
 
     var body: some View {
-        DayGrid(weeks: weeks) { day in
-            let entry = journal[HabitDays.key(day)]
-            Button { pick(day) } label: {
-                DaySquare(level: level(entry))
-                    .overlay {
-                        if Calendar.current.isDate(day, inSameDayAs: picked) {
-                            RoundedRectangle(cornerRadius: Theme.dayRadius, style: .continuous).strokeBorder(Theme.text, lineWidth: 1)
-                        } else if Calendar.current.isDateInToday(day) {
-                            RoundedRectangle(cornerRadius: Theme.dayRadius, style: .continuous).strokeBorder(Theme.accent, lineWidth: 1)
-                        }
-                    }
-            }
-            .buttonStyle(.plain)
-            .help("\(day.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).locale(Format.locale)))\(entry.map { " · " + ($0.mood > 0 ? MoodButton.title($0.mood) : L("yazıldı", "written")) } ?? "")")
+        let calendar = Calendar.current
+        DayGrid(weeks: weeks,
+                level: { level(journal[HabitDays.key($0)]) },
+                ring: { calendar.isDate($0, inSameDayAs: picked) ? Theme.text : calendar.isDateInToday($0) ? Theme.accent : nil },
+                describe: { day in
+                    let entry = journal[HabitDays.key(day)]
+                    return day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Format.locale))
+                        + (entry.map { " · " + ($0.mood > 0 ? MoodButton.title($0.mood) : L("yazıldı", "written")) } ?? "")
+                },
+                tap: pick) {
+            JournalLegend()
         }
     }
 

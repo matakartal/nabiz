@@ -316,11 +316,8 @@ struct KomutaHabitsPage: View {
                     ForEach(store.habits) { habit in
                         KomutaCard(habit.goal > 1 ? "\(habit.title) · \(L("günde \(habit.goal)", "\(habit.goal) a day"))" : habit.title,
                                    summary: statsLine(habit)) {
-                            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                                HabitGrid(habit: habit, weeks: weeks)
-                                if habit.goal > 1 { HabitLegend() }
-                            }
-                            .fixedSize()
+                            HabitGrid(habit: habit, weeks: weeks)
+                                .fixedSize()
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal, Theme.Spacing.m)
                             .padding(.vertical, Theme.Spacing.s)

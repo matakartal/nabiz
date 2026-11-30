@@ -14,7 +14,6 @@ enum HabitsWindow {
 struct HabitLegend: View {
     var body: some View {
         HStack(spacing: Theme.dayGap) {
-            Spacer(minLength: 0)
             Text(L("Az", "Less")).font(Theme.small).foregroundStyle(Theme.textMuted)
                 .padding(.trailing, Theme.Spacing.xs)
             ForEach(0...4, id: \.self) { DaySquare(level: $0) }
@@ -40,31 +39,18 @@ struct HabitGrid: View {
     private let store = HabitStore.shared
 
     var body: some View {
-        DayGrid(weeks: weeks, today: store.today) { square($0) }
-    }
-
-    private func square(_ day: Date) -> some View {
-        let count = habit.count(on: day)
         let calendar = Calendar.current
-        let isToday = calendar.isDate(day, inSameDayAs: store.today)
-        // Before the habit was added: still clickable (to fill in a day), but faint, so an empty year doesn't read as
-        // a year missed.
-        let before = count == 0 && day < calendar.startOfDay(for: habit.created)
-        return DaySquare(level: HabitDays.level(count: count, goal: habit.goal))
-            .opacity(before ? 0.4 : 1)
-            .overlay {
-                if isToday {
-                    RoundedRectangle(cornerRadius: Theme.dayRadius, style: .continuous)
-                        .strokeBorder(Theme.accent, lineWidth: 1)
-                }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { store.set(habit.id, on: day, count: HabitDays.next(count: count, goal: habit.goal)) }
-            .help(tooltip(day, count))
-            .accessibilityElement()
-            .accessibilityLabel(tooltip(day, count))
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { store.set(habit.id, on: day, count: HabitDays.next(count: count, goal: habit.goal)) }
+        let created = calendar.startOfDay(for: habit.created)
+        DayGrid(weeks: weeks, today: store.today,
+                level: { HabitDays.level(count: habit.count(on: $0), goal: habit.goal) },
+                // Before the habit was added: still clickable (to fill in a day), but faint, so an empty year doesn't
+                // read as a year missed.
+                faint: { $0 < created && habit.count(on: $0) == 0 },
+                ring: { calendar.isDate($0, inSameDayAs: store.today) ? Theme.accent : nil },
+                describe: { tooltip($0, habit.count(on: $0)) },
+                tap: { store.set(habit.id, on: $0, count: HabitDays.next(count: habit.count(on: $0), goal: habit.goal)) }) {
+            if habit.goal > 1 { HabitLegend() }
+        }
     }
 
     /// "29 November 2026 · done", "3/8", "not done".
@@ -96,30 +82,46 @@ struct HabitGrid: View {
     }
 }
 
-/// A year of days laid out like GitHub's graph: month names over the columns, weekday names down the side, and a
-/// square a day drawn by the caller. The habits and the journal share it, so both read the same way.
-struct DayGrid<Square: View>: View {
+/// A year of days laid out like GitHub's graph: month names over the columns, weekday names down the side, a
+/// square a day. The habits and the journal share it, so both read the same way.
+///
+/// The squares are drawn in one Canvas rather than as a view each: a year is ~370 of them, and as views every step of
+/// a window resize laid them all out again, which made dragging the edge stutter. One click and one hover handler
+/// find the day under the pointer; the hovered day is named on the line below.
+struct DayGrid<Trailing: View>: View {
     let weeks: Int
     var today = Date()
-    @ViewBuilder let square: (Date) -> Square
+    /// 0 (nothing) to 4 (all done): the square's shade.
+    let level: (Date) -> Int
+    var faint: (Date) -> Bool = { _ in false }
+    /// A 1 pt outline: today, or the picked day.
+    var ring: (Date) -> Color? = { _ in nil }
+    /// "29 November 2026 · done": shown under the grid while the pointer is on the day, and read by VoiceOver.
+    let describe: (Date) -> String
+    let tap: (Date) -> Void
+    @ViewBuilder var trailing: () -> Trailing
+    @State private var hovered: Date?
+
+    private static var step: CGFloat { Theme.dayCell + Theme.dayGap }
 
     var body: some View {
         let calendar = Calendar.current
         let columns = HabitDays.weeks(weeks, today: today)
         let formatter = HabitGrid.formatter
+        let width = CGFloat(columns.count) * Self.step - Theme.dayGap
+        let height = 7 * Self.step - Theme.dayGap
         VStack(alignment: .leading, spacing: Theme.dayGap) {
-            HStack(spacing: Theme.dayGap) {
-                Color.clear.frame(width: HabitGrid.labelColumn - Theme.dayGap, height: 1)
+            ZStack(alignment: .bottomLeading) {
                 ForEach(columns.indices, id: \.self) { index in
-                    Color.clear.frame(width: Theme.dayCell, height: Theme.Spacing.m)
-                        .overlay(alignment: .bottomLeading) {
-                            if let month = monthStart(columns, index, calendar) {
-                                Text(verbatim: formatter.shortMonthSymbols[month - 1]).font(Theme.small)
-                                    .foregroundStyle(Theme.textMuted).fixedSize()
-                            }
-                        }
+                    if let month = monthStart(columns, index, calendar) {
+                        Text(verbatim: formatter.shortMonthSymbols[month - 1]).font(Theme.small)
+                            .foregroundStyle(Theme.textMuted).fixedSize()
+                            .offset(x: CGFloat(index) * Self.step)
+                    }
                 }
             }
+            .frame(width: width, height: Theme.Spacing.m, alignment: .bottomLeading)
+            .padding(.leading, HabitGrid.labelColumn)
             HStack(alignment: .top, spacing: Theme.dayGap) {
                 VStack(alignment: .leading, spacing: Theme.dayGap) {
                     ForEach(0..<7, id: \.self) { row in
@@ -133,15 +135,54 @@ struct DayGrid<Square: View>: View {
                             }
                     }
                 }
-                ForEach(columns.indices, id: \.self) { index in
-                    VStack(spacing: Theme.dayGap) {
-                        ForEach(0..<7, id: \.self) { row in
-                            if let day = columns[index][row] { square(day) } else { Color.clear.frame(width: Theme.dayCell, height: Theme.dayCell) }
+                Canvas { context, _ in
+                    for (index, column) in columns.enumerated() {
+                        for (row, day) in column.enumerated() {
+                            guard let day else { continue }
+                            let rect = CGRect(x: CGFloat(index) * Self.step, y: CGFloat(row) * Self.step, width: Theme.dayCell, height: Theme.dayCell)
+                            let shape = Path(roundedRect: rect, cornerRadius: Theme.dayRadius, style: .continuous)
+                            context.fill(shape, with: .color(DaySquare.fill(level(day)).opacity(faint(day) ? 0.4 : 1)))
+                            let outline = hovered.map { calendar.isDate($0, inSameDayAs: day) } == true ? Theme.textMuted : ring(day)
+                            if let outline {
+                                context.stroke(Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: Theme.dayRadius, style: .continuous),
+                                               with: .color(outline), lineWidth: 1)
+                            }
                         }
                     }
                 }
+                .frame(width: width, height: height)
+                .contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let point): hovered = day(at: point, columns)
+                    case .ended: hovered = nil
+                    }
+                }
+                .gesture(SpatialTapGesture().onEnded { if let day = day(at: $0.location, columns) { tap(day) } })
+                .accessibilityElement(children: .contain)
+                .accessibilityChildren {
+                    ForEach(columns.flatMap { $0.compactMap { $0 } }, id: \.self) { day in
+                        Text(verbatim: describe(day)).accessibilityAddTraits(.isButton).accessibilityAction { tap(day) }
+                    }
+                }
             }
+            HStack(spacing: Theme.Spacing.s) {
+                Text(verbatim: hovered.map(describe) ?? " ").font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
+                    .lineLimit(1)
+                    .accessibilityHidden(true)
+                Spacer(minLength: Theme.Spacing.s)
+                trailing()
+            }
+            .padding(.top, Theme.Spacing.xs)
+            .frame(width: HabitGrid.labelColumn + width)
         }
+    }
+
+    /// The day under a point in the squares, if there is one (gaps count as the square before them).
+    private func day(at point: CGPoint, _ columns: [[Date?]]) -> Date? {
+        let column = Int(point.x / Self.step), row = Int(point.y / Self.step)
+        guard point.x >= 0, point.y >= 0, columns.indices.contains(column), (0..<7).contains(row) else { return nil }
+        return columns[column][row]
     }
 
     /// The month to name over a column: the one starting in that week (never over the first column, where it would
