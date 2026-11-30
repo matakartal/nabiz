@@ -724,14 +724,22 @@ struct CalendarSection: View {
 struct MarketsSection: View {
     let ids: [String]
     let actions: PanelActions
+    /// Where adding markets and alerts happens: Komuta opens its own sheet; the panel, without this, Settings.
+    var edit: (() -> Void)?
     private let store = MarketStore.shared
+
+    private func openEditor() {
+        if let edit {
+            edit()
+        } else {
+            actions.close()
+            SettingsWindow.show(.markets)
+        }
+    }
 
     var body: some View {
         if ids.isEmpty {
-            PanelRow(icon: .symbol("plus.circle"), title: L("Piyasa ekle…", "Add markets…"), action: {
-                actions.close()
-                SettingsWindow.show(.markets)
-            }) { _ in EmptyView() }
+            PanelRow(icon: .symbol("plus.circle"), title: L("Piyasa ekle…", "Add markets…"), action: openEditor) { _ in EmptyView() }
         } else if store.markets.isEmpty && store.failed {
             PanelRow(icon: .symbol("wifi.exclamationmark"), title: L("Bağlanılamadı", "Couldn't connect"),
                      action: { store.retry() }) { _ in
@@ -748,10 +756,7 @@ struct MarketsSection: View {
                              title: market.name,
                              action: market.tradeURL.map { url in { actions.close(); NSWorkspace.shared.open(url) } }) { hovering in
                         if hovering {
-                            InlineButton(L("Alarm kur", "Set alert")) {
-                                actions.close()
-                                SettingsWindow.show(.markets)
-                            }
+                            InlineButton(L("Alarm kur", "Set alert"), action: openEditor)
                         } else {
                             HStack(spacing: Theme.Spacing.xs) {
                                 if PriceAlerts.shared.markets.contains(id) {
