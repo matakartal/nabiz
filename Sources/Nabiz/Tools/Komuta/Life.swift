@@ -161,6 +161,9 @@ final class LifeStore {
     private(set) var dates: [LifeDate] = []
     /// By day, "2026-11-29".
     private(set) var journal: [String: JournalDay] = [:]
+    /// Health: glasses of water by day, and weight in kilograms by the day it was weighed.
+    private(set) var water: [String: Int] = [:]
+    private(set) var weights: [String: Double] = [:]
     private(set) var entries: [BudgetEntry] = []
     private(set) var categories: [BudgetCategory] = []
     private(set) var currency = Prefs.string(Prefs.baseCurrency).isEmpty ? Prefs.defaultBaseCurrency : Prefs.string(Prefs.baseCurrency)
@@ -184,6 +187,8 @@ final class LifeStore {
         var entries: [BudgetEntry] = []
         var categories: [BudgetCategory] = []
         var currency: String?
+        var water: [String: Int] = [:]
+        var weights: [String: Double] = [:]
 
         init() {}
 
@@ -195,6 +200,8 @@ final class LifeStore {
             entries = try c.decodeIfPresent([BudgetEntry].self, forKey: .entries) ?? []
             categories = try c.decodeIfPresent([BudgetCategory].self, forKey: .categories) ?? []
             currency = try c.decodeIfPresent(String.self, forKey: .currency)
+            water = try c.decodeIfPresent([String: Int].self, forKey: .water) ?? [:]
+            weights = try c.decodeIfPresent([String: Double].self, forKey: .weights) ?? [:]
         }
     }
 
@@ -207,6 +214,8 @@ final class LifeStore {
             entries = saved.entries
             categories = saved.categories
             if let currency = saved.currency { self.currency = currency }
+            water = saved.water
+            weights = saved.weights
         }
         if categories.isEmpty { categories = Self.starterCategories }
     }
@@ -217,6 +226,24 @@ final class LifeStore {
     }
 
     // MARK: Changes
+
+    /// One glass more (or less) of water on a day; never below none.
+    func addWater(_ glasses: Int, on day: Date = Date()) {
+        let key = HabitDays.key(day)
+        let count = max((water[key] ?? 0) + glasses, 0)
+        water[key] = count > 0 ? count : nil
+        changed()
+    }
+
+    /// A weighing on a day, in kilograms; nil takes it back.
+    func setWeight(_ kilograms: Double?, on day: Date = Date()) {
+        let key = HabitDays.key(day)
+        weights[key] = kilograms.flatMap { $0 > 0 && $0 < 500 ? $0 : nil }
+        changed()
+    }
+
+    /// Weighings oldest first.
+    var weightLog: [(day: String, kilograms: Double)] { weights.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } }
 
     func setGoal(_ goal: LifeGoal) { upsert(&goals, goal); changed() }
     func removeGoal(_ id: UUID) { goals.removeAll { $0.id == id }; changed() }
@@ -336,6 +363,8 @@ final class LifeStore {
         saved.entries = entries
         saved.categories = categories
         saved.currency = currency
+        saved.water = water
+        saved.weights = weights
         return saved
     }
 
@@ -361,6 +390,12 @@ final class LifeStore {
         run.current = 21
         run.unit = "km"
         goals = [books, fund, run]
+        water = [:]
+        for back in 0..<7 { water[HabitDays.key(day(-back))] = [5, 8, 6, 8, 9, 4, 8][back] }
+        weights = [:]
+        for (back, kilograms) in [(60, 76.8), (45, 76.1), (30, 75.6), (21, 75.4), (14, 74.9), (7, 74.6), (1, 74.2)] {
+            weights[HabitDays.key(day(-back))] = kilograms
+        }
         var netflix = LifeDate(title: "Netflix", date: day(2))
         netflix.kind = .subscription
         netflix.repeats = .monthly

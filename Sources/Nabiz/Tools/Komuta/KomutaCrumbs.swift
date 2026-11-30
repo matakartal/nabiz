@@ -79,6 +79,8 @@ final class KomutaSheets {
     var markets = false
     /// The books and the reading plans.
     var books = false
+    /// Logging a weighing, from Health.
+    var weight = false
 }
 
 extension View {
@@ -94,6 +96,7 @@ private struct KomutaSheetsModifier: ViewModifier {
             .sheet(item: $sheets.habit) { HabitSheet(habit: $0) }
             .sheet(isPresented: $sheets.markets) { KomutaMarketsSheet() }
             .sheet(isPresented: $sheets.books) { KomutaBooksSheet() }
+            .sheet(isPresented: $sheets.weight) { WeightSheet() }
     }
 }
 

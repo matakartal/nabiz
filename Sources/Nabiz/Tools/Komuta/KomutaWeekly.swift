@@ -3,13 +3,13 @@ import SwiftUI
 import UserNotifications
 
 /// A week at a glance — the seven days up to today, or any seven before them — worked out from what Komuta already
-/// keeps: habits, the journal, meetings, companies' work and decisions, and (for the latest week) the Mac
+/// keeps: habits, time at the screen, meetings, companies' work and decisions, and (for the latest week) the Mac
 /// and Claude Code. Nothing is stored for it.
 struct KomutaWeeklyPage: View {
     @State private var anchor = Date()
     private let calendar = Calendar.current
 
-    private enum Card: Hashable { case habits, journal, meetings, companies, mac }
+    private enum Card: Hashable { case habits, meetings, companies, mac }
 
     var body: some View {
         // The seven days ending on `anchor`, so Sunday evening's report is the week just ending, whichever day weeks start on.
@@ -35,13 +35,11 @@ struct KomutaWeeklyPage: View {
                              : summary.meetingTime > 0 ? CalendarLayout.duration(summary.meetingTime) : "") {}
                 StatTile(label: L("Biten işler", "Work done"), value: "\(summary.tasksDone.count)",
                          detail: summary.decisions.isEmpty ? "" : L("\(summary.decisions.count) karar", "\(summary.decisions.count) \(summary.decisions.count == 1 ? "decision" : "decisions")")) {}
-                StatTile(label: L("Günlük", "Journal"), value: L("\(summary.journalDays) gün", "\(summary.journalDays) days"),
-                         detail: summary.averageMood.map { L("çoğunlukla \(JournalMood.title(Int($0.rounded())).lowercased(with: Format.locale))", "mostly \(JournalMood.title(Int($0.rounded())).lowercased())") } ?? "") {}
+                screenTile(days)
             }
             KomutaMasonry(items: cards(summary), most: 3) { card in
                 switch card {
                 case .habits: habitsCard(summary)
-                case .journal: journalCard(summary)
                 case .meetings: meetingsCard(summary)
                 case .companies: companiesCard(summary)
                 case .mac: macCard
@@ -53,7 +51,6 @@ struct KomutaWeeklyPage: View {
     private func cards(_ summary: WeekSummary) -> [Card] {
         var list: [Card] = []
         if !HabitStore.shared.habits.isEmpty { list.append(.habits) }
-        if summary.journalDays > 0 { list.append(.journal) }
         if !summary.meetings.isEmpty { list.append(.meetings) }
         if !summary.tasksDone.isEmpty || !summary.decisions.isEmpty || !summary.nextWeek.isEmpty { list.append(.companies) }
         if summary.isCurrent { list.append(.mac) }
@@ -91,17 +88,14 @@ struct KomutaWeeklyPage: View {
         }
     }
 
-    private func journalCard(_ summary: WeekSummary) -> some View {
-        KomutaCard(L("Günlük", "Journal")) {
-            ForEach(summary.days, id: \.self) { day in
-                if let entry = LifeStore.shared.journal[HabitDays.key(day)] {
-                    PanelRow(icon: .symbol(JournalMood.symbol(entry.mood)), title: entry.text.isEmpty ? "—" : entry.text) { _ in
-                        Value(day.formatted(.dateTime.weekday(.abbreviated).locale(Format.locale)))
-                    }
-                    .help(entry.text)
-                }
-            }
-        }
+    /// Time at the screen over the week: a day's average over the days the Mac was used, and the busiest day.
+    private func screenTile(_ days: [Date]) -> some View {
+        let minutes = days.map { ScreenTime.shared.minutes(on: $0, calendar: calendar) }
+        let used = minutes.filter { $0 > 0 }
+        let busiest = zip(days, minutes).max { $0.1 < $1.1 }
+        return StatTile(label: L("Ekran başında", "At the screen"),
+                        value: used.isEmpty ? "—" : L("günde ", "") + ScreenTimeMath.duration(used.reduce(0, +) / used.count) + L("", " a day"),
+                        detail: busiest.flatMap { $0.1 > 0 ? L("en çok ", "most on ") + $0.0.formatted(.dateTime.weekday(.wide).locale(Format.locale)) : nil } ?? "") {}
     }
 
     private func meetingsCard(_ summary: WeekSummary) -> some View {

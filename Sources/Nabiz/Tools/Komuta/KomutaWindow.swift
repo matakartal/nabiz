@@ -83,17 +83,18 @@ enum KomutaGroup: String, CaseIterable, Identifiable {
 
     var pages: [KomutaPage] { KomutaPage.fixed.filter { $0.group == self } }
 
-    /// The Mac's pages aren't listed in the sidebar: the overview carries the Mac, and its rows open them.
-    var inSidebar: Bool { self != .mac }
+    /// The Mac, money and reports aren't listed in the sidebar: the overview carries them, and its rows open their pages
+    /// (as does the breadcrumb's group menu).
+    var inSidebar: Bool { self == .life || self == .companies }
 }
 
 /// One page of Komuta: the fixed ones in the sidebar's order, then each company and product you add.
 enum KomutaPage: Hashable, Identifiable {
-    case overview, chat, notes, todos, habits, reading, calendar, journal, companies, health, apps, developer, history, markets, weekly
+    case overview, chat, notes, todos, habits, wellbeing, reading, calendar, companies, health, apps, developer, history, markets, weekly
     case company(UUID)
     case product(UUID, UUID)
 
-    static let fixed: [KomutaPage] = [.overview, .chat, .notes, .todos, .habits, .reading, .calendar, .journal, .companies,
+    static let fixed: [KomutaPage] = [.overview, .chat, .notes, .todos, .habits, .wellbeing, .reading, .calendar, .companies,
                                        .health, .apps, .developer, .history, .markets, .weekly]
 
     /// The name `--komuta <name>` takes.
@@ -103,7 +104,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .habits: "habits"
         case .reading: "reading"
         case .calendar: "calendar"
-        case .journal: "journal"
+        case .wellbeing: "wellbeing"
         case .companies: "companies"
         case .health: "health"
         case .apps: "apps"
@@ -136,7 +137,7 @@ enum KomutaPage: Hashable, Identifiable {
         switch self {
         // The chat sits at the top with the overview, used as often as it is.
         case .overview, .chat, .notes, .todos: nil
-        case .habits, .reading, .calendar, .journal: .life
+        case .habits, .wellbeing, .reading, .calendar: .life
         case .companies, .company, .product: .companies
         case .health, .apps, .developer, .history: .mac
         case .markets: .money
@@ -150,9 +151,10 @@ enum KomutaPage: Hashable, Identifiable {
         case .habits: L("Alışkanlıklar", "Habits")
         case .reading: L("Okuma", "Reading")
         case .calendar: L("Takvim", "Calendar")
-        case .journal: L("Günlük", "Journal")
+        case .wellbeing: L("Sağlık", "Health")
         case .companies: L("Şirketler", "Companies")
-        case .health: L("Sağlık", "Health")
+        // "Health" is yours now (Life → Health); the Mac's own page says how the Mac is.
+        case .health: L("Durum", "Status")
         case .apps: L("Uygulamalar", "Apps")
         case .developer: L("Geliştirici", "Developer")
         case .history: L("Geçmiş", "History")
@@ -178,7 +180,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .todos: L("Her nottaki yapılacaklar bir arada; burada işaretle, notunda da işaretlensin.", "Every note's to-dos together; tick one here and it's ticked in its note.")
         case .habits: L("Bugün ne yaptın, son bir yılın ızgarası.", "What you did today, and a year of days.")
         case .calendar: L("Önümüzdeki yedi gün.", "The next seven days.")
-        case .journal: L("Günde bir satır ve nasıl hissettiğin.", "A line a day and how it felt.")
+        case .wellbeing: L("Ekran başında geçen zaman, uyku, su ve molalar.", "Time at the screen, sleep, water and breaks.")
         case .companies: L("Şirketlerin ve ürünlerin, belgeleriyle.", "Your companies and products, with their documents.")
         case .health: L("İşlemci, bellek, disk, pil ve öneriler.", "Processor, memory, disk, battery and suggestions.")
         case .apps: L("En çok bellek ve işlemci kullananlar.", "What uses the most memory and processor.")
@@ -195,7 +197,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .habits: "checkmark.circle"
         case .reading: "book"
         case .calendar: "calendar"
-        case .journal: "book.closed"
+        case .wellbeing: "heart"
         case .companies, .company: "building.2"
         case .product: "app"
         case .health: "waveform.path.ecg"
@@ -217,7 +219,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .habits: L("seri hedef gün ızgara", "streak goal day grid")
         case .reading: L("kitap kuran incil tevrat plan", "book quran bible plan")
         case .calendar: L("etkinlik toplantı ajanda", "event meeting agenda")
-        case .journal: L("günlük not ruh hâli his", "journal diary mood feeling")
+        case .wellbeing: L("sağlık uyku su kilo mola ekran süresi", "health sleep water weight break screen time")
         case .companies: L("şirket ürün belge künye app store github", "company product document app store github")
         case .health: L("işlemci bellek disk pil güvenlik öneri cpu ram", "processor memory disk battery security suggestion cpu ram")
         case .apps: L("uygulama süreç bellek işlemci kapat", "app process memory cpu quit")
@@ -362,7 +364,7 @@ struct KomutaView: View {
         case .habits: KomutaHabitsPage()
         case .reading: ReaderContent(state: reader)
         case .calendar: KomutaCalendarPage(model: state.calendar)
-        case .journal: KomutaJournalPage()
+        case .wellbeing: KomutaWellbeingPage()
         case .companies: KomutaCompaniesPage(state: state)
         case .health: KomutaHealthPage(monitor: monitor)
         case .apps: KomutaAppsPage(monitor: monitor)
@@ -544,7 +546,12 @@ private struct KomutaTitleBar: View {
             Button(L("Etkinlik İzleyicisi'ni aç", "Open Activity Monitor"), systemImage: "waveform.path.ecg") { KomutaApps.openActivityMonitor() }
         case .reading:
             Button(L("Kitaplar ve okuma planı…", "Books and reading plan…"), systemImage: "books.vertical") { sheets.books = true }
-        case .chat, .notes, .todos, .calendar, .journal, .weekly:
+        case .wellbeing:
+            Button(L("Su ekle", "Add a glass of water"), systemImage: "drop") { LifeStore.shared.addWater(1) }
+            Button(L("Kilo gir…", "Log weight…"), systemImage: "scalemass") { KomutaSheets.shared.weight = true }
+            Divider()
+            WellbeingMenu()
+        case .chat, .notes, .todos, .calendar, .weekly:
             EmptyView()
         }
     }
@@ -745,8 +752,9 @@ private struct KomutaSidebar: View {
         case .chat:
             let unread = AIChatStore.shared.conversations.filter(\.unread).count
             return unread > 0 ? ("\(unread)", Theme.accent) : nil
-        case .journal:
-            return LifeStore.shared.journal[HabitDays.key(Date())] != nil ? ("✓", Theme.accent) : nil
+        case .wellbeing:
+            let glasses = LifeStore.shared.water[HabitDays.key(Date())] ?? 0, goal = WellbeingPrefs.waterGoal
+            return glasses > 0 ? ("\(glasses)/\(goal)", glasses >= goal ? Theme.accent : Theme.textMuted) : nil
         case .todos:
             let open = NoteStore.shared.todos.filter { !$0.done }.map(\.meta)
             let late = open.filter { TodoDates.overdue($0) }.count

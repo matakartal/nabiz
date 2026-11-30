@@ -189,27 +189,34 @@ struct KomutaOverview: View {
                     KomutaReadingRow(family: family)
                 }
             }
-            journalRow
+            wellbeingRow
             if calendarReady, let next = agenda.upcoming.first {
                 PanelRow(icon: .dot(next.color), title: next.title,
                          action: { next.meetingURL != nil ? agenda.join(next) : agenda.openInCalendar() }) { _ in
                     Value(CalendarAgenda.timeText(next), color: next.isNow ? Theme.accent : Theme.textMuted)
                 }
             }
+            // Reports have no sidebar group: the week's report opens from here.
+            PanelRow(icon: .symbol(KomutaPage.weekly.symbol), title: L("Haftalık rapor…", "Weekly report…"), titleColor: Theme.textMuted,
+                     action: { state.go(.weekly) }) { _ in EmptyView() }
         }
     }
 
-    /// Today's journal line, or a nudge to write one.
-    private var journalRow: some View {
-        let entry = LifeStore.shared.journal[HabitDays.key(Date())]
-        let text = entry?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return PanelRow(icon: .symbol("book.closed"), title: L("Günlük", "Journal"),
-                        subtitle: text.isEmpty ? L("Bugün nasıldı?", "How was today?") : text,
-                        action: { state.go(.journal) }) { _ in
-            if entry != nil {
-                Value(L("Yazıldı", "Written"), color: Theme.accent)
+    /// Health in a line: time at the screen today, the water, and the stretch you're in when it's long.
+    private var wellbeingRow: some View {
+        let screen = ScreenTime.shared
+        let minutes = screen.minutes(on: Date())
+        let glasses = LifeStore.shared.water[HabitDays.key(Date())] ?? 0, goal = WellbeingPrefs.waterGoal
+        let stretch = screen.currentStretch() ?? 0
+        let long = stretch >= WellbeingPrefs.breakMinutes
+        return PanelRow(icon: .symbol(KomutaPage.wellbeing.symbol), title: KomutaPage.wellbeing.title,
+                        subtitle: L("ekranda ", "at the screen ") + ScreenTimeMath.duration(minutes)
+                            + (long ? L(" · \(stretch) dk aralıksız", " · \(stretch) min straight") : ""),
+                        hoverable: true, action: { state.go(.wellbeing) }) { hovering in
+            if hovering {
+                InlineButton(L("Su +1", "Water +1")) { LifeStore.shared.addWater(1) }
             } else {
-                Value(L("Yaz", "Write"))
+                Value(L("su \(glasses)/\(goal)", "water \(glasses)/\(goal)"), color: long ? Theme.warning.mark : glasses >= goal ? Theme.accent : Theme.textMuted)
             }
         }
     }
@@ -279,6 +286,9 @@ struct KomutaOverview: View {
         KomutaCard(L("Para", "Money")) {
             if !marketIDs.isEmpty { MarketsSection(ids: marketIDs, actions: actions) { sheets.markets = true } }
             if !currencyCodes.isEmpty { CurrencySection(codes: currencyCodes, base: base, actions: actions) }
+            // Money has no sidebar group: its page (with positions) opens from here.
+            PanelRow(icon: .symbol(KomutaPage.markets.symbol), title: L("Piyasalar…", "Markets…"), titleColor: Theme.textMuted,
+                     action: { state.go(.markets) }) { _ in EmptyView() }
         }
     }
 

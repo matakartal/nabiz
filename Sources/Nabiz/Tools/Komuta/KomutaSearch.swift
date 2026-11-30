@@ -101,11 +101,7 @@ enum KomutaSearch {
             }
         }
 
-        // Life: goals, dates, the journal, habits.
-        let life = LifeStore.shared
-        for (key, day) in life.journal.sorted(by: { $0.key > $1.key }) where found(day.text) {
-            list.append(KomutaHit(id: "journal:\(key)", section: .life, symbol: "book.closed", title: day.text, detail: key) { state.go(.journal) })
-        }
+        // Life: habits.
         for habit in HabitStore.shared.habits where found(habit.title) {
             list.append(KomutaHit(id: "habit:\(habit.id)", section: .life, symbol: habit.symbol, title: habit.title,
                                   detail: L("Alışkanlık", "Habit")) { state.go(.habits) })

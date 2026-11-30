@@ -162,6 +162,7 @@ final class Monitor {
         tightSince = snapshot.pressure != .normal ? (tightSince ?? Date()) : nil
         UsageHistory.shared.record(cpu: snapshot.cpu, memory: snapshot.memoryFraction, gpu: snapshot.gpu,
                                    ai: AILimitsStore.shared.featured?.limit.used)
+        ScreenTime.shared.record()
         // With the panel closed, the per-app scan (the heaviest part) runs every sixth tick: enough for suggestions.
         if watching || groups.isEmpty || ticks % 6 == 0 {
             groups = await processSampler.sample()

@@ -312,6 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MCPServer.shared.stop()
         KeepAwake.shared.stop()
         UsageHistory.shared.save()
+        ScreenTime.shared.save()
         NoteStore.shared.saveNow()
         ClipboardHistory.shared.saveNow()
         AIChatStore.shared.saveNow()
@@ -816,7 +817,7 @@ enum Snapshot {
             // `--komuta overview|habits|health|…`: Komuta on that page, with this Mac's readings.
             // `--demo-companies`, `--demo-life`: made-up companies, goals, dates, days and spending instead of yours, never saved.
             if args.contains("--demo-companies") { CompanyStore.persists = false; CompanyStore.shared.showDemo() }
-            if args.contains("--demo-life") { LifeStore.persists = false; LifeStore.shared.showDemo() }
+            if args.contains("--demo-life") { LifeStore.persists = false; LifeStore.shared.showDemo(); ScreenTime.shared.showDemo() }
             let state = KomutaState()
             // `--demo-calendar [day|week|month|list]`: a made-up week instead of your calendar.
             if args.contains("--demo-calendar") {
