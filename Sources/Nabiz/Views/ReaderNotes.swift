@@ -172,82 +172,30 @@ struct ReaderMarkRow: View {
     }
 }
 
-/// The AI on the right of the reading page: the conversation, the verses waiting to go with your question, the box.
+/// The AI on the right of the reading page: the AI chat as it is in its own window (messages, box, models,
+/// attachments), under a small bar to open it there, start over or close.
 struct ReaderChatPanel: View {
-    @Bindable var chat: ReaderChat
-    @FocusState private var focused: Bool
+    let chat: ReaderChat
 
     var body: some View {
-        let conversation = chat.conversation
-        let engine = conversation?.engine ?? AIEngines.shared.resolve(AIEngine.chosen) ?? .onDevice
         VStack(spacing: 0) {
             HStack(spacing: Theme.Spacing.s) {
                 Image(systemName: "sparkles").foregroundStyle(Theme.textMuted)
-                Text(L("AI ile konuş", "Talk with AI")).font(Theme.bodyStrong)
+                Text(verbatim: chat.state.conversation?.title ?? L("AI ile konuş", "Talk with AI"))
+                    .font(Theme.bodyStrong).lineLimit(1)
                 Spacer(minLength: 0)
-                if let conversation {
+                if let conversation = chat.state.conversation {
                     RowButton(symbol: "arrow.up.forward.app", help: L("AI penceresinde aç", "Open in the AI window")) {
                         AIChatWindow.show(conversation)
                     }
-                    RowButton(symbol: "square.and.pencil", help: L("Yeni sohbet", "New chat")) { chat.newChat() }
+                    RowButton(symbol: "square.and.pencil", help: L("Yeni sohbet", "New chat")) { chat.state.newChat() }
                 }
                 RowButton(symbol: "xmark", help: L("Kapat", "Close")) { chat.toggle() }
             }
             .padding(.horizontal, Theme.Spacing.m)
             .frame(height: 40)
             Rectangle().fill(Theme.hairline).frame(height: 1)
-            if let conversation, !conversation.messages.isEmpty {
-                AITranscriptView(conversation: conversation, compact: true)
-            } else {
-                VStack(spacing: Theme.Spacing.s) {
-                    Spacer()
-                    Image(systemName: "sparkles").font(Theme.scaled(Theme.chatText * 1.73)).foregroundStyle(Theme.textMuted.opacity(0.6))
-                    Text(L("Okurken bir ayeti ya da kelimeleri seç, \"AI'ya sor\"a bas: açıklasın, bağlamını anlatsın ya da kendi sorunu sor. Bugünkü okumanın sonunda özet ve sorular da var.",
-                           "Select a verse or some words while reading and press \"Ask AI\": have it explained, hear its context, or ask your own question. Today's reading ends with a summary and questions too."))
-                        .font(Theme.small).foregroundStyle(Theme.textMuted).multilineTextAlignment(.center)
-                        .padding(.horizontal, Theme.Spacing.l)
-                    Spacer()
-                }
-            }
-            if let problem = chat.problem {
-                Text(verbatim: problem).font(Theme.small).foregroundStyle(Theme.warning.mark)
-                    .padding(.horizontal, Theme.Spacing.m).padding(.top, Theme.Spacing.xs)
-            }
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                if let pending = chat.pending {
-                    HStack(spacing: Theme.Spacing.xs) {
-                        Image(systemName: "book.closed").font(Theme.small)
-                        Text(verbatim: pending.name).font(Theme.small).lineLimit(1)
-                        Button { chat.pending = nil } label: { Image(systemName: "xmark").font(Theme.small) }
-                            .buttonStyle(.borderless)
-                            .help(L("Ayetleri çıkar", "Leave the verses out"))
-                    }
-                    .foregroundStyle(Theme.textMuted)
-                    .padding(.horizontal, Theme.Spacing.s)
-                    .padding(.vertical, Theme.Spacing.xs)
-                    .background(Theme.hover, in: Capsule())
-                }
-                HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
-                    TextField(chat.pending == nil ? L("Bir şey sor…", "Ask something…") : L("Bu ayetler hakkında sor…", "Ask about these verses…"),
-                              text: $chat.draft, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(Theme.body)
-                        .lineLimit(1...6)
-                        .focused($focused)
-                        .onSubmit { chat.send() }
-                        .onExitCommand { if conversation?.isRunning == true { conversation?.stop() } else { chat.toggle() } }
-                    AISendButton(engine: engine, running: conversation?.isRunning == true,
-                                 enabled: !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
-                        if conversation?.isRunning == true { conversation?.stop() } else { chat.send() }
-                    }
-                }
-            }
-            .padding(Theme.Spacing.s)
-            .background(Theme.field.opacity(0.7), in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline) }
-            .padding(Theme.Spacing.s)
+            AIChatDetail(state: chat.state)
         }
-        .onAppear { focused = true }
-        .onChange(of: chat.focus) { focused = true }
     }
 }

@@ -86,18 +86,28 @@ struct ReaderContent: View {
 
     var body: some View {
         let family = Self.family(state)
-        HStack(spacing: 0) {
-            ReaderSidebar(state: state, family: family)
-                .frame(width: Theme.readerColumn)
-                .background(style == "opaque" ? Theme.track : Theme.track.opacity(0.6))
-            Rectangle().fill(Theme.hairline).frame(width: 1)
-            ReaderPage(state: state, family: family)
-            if chat.open {
-                // The AI on the right, beside the page and never over it.
-                Rectangle().fill(Theme.hairline).frame(width: 1)
-                ReaderChatPanel(chat: chat).frame(width: Theme.readerColumn + 100)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+        GeometryReader { geometry in
+            // The AI takes a third of the room; with little room the reader's own column steps aside for it, so the
+            // page never gets too narrow to read and nothing is pushed out of the window.
+            let chatWidth = min(560, max(420, geometry.size.width * 0.4))
+            let column = !chat.open || geometry.size.width - chatWidth - Theme.readerColumn >= 420
+            HStack(spacing: 0) {
+                if column {
+                    ReaderSidebar(state: state, family: family)
+                        .frame(width: Theme.readerColumn)
+                        .background(style == "opaque" ? Theme.track : Theme.track.opacity(0.6))
+                    Rectangle().fill(Theme.hairline).frame(width: 1)
+                }
+                ReaderPage(state: state, family: family)
+                    .frame(minWidth: 0, maxWidth: .infinity)
+                if chat.open {
+                    // The AI on the right, beside the page and never over it.
+                    Rectangle().fill(Theme.hairline).frame(width: 1)
+                    ReaderChatPanel(chat: chat).frame(width: chatWidth).clipped()
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
+            .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .animation(.easeOut(duration: 0.2), value: chat.open)
         .sheet(item: Binding(get: { state.editing }, set: { state.editing = $0 })) { edit in
@@ -783,15 +793,17 @@ private struct ReaderPage: View {
                     reading.markRead(current)
                 })
                     .padding(.top, Theme.Spacing.xl + 4)
-                // Talking it over: a summary, questions to think about, or your own.
-                HStack(spacing: Theme.Spacing.s) {
-                    ForEach(ReaderAITask.forReading, id: \.self) { task in
-                        ChipButton(chip: StarterChip(title: task.title, symbol: task.symbol) {
-                            let verses = items.map { (chapter: $0.chapter, verse: $0.verse.n) }
-                            ReaderChat.shared.ask(task, passage: ReaderAI.passage(current, book: book, original: original, verses: verses,
-                                                                                  notes: marks(on: verses)), family: current)
-                        })
-                    }
+                // Talking it over: a summary, questions to think about, or your own; one under another when narrow.
+                let talk = ForEach(ReaderAITask.forReading, id: \.self) { task in
+                    ChipButton(chip: StarterChip(title: task.title, symbol: task.symbol) {
+                        let verses = items.map { (chapter: $0.chapter, verse: $0.verse.n) }
+                        ReaderChat.shared.ask(task, passage: ReaderAI.passage(current, book: book, original: original, verses: verses,
+                                                                              notes: marks(on: verses)), family: current)
+                    })
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Spacing.s) { talk }
+                    VStack(alignment: .leading, spacing: Theme.Spacing.s) { talk }
                 }
                 .padding(.top, Theme.Spacing.m)
             } else {
@@ -902,7 +914,7 @@ private struct ReaderPage: View {
                        detail: L("Okurken bir ayetin numarasına tıkla ya da kelimeleri seç: sarıyla işaretle, altını çiz ya da not ekle. Hepsi burada toplanır.",
                                  "While reading, click a verse's number or select some words: highlight them, underline them or add a note. They all gather here."))
             } else {
-                HStack(spacing: Theme.Spacing.s) {
+                let actions = Group {
                     ChipButton(chip: StarterChip(title: L("Notlarımla AI'ya sor", "Ask AI with my notes"), symbol: "sparkles") {
                         ReaderChat.shared.compose((L("\(family.title) notlarım", "My notes on \(family.title)"),
                                                    ReadingMarkStore.markdown(marks, family: family, book: book)), family: family)
@@ -913,6 +925,10 @@ private struct ReaderPage: View {
                     ChipButton(chip: StarterChip(title: L("Markdown olarak kopyala", "Copy as Markdown"), symbol: "doc.on.doc") {
                         Monitor.panelActions.copy(ReadingMarkStore.markdown(marks, family: family, book: book))
                     })
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Spacing.s) { actions }
+                    VStack(alignment: .leading, spacing: Theme.Spacing.s) { actions }
                 }
                 .padding(.bottom, Theme.Spacing.l)
                 ForEach(ReadingMarkStore.ordered(marks, in: book)) { mark in
