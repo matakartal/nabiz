@@ -26,6 +26,10 @@ final class CalendarAgenda {
         var notes: String?
         /// Calendar.app's own id for it, to show it there.
         var eventID: String?
+        /// Its calendar takes changes (not a subscription, birthdays or a shared calendar you can only read).
+        var editable = false
+        /// It repeats, so a change asks whether it is for this one or the ones after it too.
+        var recurring = false
 
         var isNow: Bool { start <= Date() && end > Date() }
     }
@@ -150,7 +154,9 @@ final class CalendarAgenda {
                       location: event.location.flatMap { $0.isEmpty ? nil : $0 },
                       meetingURL: Self.meetingURL(event.url, event.location, event.notes),
                       notes: event.notes.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 },
-                      eventID: event.eventIdentifier)
+                      eventID: event.eventIdentifier,
+                      editable: event.calendar.allowsContentModifications,
+                      recurring: event.hasRecurrenceRules)
             }
     }
 
@@ -230,10 +236,11 @@ final class CalendarAgenda {
     }
 
     /// Adds an event you asked for (Komuta's "New event"); nothing is ever added on its own.
-    func add(title: String, start: Date, end: Date, allDay: Bool, calendarID: String?) throws {
+    func add(title: String, start: Date, end: Date, allDay: Bool, calendarID: String?, location: String? = nil) throws {
         guard authorized else { throw CocoaError(.featureUnsupported) }
         let event = EKEvent(eventStore: store)
         event.title = title
+        event.location = location
         event.startDate = start
         event.endDate = max(end, start.addingTimeInterval(allDay ? 0 : 15 * 60))
         event.isAllDay = allDay
@@ -242,6 +249,63 @@ final class CalendarAgenda {
         }
         event.calendar = calendar
         try store.save(event, span: .thisEvent, commit: true)
+        reload()
+    }
+
+    /// What can be changed in an event from Komuta: its words, its time and its calendar.
+    struct Change: Equatable {
+        var title: String
+        var start: Date
+        var end: Date
+        var allDay: Bool
+        var calendarID: String
+        var location: String?
+        var notes: String?
+
+        init(_ event: Event) {
+            title = event.title
+            start = event.start
+            end = event.end
+            allDay = event.allDay
+            calendarID = event.calendarID
+            location = event.location
+            notes = event.notes
+        }
+    }
+
+    /// The stored event behind one on screen: the occurrence on its day, so changing a repeating event's Tuesday
+    /// doesn't change its first one.
+    private func stored(_ event: Event) -> EKEvent? {
+        guard authorized, let id = event.eventID, let calendar = store.calendar(withIdentifier: event.calendarID) else { return nil }
+        let predicate = store.predicateForEvents(withStart: event.start.addingTimeInterval(-1), end: event.end.addingTimeInterval(1), calendars: [calendar])
+        if let found = store.events(matching: predicate).first(where: { $0.eventIdentifier == id && $0.startDate == event.start }) { return found }
+        // Only an event that doesn't repeat is safe to find by its id alone.
+        guard let single = store.event(withIdentifier: id), !single.hasRecurrenceRules else { return nil }
+        return single
+    }
+
+    /// Saves a change you made to an event (moved, resized or edited); for a repeating one, `future` says whether the
+    /// ones after it change too. Only what changed is written, so notes and the rest stay as they were.
+    func save(_ event: Event, as change: Change, future: Bool) throws {
+        guard let stored = stored(event) else { throw CocoaError(.fileNoSuchFile) }
+        let before = Change(event)
+        if change.title != before.title { stored.title = change.title }
+        if change.allDay != before.allDay { stored.isAllDay = change.allDay }
+        if change.start != before.start || change.allDay != before.allDay { stored.startDate = change.start }
+        if change.end != before.end || change.allDay != before.allDay {
+            stored.endDate = max(change.end, change.start.addingTimeInterval(change.allDay ? 0 : 15 * 60))
+        }
+        if change.location != before.location { stored.location = change.location }
+        if change.notes != before.notes { stored.notes = change.notes }
+        if change.calendarID != before.calendarID, let calendar = store.calendar(withIdentifier: change.calendarID) { stored.calendar = calendar }
+        try store.save(stored, span: future ? .futureEvents : .thisEvent, commit: true)
+        reload()
+    }
+
+    /// Deletes an event you asked to delete; for a repeating one, `future` takes the ones after it too.
+    func delete(_ event: Event, future: Bool) throws {
+        guard let stored = stored(event) else { throw CocoaError(.fileNoSuchFile) }
+        try store.remove(stored, span: future ? .futureEvents : .thisEvent, commit: true)
         reload()
     }
 

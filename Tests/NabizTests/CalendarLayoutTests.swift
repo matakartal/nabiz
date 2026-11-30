@@ -71,4 +71,57 @@ struct CalendarLayoutTests {
         let free = CalendarLayout.free(busy: [(start: date(30, 8), end: date(30, 19))], from: date(30, 9), to: date(30, 18))
         #expect(free.isEmpty)
     }
+
+    private var week: [Date] { (0..<7).map { date(23 + $0) } }
+
+    @Test func barsSpanTheirDaysAndShareLines() {
+        // A holiday Thursday to Saturday (ending at Sunday's midnight), a meeting on Thursday, one on Monday.
+        let spans = [(start: date(26, 10), end: date(26, 11), allDay: false),
+                     (start: date(26), end: date(29), allDay: true),
+                     (start: date(23, 9), end: date(23, 10), allDay: false)]
+        let row = CalendarLayout.row(spans, days: week, room: 4, calendar: calendar)
+        let holiday = row.bars.first { $0.index == 1 }
+        #expect(holiday == .init(index: 1, first: 3, last: 5, lane: 0))
+        // The meeting on the holiday's first day goes under it; Monday's has the top line to itself.
+        #expect(row.bars.first { $0.index == 0 }?.lane == 1)
+        #expect(row.bars.first { $0.index == 2 }?.lane == 0)
+        #expect(row.more == Array(repeating: 0, count: 7))
+        #expect(row.lanes == 2)
+    }
+
+    @Test func aFullDaySaysHowManyMore() {
+        let spans = (0..<5).map { (start: date(24, 9 + $0), end: date(24, 10 + $0), allDay: false) }
+        let row = CalendarLayout.row(spans, days: week, room: 3, calendar: calendar)
+        // Two lines of events, the third keeps "+3".
+        #expect(row.bars.count == 2)
+        #expect(row.more[1] == 3)
+        // Exactly as many as fit: all shown.
+        let fits = CalendarLayout.row(Array(spans.prefix(3)), days: week, room: 3, calendar: calendar)
+        #expect(fits.bars.count == 3 && fits.more[1] == 0)
+    }
+
+    @Test func barsStartingBeforeTheRowAreCut() {
+        let spans = [(start: date(20), end: date(25), allDay: true)]
+        let row = CalendarLayout.row(spans, days: week, room: 2, calendar: calendar)
+        #expect(row.bars == [.init(index: 0, first: 0, last: 1, lane: 0)])
+    }
+
+    @Test func clashesAreOverlapsNotTouches() {
+        let spans = [(start: date(30, 9), end: date(30, 10)),
+                     (start: date(30, 10), end: date(30, 11)),
+                     (start: date(30, 10, 30), end: date(30, 12)),
+                     (start: date(30, 14), end: date(30, 15))]
+        #expect(CalendarLayout.clashes(spans) == [1, 2])
+    }
+
+    @Test func dragsSnapToQuarterHours() {
+        let hour = 48.0
+        #expect(CalendarLayout.minutes(hour * 1.1, hour: hour) == 60)
+        #expect(CalendarLayout.minutes(-hour / 4, hour: hour) == -15)
+        // Dragged up from 10:20 to 9:05: 9:00–10:30.
+        let span = CalendarLayout.span(from: hour * (10 + 20 / 60), to: hour * (9 + 5 / 60), hour: hour)
+        #expect(span.start == 9 * 60 && span.end == 10 * 60 + 30)
+        // A click-sized drag still makes a quarter hour; the day's end holds.
+        #expect(CalendarLayout.span(from: hour * 23.95, to: hour * 24.5, hour: hour) == (start: 23 * 60 + 45, end: 24 * 60))
+    }
 }
