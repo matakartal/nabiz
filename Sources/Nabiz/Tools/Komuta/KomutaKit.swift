@@ -48,7 +48,8 @@ struct KomutaCard<Content: View>: View {
             }
             VStack(spacing: 0) { content() }
                 .padding(.vertical, Theme.menuHighlightInset)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // In a row of cards the box grows to the tallest one's height, so the row reads as one band.
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(Theme.track, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline) }
         }
@@ -102,12 +103,22 @@ struct KomutaMasonry<Item: Hashable, Content: View>: View {
 
     var body: some View {
         let count = max(1, min(most, fit, items.count))
-        HStack(alignment: .top, spacing: Theme.Spacing.s) {
-            ForEach(0..<count, id: \.self) { column in
-                VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                    ForEach(items.indices.filter { $0 % count == column }.map { items[$0] }, id: \.self) { content($0) }
+        let rows = (items.count + count - 1) / count
+        // Row by row rather than column by column: cards side by side start and end on the same line, so the page
+        // reads as a grid instead of staggered columns.
+        Grid(alignment: .topLeading, horizontalSpacing: Theme.Spacing.s, verticalSpacing: Theme.Spacing.l) {
+            ForEach(0..<rows, id: \.self) { row in
+                GridRow(alignment: .top) {
+                    ForEach(0..<count, id: \.self) { column in
+                        let index = row * count + column
+                        if index < items.count {
+                            content(items[index])
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        } else {
+                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        }
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .top)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
