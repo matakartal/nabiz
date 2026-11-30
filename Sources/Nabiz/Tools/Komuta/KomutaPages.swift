@@ -3,8 +3,9 @@ import SwiftUI
 
 // MARK: - Overview
 
-/// The first page: a greeting, four numbers, what needs you, then life, companies, the Mac, money, AI and projects
-/// side by side. The Mac has no group in the sidebar, so its card here is the way to its pages.
+/// The first page: a greeting, the day's brief and what needs you, then life, companies, the Mac, money, AI and
+/// projects side by side, each card shown or hidden and in the order you choose. The Mac has no group in the
+/// sidebar, so its card here is the way to its pages.
 struct KomutaOverview: View {
     let state: KomutaState
     let monitor: Monitor
@@ -22,9 +23,7 @@ struct KomutaOverview: View {
     private let projects = ProjectStore.shared
     private let actions = PanelActions()
     private let sheets = KomutaSheets.shared
-
-    /// The overview's cards, in the order they fill the columns.
-    private enum Card: Hashable { case life, companies, mac, money, ai, projects }
+    private var layout = OverviewLayoutStore()
 
     var body: some View {
         let attention = KomutaAttention.items(monitor)
@@ -32,14 +31,20 @@ struct KomutaOverview: View {
         let todos = NoteStore.shared.dueTodos()
         let count = attention.count + notices.count + todos.count
         KomutaScroll {
-            KomutaGreeting(title: greeting, date: today, count: count, monitor: monitor)
-            KomutaTiles {
-                macTile(attention)
-                habitsTile
-                todayTile(todos)
-                if companies.companies.isEmpty { readingTile } else { companiesTile(notices) }
+            ShellPageHeader(symbol: KomutaPage.overview.symbol, title: greeting, subtitle: subtitle(count))
+            if layout.isShown(.brief) {
+                KomutaBriefBox(monitor: monitor).overviewCardMenu(.brief)
             }
-            if count > 0 {
+            if layout.isShown(.glance) {
+                KomutaTiles {
+                    macTile(attention)
+                    habitsTile
+                    todayTile(todos)
+                    if companies.companies.isEmpty { readingTile } else { companiesTile(notices) }
+                }
+                .overviewCardMenu(.glance)
+            }
+            if count > 0, layout.isShown(.attention) {
                 KomutaCard(L("Dikkat isteyenler", "Needs you"), summary: "\(count)", summaryColor: Theme.warning.mark) {
                     ForEach(todos.prefix(5), id: \.todo.id) { item in
                         PanelRow(icon: .symbol("circle"), title: item.meta.title, subtitle: item.todo.noteTitle,
@@ -60,17 +65,28 @@ struct KomutaOverview: View {
                     }
                     AdviceSection(monitor: monitor, advice: attention)
                 }
+                .overviewCardMenu(.attention)
             }
             KomutaMasonry(items: cards) { card in
-                switch card {
-                case .life: lifeCard
-                case .companies: companiesCard
-                case .mac: macCard(attention)
-                case .money: moneyCard
-                case .ai: aiCard
-                case .projects: projectsCard
+                Group {
+                    switch card {
+                    case .life: lifeCard
+                    case .companies: companiesCard
+                    case .mac: macCard(attention)
+                    case .money: moneyCard
+                    case .ai: aiCard
+                    case .projects: projectsCard
+                    default: EmptyView()
+                    }
                 }
+                .overviewCardMenu(card)
             }
+            Button { sheets.overview = true } label: {
+                Label(L("Genel bakışı düzenle…", "Edit the overview…"), systemImage: "slider.horizontal.3")
+                    .font(Theme.small).foregroundStyle(Theme.textMuted)
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -82,13 +98,16 @@ struct KomutaOverview: View {
     /// The calendar can be read: switched on and allowed.
     private var calendarReady: Bool { calendarOn && agenda.authorized }
 
-    /// Life, companies and the Mac always; money, AI and projects when there is something in them.
-    private var cards: [Card] {
-        var list: [Card] = [.life, .companies, .mac]
-        if !marketIDs.isEmpty || !currencyCodes.isEmpty { list.append(.money) }
-        if !limits.statuses.isEmpty { list.append(.ai) }
-        if !projects.projects.isEmpty { list.append(.projects) }
-        return list
+    /// The cards you keep, in your order; money, AI and projects only when there is something in them.
+    private var cards: [OverviewCard] {
+        layout.layout.shown.filter { card in
+            switch card {
+            case .money: !marketIDs.isEmpty || !currencyCodes.isEmpty
+            case .ai: !limits.statuses.isEmpty
+            case .projects: !projects.projects.isEmpty
+            default: true
+            }
+        }
     }
 
     private var greeting: String {
@@ -100,9 +119,13 @@ struct KomutaOverview: View {
         }
     }
 
-    /// "30 Kasım Pazartesi".
-    private var today: String {
-        Date().formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Format.locale))
+    /// "1 Aralık Salı"; without the brief, how many things need you after it.
+    private func subtitle(_ count: Int) -> String {
+        let date = Date().formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Format.locale))
+        if layout.isShown(.brief) { return date }
+        let need = count == 0 ? L("her şey yolunda", "all is well")
+            : L("\(count) şey dikkat istiyor", "\(count) \(count == 1 ? "thing needs" : "things need") you")
+        return "\(date) · \(need)"
     }
 
     // MARK: Tiles
@@ -297,8 +320,7 @@ struct KomutaOverview: View {
         KomutaCard(L("Yapay zekâ", "AI")) {
             ForEach(limits.statuses) { status in
                 let limit = status.limits.first(where: \.primary) ?? status.limits.first
-                PanelRow(icon: .symbol("sparkles"), title: status.provider.name,
-                         subtitle: [limits.label(status), limit?.label].compactMap { $0 }.joined(separator: " · "),
+                PanelRow(icon: .symbol("sparkles"), title: status.provider.name, subtitle: limits.label(status).map(Self.shortAccount),
                          action: { AIChatWindow.showLimits() }) { _ in
                     if let limit {
                         Value(Format.percent(limit.used), color: limit.used >= 0.8 ? Theme.warning.mark : Theme.textMuted)
@@ -308,12 +330,23 @@ struct KomutaOverview: View {
         }
     }
 
-    /// The code folders, with how many haven't been pushed; Developer has Docker and the rest.
+    /// An account told apart by a word, not a whole e-mail: "ata@finqt.com" → "ata".
+    static func shortAccount(_ label: String) -> String {
+        label.split(separator: "@").first.map(String.init) ?? label
+    }
+
+    /// The code folders with something waiting (changes, commits to push or pull); the clean ones stay out.
+    /// Developer has Docker and the rest.
     private var projectsCard: some View {
         let waiting = projects.projects.filter { $0.ahead > 0 }.count
+        let busy: (Project) -> Bool = { $0.changes > 0 || $0.ahead > 0 || $0.behind > 0 }
         return KomutaCard(L("Projeler", "Projects"), summary: waiting > 0 ? L("\(waiting) gönderilmedi", "\(waiting) not pushed") : nil,
                           summaryColor: Theme.warning.mark) {
-            ProjectSection()
+            if projects.projects.contains(where: busy) {
+                ProjectSection(include: busy)
+            } else {
+                PanelRow(icon: .symbol("checkmark.circle"), title: L("Hepsi temiz", "All clean"), titleColor: Theme.textMuted) { _ in EmptyView() }
+            }
             PanelRow(icon: .symbol(KomutaPage.developer.symbol), title: L("Geliştirici…", "Developer…"), titleColor: Theme.textMuted,
                      action: { state.go(.developer) }) { _ in EmptyView() }
         }

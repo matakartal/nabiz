@@ -40,6 +40,8 @@ struct KomutaCard<Content: View>: View {
                     Spacer(minLength: Theme.Spacing.s)
                     if let summary, !summary.isEmpty {
                         Text(verbatim: summary).font(Theme.small).monospacedDigit().foregroundStyle(summaryColor).lineLimit(1)
+                            .contentTransition(.numericText())
+                            .animation(.easeOut(duration: 0.25), value: summary)
                     }
                 }
                 .padding(.horizontal, Theme.formInset)
@@ -68,6 +70,8 @@ struct StatTile: View {
                 Text(verbatim: label).font(Theme.small).foregroundStyle(Theme.textMuted).lineLimit(1)
                 Text(verbatim: value).font(Theme.title).monospacedDigit().foregroundStyle(valueColor)
                     .lineLimit(1).minimumScaleFactor(0.8)
+                    .contentTransition(.numericText())
+                    .animation(.easeOut(duration: 0.25), value: value)
                 // An empty detail still takes its line, so the tiles stay one height.
                 Text(verbatim: detail.isEmpty ? " " : detail).font(Theme.small).foregroundStyle(Theme.textMuted).lineLimit(1)
             }

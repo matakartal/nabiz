@@ -213,30 +213,39 @@ extension AdviceKind {
     var isAboutMac: Bool { ![.aiBurn, .unpushed, .devCleanup, .rust, .notarize].contains(self) }
 }
 
-/// The overview's greeting: the page header with the date, and under it, lined up with the title, the day in a few
-/// sentences. With the brief turned off, the header says how many things need you instead.
-struct KomutaGreeting: View {
-    let title: String
-    let date: String
-    let count: Int
+/// The day's sentences in a soft box under the greeting, with the sun or the moon for the time of day. When they
+/// change, the old words fade into the new.
+struct KomutaBriefBox: View {
     let monitor: Monitor
-    @AppStorage(Prefs.komutaBrief) private var brief = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            ShellPageHeader(symbol: KomutaPage.overview.symbol, title: title, subtitle: brief ? date : "\(date) · \(need)")
-            if brief {
-                Text(verbatim: KomutaBrief.lines(monitor: monitor).joined(separator: " "))
-                    .font(Theme.body).foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, Theme.settingsHeaderIcon + Theme.Spacing.m)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+        let text = KomutaBrief.lines(monitor: monitor).joined(separator: " ")
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
+            Image(systemName: Self.symbol(hour: Calendar.current.component(.hour, from: Date())))
+                .font(Theme.body).foregroundStyle(Theme.accent)
+                .frame(width: Theme.menuIcon)
+                .accessibilityHidden(true)
+            Text(verbatim: text)
+                .font(Theme.body).foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentTransition(.opacity)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: text)
         }
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.m)
+        .background(Theme.track, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline) }
     }
 
-    private var need: String {
-        count == 0 ? L("her şey yolunda", "all is well")
-            : L("\(count) şey dikkat istiyor", "\(count) \(count == 1 ? "thing needs" : "things need") you")
+    /// Sunrise in the morning, the sun in the afternoon, sunset in the evening, the moon at night.
+    static func symbol(hour: Int) -> String {
+        switch KomutaBrief.DayPart(hour: hour) {
+        case .morning: "sunrise"
+        case .afternoon: "sun.max"
+        case .evening: "sunset"
+        case .night: "moon.stars"
+        }
     }
 }

@@ -81,6 +81,8 @@ final class KomutaSheets {
     var books = false
     /// Logging a weighing, from Health.
     var weight = false
+    /// Choosing and ordering the overview's cards.
+    var overview = false
 }
 
 extension View {
@@ -97,6 +99,7 @@ private struct KomutaSheetsModifier: ViewModifier {
             .sheet(isPresented: $sheets.markets) { KomutaMarketsSheet() }
             .sheet(isPresented: $sheets.books) { KomutaBooksSheet() }
             .sheet(isPresented: $sheets.weight) { WeightSheet() }
+            .sheet(isPresented: $sheets.overview) { OverviewEditorSheet() }
     }
 }
 

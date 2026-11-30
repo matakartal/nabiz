@@ -270,6 +270,8 @@ final class KomutaState {
     private var back: [KomutaPage] = []
     private var forward: [KomutaPage] = []
     var query = ""
+    /// How many times Refresh was asked for: its button turns once for each.
+    var refreshes = 0
     /// The sheet open over the window, if any.
     var editing: KomutaEdit?
     /// The calendar page's view and day, kept while you look at other pages.
@@ -430,6 +432,7 @@ struct KomutaView: View {
 
     /// Everything the pages show, asked again now (⌘R).
     private func refresh() {
+        state.refreshes += 1
         Task { await monitor.refreshForPanel() }
         AILimitsStore.shared.refreshIfNeeded(force: true)
         MarketStore.shared.refreshWatched(maxAge: 0)
@@ -469,7 +472,7 @@ private struct KomutaTitleBar: View {
                 .contentTransition(.opacity)
             Spacer(minLength: 0)
             HStack(spacing: BarButton.spacing) {
-                BarButton(symbol: "arrow.clockwise", help: L("Yenile (⌘R)", "Refresh (⌘R)"), action: refresh)
+                BarButton(symbol: "arrow.clockwise", help: L("Yenile (⌘R)", "Refresh (⌘R)"), turns: state.refreshes, action: refresh)
                 BarMenu(symbol: "ellipsis", help: L("Daha fazla", "More")) {
                     pageActions
                     Divider()
@@ -525,6 +528,8 @@ private struct KomutaTitleBar: View {
                 KomutaFolders.deleteProduct(id, in: company, state: state)
             }
         case .overview:
+            Button(L("Genel bakışı düzenle…", "Edit the overview…"), systemImage: "slider.horizontal.3") { sheets.overview = true }
+            Divider()
             Button(L("Alışkanlık ekle…", "Add a habit…"), systemImage: "checkmark.circle") { sheets.habit = .new }
             Button(L("Şirket ekle…", "Add a company…"), systemImage: "building.2") { state.editing = .newCompany }
             Button(L("Piyasaları düzenle…", "Edit markets…"), systemImage: "chart.line.uptrend.xyaxis") { sheets.markets = true }
@@ -558,6 +563,43 @@ private struct KomutaTitleBar: View {
 }
 
 // MARK: - Sidebar
+
+/// The sidebar's foot: a + menu to start something new from any page, help, and Settings.
+private struct KomutaSidebarFooter: View {
+    let state: KomutaState
+    private let sheets = KomutaSheets.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+            HStack(spacing: BarButton.spacing) {
+                BarMenu(symbol: "plus", help: L("Yeni", "New")) {
+                    Button(L("Not", "Note"), systemImage: "note.text") {
+                        state.go(.notes)
+                        KomutaNotes.new()
+                    }
+                    Button(L("Yapılacak", "To-do"), systemImage: "checklist") {
+                        state.go(.todos)
+                        // The field is there once the page is.
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(150))
+                            TodoPageState.shared.focusAdd += 1
+                        }
+                    }
+                    Divider()
+                    Button(L("Alışkanlık…", "Habit…"), systemImage: "checkmark.circle") { sheets.habit = .new }
+                    Button(L("Şirket…", "Company…"), systemImage: "building.2") { state.editing = .newCompany }
+                }
+                Spacer(minLength: 0)
+                BarButton(symbol: "questionmark.circle", help: L("Yardım", "Help")) { HelpWindow.show() }
+                BarButton(symbol: "gearshape", help: L("Ayarlar", "Settings")) { SettingsWindow.show(.komuta) }
+            }
+            .padding(.horizontal, Theme.sidebarInset)
+            .padding(.vertical, Theme.Spacing.s)
+        }
+    }
+}
+
 
 /// A group's small heading that folds its rows away with a click; the chevron shows while pointed at, or always when
 /// the group is shut so it is clear something is hidden.
@@ -663,6 +705,7 @@ private struct KomutaSidebar: View {
                 .padding(.bottom, Theme.Spacing.m)
             }
             .scrollIndicators(.never)
+            KomutaSidebarFooter(state: state)
         }
     }
 

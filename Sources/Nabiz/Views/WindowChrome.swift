@@ -253,13 +253,18 @@ struct BarButton: View {
     let symbol: String
     let help: String
     var active = false
+    /// Turns the symbol once each time it goes up (Refresh), unless Reduce Motion is on.
+    var turns = 0
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .regular))
+                .rotationEffect(.degrees(reduceMotion ? 0 : Double(turns) * 360))
+                .animation(.easeInOut(duration: 0.6), value: turns)
                 .foregroundStyle(active || hovering ? Theme.text : Theme.textMuted)
                 .frame(width: Self.size.width, height: Self.size.height)
                 .background(hovering ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
