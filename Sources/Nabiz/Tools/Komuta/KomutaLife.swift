@@ -174,13 +174,8 @@ private struct JournalLegend: View {
     }
 }
 
-/// How a day felt, as weather: from a storm to sunshine.
-private struct MoodButton: View {
-    let mood: Int
-    let selected: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
+/// A day's mood, 1 (hard) to 5 (great), as weather and as a word: the journal and the weekly report say it the same way.
+enum JournalMood {
     static func symbol(_ mood: Int) -> String {
         switch mood {
         case 1: "cloud.bolt.rain"
@@ -201,6 +196,17 @@ private struct MoodButton: View {
         default: L("Harika", "Great")
         }
     }
+}
+
+/// How a day felt, as weather: from a storm to sunshine.
+private struct MoodButton: View {
+    let mood: Int
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    static func symbol(_ mood: Int) -> String { JournalMood.symbol(mood) }
+    static func title(_ mood: Int) -> String { JournalMood.title(mood) }
 
     var body: some View {
         Button(action: action) {

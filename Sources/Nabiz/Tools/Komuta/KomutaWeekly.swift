@@ -3,13 +3,13 @@ import SwiftUI
 import UserNotifications
 
 /// A week at a glance — the seven days up to today, or any seven before them — worked out from what Komuta already
-/// keeps: habits, the journal, meetings, spending, companies' work and decisions, and (for the latest week) the Mac
+/// keeps: habits, the journal, meetings, companies' work and decisions, and (for the latest week) the Mac
 /// and Claude Code. Nothing is stored for it.
 struct KomutaWeeklyPage: View {
     @State private var anchor = Date()
     private let calendar = Calendar.current
 
-    private enum Card: Hashable { case habits, journal, meetings, money, companies, mac }
+    private enum Card: Hashable { case habits, journal, meetings, companies, mac }
 
     var body: some View {
         // The seven days ending on `anchor`, so Sunday evening's report is the week just ending, whichever day weeks start on.
@@ -28,19 +28,21 @@ struct KomutaWeeklyPage: View {
             KomutaTiles {
                 StatTile(label: L("Alışkanlıklar", "Habits"), value: summary.habitShare.map(Format.percent) ?? "—",
                          detail: L("\(summary.habitDone) / \(summary.habitPossible) gün", "\(summary.habitDone) of \(summary.habitPossible) days")) {}
-                StatTile(label: L("Toplantı", "Meetings"), value: "\(summary.meetings.count)",
-                         detail: summary.meetingTime > 0 ? CalendarLayout.duration(summary.meetingTime) : "") {}
-                StatTile(label: L("Harcama", "Spent"), value: Format.money(summary.spent, LifeStore.shared.currency),
-                         detail: summary.spentChange.map { L("geçen haftaya göre \($0)", "\($0) on last week") } ?? "") {}
+                // Without the calendar there's nothing to count: say so rather than show 0 meetings.
+                let calendarOn = Prefs.bool(Prefs.calendarEnabled) && CalendarAgenda.shared.authorized
+                StatTile(label: L("Toplantı", "Meetings"), value: calendarOn ? "\(summary.meetings.count)" : "—",
+                         detail: !calendarOn ? L("takvim bağlı değil", "calendar not connected")
+                             : summary.meetingTime > 0 ? CalendarLayout.duration(summary.meetingTime) : "") {}
+                StatTile(label: L("Biten işler", "Work done"), value: "\(summary.tasksDone.count)",
+                         detail: summary.decisions.isEmpty ? "" : L("\(summary.decisions.count) karar", "\(summary.decisions.count) \(summary.decisions.count == 1 ? "decision" : "decisions")")) {}
                 StatTile(label: L("Günlük", "Journal"), value: L("\(summary.journalDays) gün", "\(summary.journalDays) days"),
-                         detail: summary.averageMood.map { L("ortalama ruh hâli \(Format.number($0, maxDigits: 1))/5", "average mood \(Format.number($0, maxDigits: 1))/5") } ?? "") {}
+                         detail: summary.averageMood.map { L("çoğunlukla \(JournalMood.title(Int($0.rounded())).lowercased(with: Format.locale))", "mostly \(JournalMood.title(Int($0.rounded())).lowercased())") } ?? "") {}
             }
             KomutaMasonry(items: cards(summary), most: 3) { card in
                 switch card {
                 case .habits: habitsCard(summary)
                 case .journal: journalCard(summary)
                 case .meetings: meetingsCard(summary)
-                case .money: moneyCard(summary)
                 case .companies: companiesCard(summary)
                 case .mac: macCard
                 }
@@ -53,7 +55,6 @@ struct KomutaWeeklyPage: View {
         if !HabitStore.shared.habits.isEmpty { list.append(.habits) }
         if summary.journalDays > 0 { list.append(.journal) }
         if !summary.meetings.isEmpty { list.append(.meetings) }
-        if summary.spent > 0 || summary.income > 0 { list.append(.money) }
         if !summary.tasksDone.isEmpty || !summary.decisions.isEmpty || !summary.nextWeek.isEmpty { list.append(.companies) }
         if summary.isCurrent { list.append(.mac) }
         return list
@@ -94,7 +95,7 @@ struct KomutaWeeklyPage: View {
         KomutaCard(L("Günlük", "Journal")) {
             ForEach(summary.days, id: \.self) { day in
                 if let entry = LifeStore.shared.journal[HabitDays.key(day)] {
-                    PanelRow(icon: .symbol(Self.moodSymbol(entry.mood)), title: entry.text.isEmpty ? "—" : entry.text) { _ in
+                    PanelRow(icon: .symbol(JournalMood.symbol(entry.mood)), title: entry.text.isEmpty ? "—" : entry.text) { _ in
                         Value(day.formatted(.dateTime.weekday(.abbreviated).locale(Format.locale)))
                     }
                     .help(entry.text)
@@ -118,18 +119,6 @@ struct KomutaWeeklyPage: View {
                 PanelRow(icon: .symbol("flame"), title: L("En yoğun gün", "Busiest day"), titleColor: Theme.textMuted) { _ in
                     Value(busiest.formatted(.dateTime.weekday(.wide).locale(Format.locale)))
                 }
-            }
-        }
-    }
-
-    private func moneyCard(_ summary: WeekSummary) -> some View {
-        let currency = LifeStore.shared.currency
-        return KomutaCard(L("Para", "Money"), summary: Format.money(summary.spent, currency)) {
-            ForEach(summary.byCategory.prefix(5), id: \.name) { item in
-                PanelRow(icon: .none, title: item.name) { _ in Value(Format.money(item.amount, currency)) }
-            }
-            if summary.income > 0 {
-                PanelRow(icon: .none, title: L("Gelir", "Income")) { _ in Value("+" + Format.money(summary.income, currency), color: Theme.accent) }
             }
         }
     }
@@ -170,10 +159,6 @@ struct KomutaWeeklyPage: View {
     private func average(_ points: [UsageHistory.Point]) -> Double? {
         points.isEmpty ? nil : points.map(\.value).reduce(0, +) / Double(points.count)
     }
-
-    static func moodSymbol(_ mood: Int) -> String {
-        ["circle.dashed", "cloud.bolt.rain", "cloud.rain", "cloud", "cloud.sun", "sun.max"][min(max(mood, 0), 5)]
-    }
 }
 
 /// The numbers behind a week's report.
@@ -186,10 +171,6 @@ struct WeekSummary {
     let meetings: [CalendarEvent]
     let meetingTime: TimeInterval
     let busiestDay: Date?
-    let spent: Double
-    let income: Double
-    let spentChange: String?
-    let byCategory: [(name: String, amount: Double)]
     let journalDays: Int
     let averageMood: Double?
     let tasksDone: [(title: String, company: String)]
@@ -217,18 +198,8 @@ struct WeekSummary {
         busiestDay = days.max { a, b in
             events.filter { calendar.isDate($0.start, inSameDayAs: a) }.count < events.filter { calendar.isDate($0.start, inSameDayAs: b) }.count
         }.flatMap { day in events.contains { calendar.isDate($0.start, inSameDayAs: day) } ? day : nil }
-        // Money: this week against the one before.
-        let life = LifeStore.shared
-        let week = life.entries.filter { inWeek($0.date) }
-        spent = week.filter { !$0.income }.reduce(0) { $0 + $1.amount }
-        income = week.filter(\.income).reduce(0) { $0 + $1.amount }
-        let previousStart = calendar.date(byAdding: .day, value: -7, to: start) ?? start
-        let before = life.entries.filter { !$0.income && $0.date >= previousStart && $0.date < start }.reduce(0) { $0 + $1.amount }
-        spentChange = before > 0 && spent > 0 ? (spent >= before ? "+" : "−") + Format.percent(abs(spent - before) / before) : nil
-        var totals: [String: Double] = [:]
-        for entry in week where !entry.income { totals[entry.category, default: 0] += entry.amount }
-        byCategory = totals.map { (name: $0.key, amount: $0.value) }.sorted { $0.amount > $1.amount }
         // Journal.
+        let life = LifeStore.shared
         let entries = days.compactMap { life.journal[HabitDays.key($0)] }
         journalDays = entries.count
         let moods = entries.map(\.mood).filter { $0 > 0 }
@@ -253,8 +224,8 @@ enum KomutaWeeklyReminder {
         Notifier.shared.requestPermission(keepSetting: true)
         let content = UNMutableNotificationContent()
         content.title = L("Haftalık rapor", "Weekly report")
-        content.body = L("Haftan hazır: alışkanlıklar, toplantılar, harcama ve şirketler. Komuta → Haftalık rapor.",
-                         "Your week is ready: habits, meetings, spending and companies. Komuta → Weekly report.")
+        content.body = L("Haftan hazır: alışkanlıklar, toplantılar, günlük ve şirketler. Komuta → Haftalık rapor.",
+                         "Your week is ready: habits, meetings, the journal and companies. Komuta → Weekly report.")
         // Sunday at 7 in the evening (weekday 1 is Sunday whatever the first day of the week is).
         let trigger = UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: 19, minute: 0, weekday: 1), repeats: true)
         center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))

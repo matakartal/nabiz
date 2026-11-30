@@ -1717,9 +1717,11 @@ struct MetersView: View {
     let monitor: Monitor
     /// The app's name and the suggestions pill above the meters; Komuta has its own page title instead.
     var header = true
+    /// The market chosen as the fourth meter; Komuta's Health page, about the Mac alone, leaves it out.
+    var market = true
     @AppStorage(Prefs.meterMarket) private var meterMarket = true
     @AppStorage(Prefs.meterMarketID) private var meterMarketID = "BTC"
-    private var meterID: String? { meterMarket && !meterMarketID.isEmpty ? meterMarketID : nil }
+    private var meterID: String? { market && meterMarket && !meterMarketID.isEmpty ? meterMarketID : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {

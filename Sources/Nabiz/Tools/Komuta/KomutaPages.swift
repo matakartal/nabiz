@@ -258,7 +258,8 @@ struct KomutaOverview: View {
                 PanelRow(icon: .symbol("memorychip"), title: L("Bellek", "Memory"), action: { state.go(.apps) }) { _ in
                     Value(Format.usage(system.memoryUsed, of: system.memoryTotal))
                 }
-                if let top = monitor.top(by: .memory, count: 1).first {
+                // Docker has its own line below, so the app named here is the busiest of the rest.
+                if let top = monitor.top(by: .memory, count: 3).first(where: { monitor.dockerContainers == nil || $0.kind != .virtualMachine }) {
                     PanelRow(icon: .symbol("macwindow"), title: top.name, subtitle: L("en çok bellek", "most memory"),
                              action: { state.go(.apps) }) { _ in
                         Value(Format.bytes(top.memory))
@@ -355,7 +356,10 @@ struct KomutaHabitsPage: View {
         KomutaScroll {
             HStack(alignment: .center, spacing: Theme.Spacing.m) {
                 ShellPageHeader(symbol: KomutaPage.habits.symbol, title: KomutaPage.habits.title, subtitle: KomutaPage.habits.subtitle)
+                // ⌘N adds one, as it adds a note or a to-do on their pages.
                 Button(L("Alışkanlık ekle…", "Add a habit…")) { sheets.habit = .new }
+                    .keyboardShortcut("n", modifiers: .command)
+                    .help(L("Alışkanlık ekle (⌘N)", "Add a habit (⌘N)"))
             }
             if store.habits.isEmpty {
                 KomutaEmpty(symbol: "square.grid.3x3", title: L("Henüz alışkanlık yok", "No habits yet"),
@@ -475,7 +479,7 @@ struct KomutaHealthPage: View {
         let advice = monitor.advice
         KomutaScroll {
             ShellPageHeader(symbol: KomutaPage.health.symbol, title: KomutaPage.health.title, subtitle: uptime)
-            KomutaCard { MetersView(monitor: monitor, header: false) }
+            KomutaCard { MetersView(monitor: monitor, header: false, market: false) }
             KomutaMasonry(items: advice.isEmpty ? ["status"] : ["status", "advice"], most: 2) { card in
                 if card == "status" {
                     KomutaCard(L("Durum", "Status")) { StatusSection(monitor: monitor) }
@@ -502,9 +506,14 @@ struct KomutaAppsPage: View {
         KomutaScroll {
             ShellPageHeader(symbol: KomutaPage.apps.symbol, title: KomutaPage.apps.title, subtitle: KomutaPage.apps.subtitle)
             KomutaMasonry(items: [SortKey.memory, .cpu], most: 2) { key in
+                // What rounds to 0% isn't using the processor: those rows only push the busy ones apart.
+                let list = monitor.top(by: key, count: 12).filter { key == .memory || $0.cpu >= 0.005 }
                 KomutaCard(key == .memory ? L("En çok bellek", "Top memory") : L("En çok işlemci", "Top CPU")) {
-                    ForEach(monitor.top(by: key, count: 12)) {
+                    ForEach(list) {
                         AppRow(group: $0, value: key == .memory ? Format.bytes($0.memory) : Format.percent($0.cpu), monitor: monitor)
+                    }
+                    if list.isEmpty {
+                        PanelRow(icon: .symbol("moon.zzz"), title: L("Hepsi boşta", "All idle"), titleColor: Theme.textMuted) { _ in EmptyView() }
                     }
                 }
             }

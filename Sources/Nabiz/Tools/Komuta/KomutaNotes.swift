@@ -529,9 +529,16 @@ struct KomutaNotesBar: View {
                 BarButton(symbol: "square.and.pencil", help: L("Yeni not (⌘N)", "New note (⌘N)")) { KomutaNotes.new() }
             }
             Rectangle().fill(Theme.hairline).frame(width: 1, height: Theme.menuRow - Theme.Spacing.xs)
-            Text(verbatim: KomutaPage.notes.title).font(Theme.body).foregroundStyle(Theme.textMuted).lineLimit(1)
+            if store.current != nil {
+                // The breadcrumb's "Notes" brings the note list back when it's hidden.
+                CrumbButton(title: KomutaPage.notes.title) {
+                    withAnimation(.easeInOut(duration: 0.22)) { listVisible = true }
+                }
+            } else {
+                Text(verbatim: KomutaPage.notes.title).font(Theme.body).foregroundStyle(Theme.textMuted).lineLimit(1)
+            }
             if let note = store.current {
-                Text(verbatim: "/").font(Theme.body).foregroundStyle(Theme.textMuted.opacity(0.6))
+                CrumbSeparator()
                 Text(verbatim: note.title).font(Theme.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
                 if note.pinned { Image(systemName: "pin.fill").font(Theme.small).foregroundStyle(Theme.textMuted) }
             }

@@ -845,15 +845,12 @@ extension MCPTools {
             "from": day(days.first ?? last), "to": day(last),
             "habits": ["done": week.habitDone, "possible": week.habitPossible],
             "meetings": week.meetings.map(calendarItem), "hours_in_meetings": decimals(week.meetingTime / 3600, 1),
-            "spent": decimals(week.spent, 2), "income": decimals(week.income, 2), "currency": LifeStore.shared.currency,
-            "spending_by_category": week.byCategory.map { ["category": $0.name, "amount": decimals($0.amount, 2)] },
             "journal_days": week.journalDays,
             "company_work_done": week.tasksDone.map { ["title": $0.title, "company": $0.company] },
             "decisions": week.decisions.map { ["title": $0.title, "company": $0.company] },
             "due_next_week": week.nextWeek.map { ["title": $0.title, "company": names.company($0.company)?.name ?? "", "due": day($0.due), "late": $0.late] },
         ]
         if let busiest = week.busiestDay { result["busiest_day"] = day(busiest) }
-        if let change = week.spentChange { result["spending_against_the_week_before"] = change }
         if let mood = week.averageMood { result["average_mood"] = decimals(mood, 1) }
         result["each_day"] = days.map { date -> [String: Any] in
             var item: [String: Any] = ["date": day(date), "habits_done": HabitStore.shared.habits.filter { $0.done(on: date) }.map(\.title)]
