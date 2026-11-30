@@ -230,8 +230,6 @@ extension MCPTools {
              "kind": notice.id.hasPrefix("d:") ? "document expires" : "work"]
         }
         if !work.isEmpty { needs["companies"] = work }
-        let life = LifeStore.shared.notices(now: now).map { ["title": $0.title, "detail": $0.detail, "due": day($0.due)] }
-        if !life.isEmpty { needs["life"] = life }
         let due = NoteStore.shared.dueTodos(now: now).map { todo(todo: $0.todo, meta: $0.meta, now: now) }
         if !due.isEmpty { needs["todos"] = due }
         if let monitor = SettingsWindow.monitor, !monitor.advice.isEmpty {

@@ -83,9 +83,6 @@ final class KomutaBrief {
             let company = CompanyStore.shared.company(notice.company)?.name ?? ""
             list.append(L("\(company): \(notice.title), \(CompanyDates.text(notice.due)).", "\(company): \(notice.title), \(CompanyDates.text(notice.due))."))
         }
-        for notice in LifeStore.shared.notices(now: now).prefix(2) {
-            list.append(notice.id.hasPrefix("budget:") ? "\(notice.title) (\(notice.detail))." : "\(notice.title): \(CompanyDates.text(notice.due)).")
-        }
         let habits = HabitStore.shared
         if !habits.habits.isEmpty {
             let done = habits.doneToday()

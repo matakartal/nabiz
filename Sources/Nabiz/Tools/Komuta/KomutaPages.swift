@@ -3,7 +3,8 @@ import SwiftUI
 
 // MARK: - Overview
 
-/// The first page: a greeting, four numbers, what needs you, then life, companies and the Mac side by side.
+/// The first page: a greeting, four numbers, what needs you, then life, companies, the Mac, money, AI and projects
+/// side by side. The Mac has no group in the sidebar, so its card here is the way to its pages.
 struct KomutaOverview: View {
     let state: KomutaState
     let monitor: Monitor
@@ -18,6 +19,7 @@ struct KomutaOverview: View {
     private let agenda = CalendarAgenda.shared
     private let limits = AILimitsStore.shared
     private let companies = CompanyStore.shared
+    private let projects = ProjectStore.shared
     private let actions = PanelActions()
 
     /// The overview's cards, in the order they fill the columns.
@@ -26,28 +28,28 @@ struct KomutaOverview: View {
     var body: some View {
         let attention = KomutaAttention.items(monitor)
         let notices = companies.notices
-        let life = LifeStore.shared.notices()
         let todos = NoteStore.shared.dueTodos()
+        let count = attention.count + notices.count + todos.count
         KomutaScroll {
-            ShellPageHeader(symbol: KomutaPage.overview.symbol, title: greeting, subtitle: subtitle(attention.count + notices.count + life.count + todos.count))
+            ShellPageHeader(symbol: KomutaPage.overview.symbol, title: greeting, subtitle: subtitle(count))
             KomutaBriefCard(monitor: monitor)
             KomutaTiles {
                 macTile(attention)
                 habitsTile
-                calendarTile
+                todayTile(todos)
                 if companies.companies.isEmpty { readingTile } else { companiesTile(notices) }
             }
-            if !attention.isEmpty || !notices.isEmpty || !life.isEmpty || !todos.isEmpty {
-                KomutaCard(L("Dikkat isteyenler", "Needs you"), summary: "\(attention.count + notices.count + life.count + todos.count)", summaryColor: Theme.warning.mark) {
+            if count > 0 {
+                KomutaCard(L("Dikkat isteyenler", "Needs you"), summary: "\(count)", summaryColor: Theme.warning.mark) {
                     ForEach(todos.prefix(5), id: \.todo.id) { item in
                         PanelRow(icon: .symbol("circle"), title: item.meta.title, subtitle: item.todo.noteTitle,
                                  action: { TodoPageState.shared.filter = .today; state.go(.todos) }) { _ in
                             Value(TodoDates.text(item.meta) ?? "", color: TodoDates.overdue(item.meta) ? Theme.danger : Theme.warning.mark)
                         }
                     }
-                    ForEach(life) { notice in
-                        PanelRow(icon: .symbol(notice.symbol), title: notice.title, subtitle: notice.detail,
-                                 action: { state.go(.budget) }) { _ in EmptyView() }
+                    if todos.count > 5 {
+                        PanelRow(icon: .symbol("ellipsis.circle"), title: L("\(todos.count - 5) iş daha", "\(todos.count - 5) more to do"),
+                                 titleColor: Theme.textMuted, action: { TodoPageState.shared.filter = .today; state.go(.todos) }) { _ in EmptyView() }
                     }
                     ForEach(notices) { notice in
                         PanelRow(icon: .dot(Theme.warning.fill), title: notice.title,
@@ -63,10 +65,10 @@ struct KomutaOverview: View {
                 switch card {
                 case .life: lifeCard
                 case .companies: companiesCard
-                case .mac: macCard
+                case .mac: macCard(attention)
                 case .money: moneyCard
                 case .ai: aiCard
-                case .projects: KomutaCard(L("Projeler", "Projects")) { ProjectSection() }
+                case .projects: projectsCard
                 }
             }
         }
@@ -84,12 +86,15 @@ struct KomutaOverview: View {
         showCurrency ? watched.split(separator: ",").map(String.init).filter { $0 != base } : []
     }
 
+    /// The calendar can be read: switched on and allowed.
+    private var calendarReady: Bool { calendarOn && agenda.authorized }
+
     /// Life, companies and the Mac always; money, AI and projects when there is something in them.
     private var cards: [Card] {
         var list: [Card] = [.life, .companies, .mac]
         if !marketIDs.isEmpty || !currencyCodes.isEmpty { list.append(.money) }
         if !limits.statuses.isEmpty { list.append(.ai) }
-        if !ProjectStore.shared.projects.isEmpty { list.append(.projects) }
+        if !projects.projects.isEmpty { list.append(.projects) }
         return list
     }
 
@@ -111,38 +116,56 @@ struct KomutaOverview: View {
 
     // MARK: Tiles
 
-    private func macTile(_ attention: [Advice]) -> some View {
-        let worst = attention.map(\.level).max()
-        let (word, color): (String, Color) = switch worst {
+    /// Advice about other things than the Mac itself: AI limits, code and developer leftovers.
+    private static let notMac: Set<AdviceKind> = [.aiBurn, .unpushed, .devCleanup, .rust, .notarize]
+
+    /// "All good", "Have a look" or "Alert", from the worst thing the Mac reports about itself.
+    private func macStatus(_ attention: [Advice]) -> (word: String, color: Color) {
+        switch attention.filter({ !Self.notMac.contains($0.kind) }).map(\.level).max() {
         case .danger?: (L("Dikkat", "Alert"), Theme.danger)
         case .warning?: (L("Göz at", "Have a look"), Theme.warning.mark)
         default: (L("Yolunda", "All good"), Theme.accent)
         }
+    }
+
+    private func macTile(_ attention: [Advice]) -> some View {
+        let status = macStatus(attention)
         let detail = monitor.system.map {
             L("İşlemci \(Format.percent($0.cpu)) · Bellek \(Format.percent($0.memoryFraction))",
               "CPU \(Format.percent($0.cpu)) · Memory \(Format.percent($0.memoryFraction))")
         } ?? ""
-        return StatTile(label: "Mac", value: word, detail: detail, valueColor: color) { state.go(.health) }
+        return StatTile(label: "Mac", value: status.word, detail: detail, valueColor: status.color) { state.go(.health) }
     }
 
     private var habitsTile: some View {
         let done = habits.doneToday(), count = habits.habits.count
+        let left = habits.habits.filter { !$0.done(on: habits.today) }.map(\.title)
         let best = habits.habits.map { HabitDays.streak($0, today: habits.today) }.max() ?? 0
-        return StatTile(label: L("Alışkanlıklar", "Habits"),
-                        value: count == 0 ? "—" : "\(done) / \(count)",
-                        detail: count == 0 ? L("henüz yok", "none yet") : best > 0 ? L("en uzun seri \(best) gün", "best streak \(best) days") : "",
+        let detail = count == 0 ? L("henüz yok", "none yet")
+            : left.isEmpty ? (best > 0 ? L("hepsi tamam · en uzun seri \(best) gün", "all done · best streak \(best) days") : L("hepsi tamam", "all done"))
+            : L("kalan: ", "left: ") + left.joined(separator: ", ")
+        return StatTile(label: L("Alışkanlıklar", "Habits"), value: count == 0 ? "—" : "\(done) / \(count)", detail: detail,
                         valueColor: count > 0 && done == count ? Theme.accent : Theme.text) { state.go(.habits) }
     }
 
-    private var calendarTile: some View {
-        let events = agenda.upcoming.filter { Calendar.current.isDateInToday($0.start) || $0.isNow }
-        let next = events.first
-        let value = !calendarOn || !agenda.authorized ? L("Kapalı", "Off")
-            : events.isEmpty ? L("Boş", "Free") : L("\(events.count) etkinlik", "\(events.count) \(events.count == 1 ? "event" : "events")")
-        let detail = !calendarOn ? L("Ayarlar'dan açılır", "Turn on in Settings")
-            : !agenda.authorized ? L("Takvim izni gerekli", "Needs calendar access")
-            : next.map { $0.allDay ? $0.title : "\($0.start.formatted(date: .omitted, time: .shortened)) \($0.title)" } ?? ""
-        return StatTile(label: L("Takvim · bugün", "Calendar · today"), value: value, detail: detail) { state.go(.calendar) }
+    /// Today: the to-dos due (late ones count) and, with the calendar on, the events still to come.
+    private func todayTile(_ todos: [(todo: NoteTodo, meta: TodoMeta)]) -> some View {
+        let events = calendarReady ? agenda.upcoming.filter { Calendar.current.isDateInToday($0.start) || $0.isNow } : []
+        let late = todos.contains { TodoDates.overdue($0.meta) }
+        var parts: [String] = []
+        if !todos.isEmpty { parts.append(L("\(todos.count) iş", "\(todos.count) to do")) }
+        if !events.isEmpty { parts.append(L("\(events.count) etkinlik", "\(events.count) \(events.count == 1 ? "event" : "events")")) }
+        let next = events.first.map { $0.allDay ? $0.title : "\($0.start.formatted(date: .omitted, time: .shortened)) \($0.title)" }
+        let detail = next ?? todos.first?.meta.title ?? L("bugün için bir şey yok", "nothing for today")
+        return StatTile(label: L("Bugün", "Today"), value: parts.isEmpty ? L("Boş", "Free") : parts.joined(separator: " · "), detail: detail,
+                        valueColor: late ? Theme.danger : parts.isEmpty ? Theme.accent : Theme.text) {
+            if todos.isEmpty && !events.isEmpty {
+                state.go(.calendar)
+            } else {
+                TodoPageState.shared.filter = .today
+                state.go(.todos)
+            }
+        }
     }
 
     private var readingTile: some View {
@@ -154,31 +177,51 @@ struct KomutaOverview: View {
                         valueColor: plan != nil && reading.readToday ? Theme.accent : Theme.text) { state.go(.reading) }
     }
 
+    private func companiesTile(_ notices: [CompanyNotice]) -> some View {
+        StatTile(label: L("Şirketler", "Companies"),
+                 value: notices.isEmpty ? L("Yolunda", "All good") : L("\(notices.count) dikkat", "\(notices.count) to see"),
+                 detail: notices.first.map { "\($0.title) · \(CompanyDates.text($0.due))" } ?? L("\(companies.companies.count) şirket", "\(companies.companies.count) companies"),
+                 valueColor: notices.isEmpty ? Theme.accent : Theme.warning.mark) {
+            if let first = notices.first { state.go(.company(first.company)) } else { state.go(.companies) }
+        }
+    }
+
     // MARK: Columns
 
     private var lifeCard: some View {
-        KomutaCard(L("Hayat", "Life")) {
+        let summary = HabitsSection.summary(habits)
+        return KomutaCard(L("Hayat", "Life"), summary: habits.habits.isEmpty ? nil : summary.text, summaryColor: summary.color) {
             if habits.habits.isEmpty && reading.active.isEmpty {
-                PanelRow(icon: .symbol("plus.circle"), title: L("Alışkanlık ekle…", "Add a habit…"),
+                PanelRow(icon: .symbol("plus.circle"), title: L("Alışkanlık ekle…", "Add a habit…"), titleColor: Theme.textMuted,
                          action: { SettingsWindow.show(.habits) }) { _ in EmptyView() }
             }
-            HabitsSection(actions: actions)
+            ForEach(habits.habits) { KomutaHabitRow(habit: $0) }
             ForEach(reading.active, id: \.family) { plan in
                 if let family = plan.book {
                     KomutaReadingRow(family: family)
                 }
             }
-            if let goal = LifeStore.shared.goals.first {
-                let value = LifeStore.shared.value(goal)
-                PanelRow(icon: .symbol("target"), title: goal.title, action: { state.go(.goals) }) { _ in
-                    Value(Format.percent(goal.fraction(value)))
-                }
-            }
-            if calendarOn, let next = agenda.upcoming.first {
+            journalRow
+            if calendarReady, let next = agenda.upcoming.first {
                 PanelRow(icon: .dot(next.color), title: next.title,
                          action: { next.meetingURL != nil ? agenda.join(next) : agenda.openInCalendar() }) { _ in
                     Value(CalendarAgenda.timeText(next), color: next.isNow ? Theme.accent : Theme.textMuted)
                 }
+            }
+        }
+    }
+
+    /// Today's journal line, or a nudge to write one.
+    private var journalRow: some View {
+        let entry = LifeStore.shared.journal[HabitDays.key(Date())]
+        let text = entry?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return PanelRow(icon: .symbol("book.closed"), title: L("Günlük", "Journal"),
+                        subtitle: text.isEmpty ? L("Bugün nasıldı?", "How was today?") : text,
+                        action: { state.go(.journal) }) { _ in
+            if entry != nil {
+                Value(L("Yazıldı", "Written"), color: Theme.accent)
+            } else {
+                Value(L("Yaz", "Write"))
             }
         }
     }
@@ -203,23 +246,22 @@ struct KomutaOverview: View {
         }
     }
 
-    private func companiesTile(_ notices: [CompanyNotice]) -> some View {
-        StatTile(label: L("Şirketler", "Companies"),
-                 value: notices.isEmpty ? L("Yolunda", "All good") : L("\(notices.count) dikkat", "\(notices.count) to see"),
-                 detail: notices.first.map { "\($0.title) · \(CompanyDates.text($0.due))" } ?? L("\(companies.companies.count) şirket", "\(companies.companies.count) companies"),
-                 valueColor: notices.isEmpty ? Theme.accent : Theme.warning.mark) {
-            if let first = notices.first { state.go(.company(first.company)) } else { state.go(.companies) }
-        }
-    }
-
-    private var macCard: some View {
-        KomutaCard("Mac") {
+    /// The Mac at a glance, each line opening the page with the rest: Health, Apps, Developer and History.
+    private func macCard(_ attention: [Advice]) -> some View {
+        let status = macStatus(attention)
+        return KomutaCard("Mac", summary: status.word, summaryColor: status.color) {
             if let system = monitor.system {
                 PanelRow(icon: .symbol("cpu"), title: L("İşlemci", "Processor"), action: { state.go(.apps) }) { _ in
                     Value(Format.percent(system.cpu))
                 }
                 PanelRow(icon: .symbol("memorychip"), title: L("Bellek", "Memory"), action: { state.go(.apps) }) { _ in
                     Value(Format.usage(system.memoryUsed, of: system.memoryTotal))
+                }
+                if let top = monitor.top(by: .memory, count: 1).first {
+                    PanelRow(icon: .symbol("macwindow"), title: top.name, subtitle: L("en çok bellek", "most memory"),
+                             action: { state.go(.apps) }) { _ in
+                        Value(Format.bytes(top.memory))
+                    }
                 }
                 if let free = system.diskFree {
                     PanelRow(icon: .symbol("internaldrive"), title: "Disk", action: { state.go(.health) }) { _ in
@@ -238,6 +280,9 @@ struct KomutaOverview: View {
                     Value(L("\(containers) çalışıyor", "\(containers) running"))
                 }
             }
+            PanelRow(icon: .symbol(KomutaPage.history.symbol), title: KomutaPage.history.title,
+                     subtitle: L("son saat, gün ve hafta", "the last hour, day and week"), titleColor: Theme.textMuted,
+                     action: { state.go(.history) }) { _ in EmptyView() }
         }
     }
 
@@ -261,6 +306,17 @@ struct KomutaOverview: View {
                     }
                 }
             }
+        }
+    }
+
+    /// The code folders, with how many haven't been pushed; Developer has Docker and the rest.
+    private var projectsCard: some View {
+        let waiting = projects.projects.filter { $0.ahead > 0 }.count
+        return KomutaCard(L("Projeler", "Projects"), summary: waiting > 0 ? L("\(waiting) gönderilmedi", "\(waiting) not pushed") : nil,
+                          summaryColor: Theme.warning.mark) {
+            ProjectSection()
+            PanelRow(icon: .symbol(KomutaPage.developer.symbol), title: L("Geliştirici…", "Developer…"), titleColor: Theme.textMuted,
+                     action: { state.go(.developer) }) { _ in EmptyView() }
         }
     }
 }
