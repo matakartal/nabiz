@@ -21,6 +21,9 @@ enum Theme {
     /// Fills on the frosted menu material: a row under the pointer, a graph's track.
     static let hover = dynamic(light: .white(0, alpha: 0.07), dark: .white(1, alpha: 0.10))
     static let track = dynamic(light: .white(0, alpha: 0.05), dark: .white(1, alpha: 0.06))
+    /// The reader's highlighter: words you painted yellow while reading, and nothing else.
+    static let markerNS = dynamicNS(light: RGBA(r: 1, g: 0.85, b: 0.2, a: 0.45), dark: RGBA(r: 0.95, g: 0.75, b: 0.1, a: 0.32))
+    static let marker = Color(nsColor: markerNS)
 
     // Two sizes and two weights per screen, at macOS menu scale (iOS 16/13 → macOS 13/11).
     // "Large text" in Settings → Appearance adds one point to each; the typeface can be rounded or monospaced.

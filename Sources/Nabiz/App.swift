@@ -859,8 +859,12 @@ enum Snapshot {
             case "chapter", "arabic": state.go(.chapter(family, 1, highlight: 255...255))
             case "incil": state.go(.chapter(family, 4, highlight: 9...9))
             case "tevrat": state.go(.today(.tevrat))
+            // `--reader notes`: the marks and notes page (sample marks with `NABIZ_READING_MARKS_FILE`).
+            case "notes": state.go(.notes(family))
             default: state.go(.today(ReadingStore.shared.plan?.book ?? .quran))
             }
+            // `--reader-chat`: the AI on the right, open.
+            if args.contains("--reader-chat") { ReaderChat.shared.open = true }
             await ReadingStore.shared.refresh()
             // `--find "words"`: the sidebar searching them (chapter names and verses).
             if let words = value(after: "--find") {

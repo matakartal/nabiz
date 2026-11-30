@@ -115,7 +115,9 @@ struct ReadingPlanTests {
     }
 
     @Test func eachBookRemembersItsChapter() throws {
-        let defaults = try #require(UserDefaults(suiteName: "nabiz-place-\(UUID().uuidString)"))
+        let name = "nabiz-place-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
         let quran = try book((1...20).map { ("Sure \($0)", ["a", "b"]) })
         #expect(ReaderPlace.place(.incil, in: quran, defaults: defaults) == nil)
         ReaderPlace.remember(.incil, chapter: 4, verse: 1, in: quran, defaults: defaults)

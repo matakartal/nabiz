@@ -33,8 +33,12 @@ struct ReaderTextTests {
         (1...count).map { "Ayet \($0) " + String(repeating: "söz ", count: 30) }
     }
 
+    /// A defaults suite of its own, emptied right away so nothing stays behind on the Mac.
     private func defaults() throws -> UserDefaults {
-        try #require(UserDefaults(suiteName: "nabiz-reader-test-\(UUID().uuidString)"))
+        let name = "nabiz-reader-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        return defaults
     }
 
     @Test func everyVerseIsFoundWhereItIsWritten() throws {
