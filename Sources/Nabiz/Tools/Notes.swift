@@ -94,7 +94,9 @@ struct NoteTodo: Identifiable, Hashable, Sendable {
 final class NoteStore {
     static let shared = NoteStore()
 
-    private(set) var notes: [Note] = []
+    private(set) var notes: [Note] = [] { didSet { todosCache = nil } }
+    /// The to-dos worked out once per change of the notes: the overview, the brief and the sidebar all ask for them.
+    @ObservationIgnored private var todosCache: [NoteTodo]?
     private(set) var currentID: UUID? {
         didSet { UserDefaults.standard.set(currentID?.uuidString, forKey: "currentNote") }
     }
@@ -236,9 +238,13 @@ final class NoteStore {
 
     /// Every checklist line in every note, newest note first: Komuta's to-do page.
     var todos: [NoteTodo] {
-        sorted.flatMap { note in
+        _ = notes  // so a view showing them follows the notes, cached or not
+        if let todosCache { return todosCache }
+        let todos = sorted.flatMap { note in
             note.text.components(separatedBy: "\n").enumerated().compactMap { NoteTodo(note: note, line: $0.offset, text: $0.element) }
         }
+        todosCache = todos
+        return todos
     }
 
     /// Ticks or unticks one checklist line, if it is still the line it was.

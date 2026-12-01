@@ -487,11 +487,14 @@ struct AppearanceRoot: ViewModifier {
 @MainActor
 enum AppearanceMode {
     static func apply() {
-        switch UserDefaults.standard.string(forKey: "appearanceMode") {
-        case "light": NSApp.appearance = NSAppearance(named: .aqua)
-        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
-        default: NSApp.appearance = nil
+        let wanted: NSAppearance.Name? = switch UserDefaults.standard.string(forKey: "appearanceMode") {
+        case "light": .aqua
+        case "dark": .darkAqua
+        default: nil
         }
+        // Setting it again, even to the same, redraws every window.
+        guard NSApp.appearance?.name != wanted else { return }
+        NSApp.appearance = wanted.flatMap { NSAppearance(named: $0) }
     }
 }
 

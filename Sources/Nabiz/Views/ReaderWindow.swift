@@ -710,8 +710,9 @@ private struct ReaderPage: View {
         }
         .overlay(alignment: .leading) {
             if let book, railVerses.count > 1 {
+                let placed = placedMarks
                 let marked = bookmarkVerses.union(railVerses.filter { verse in
-                    placedMarks.contains { $0.contains(chapter: verse.chapter, verse: verse.verse) }
+                    placed.contains { $0.contains(chapter: verse.chapter, verse: verse.verse) }
                 })
                 ReaderRail(verses: railVerses, marked: marked, model: rail,
                            label: { ReadingMark.label(from: ($0.chapter, $0.verse), to: ($0.chapter, $0.verse), in: book) },

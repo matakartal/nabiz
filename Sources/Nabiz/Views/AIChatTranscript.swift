@@ -429,7 +429,8 @@ struct AIAnswer: View {
                 if message.thinking.isEmpty && !message.searching { AIThinkingLabel(engine: engine, size: size) }
                 if !compact { AISkeleton(color: engine.brand.tint).frame(maxWidth: 480) }
             } else if !message.text.isEmpty {
-                MarkdownView(text: message.text, size: size, tint: engine.brand.multicolor ? engine.brand.colors[1] : engine.brand.tint)
+                MarkdownView(text: message.text, size: size, tint: engine.brand.multicolor ? engine.brand.colors[1] : engine.brand.tint,
+                             streaming: message.streaming)
             }
             if message.streaming {
                 // How long it has been at it, like the apps' "Working for 12s".

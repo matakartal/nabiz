@@ -58,6 +58,16 @@ final class ActivityTracker {
         front = app?.bundleIdentifier
         guard let id = front else { return }
         lastUsed[id] = Date().timeIntervalSince1970
+        saveLastUsed()
+    }
+
+    private var lastUsedSaved = Date.distantPast
+    private var aliveSaved = Date.distantPast
+
+    /// At most once a minute: every write wakes everything that follows the settings.
+    private func saveLastUsed(force: Bool = false) {
+        guard force || Date().timeIntervalSince(lastUsedSaved) >= 60 else { return }
+        lastUsedSaved = Date()
         UserDefaults.standard.set(lastUsed, forKey: Self.key)
     }
 
@@ -75,7 +85,10 @@ final class ActivityTracker {
     }
 
     func record(_ groups: [ProcessGroup], at now: Date = Date()) {
-        UserDefaults.standard.set(now.timeIntervalSince1970, forKey: Self.aliveKey)
+        if now.timeIntervalSince(aliveSaved) >= 60 {
+            aliveSaved = now
+            UserDefaults.standard.set(now.timeIntervalSince1970, forKey: Self.aliveKey)
+        }
         for group in groups {
             var list = samples[group.id] ?? []
             list.append(Sample(at: now, cpu: group.cpu, diskWrite: group.diskWrite))

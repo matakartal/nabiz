@@ -217,12 +217,14 @@ struct MarkdownView: View {
     let text: String
     var size: CGFloat = 14
     var tint: Color = Theme.accent
+    /// Still being written: its last block changes with every word, so code there isn't coloured until it's done.
+    var streaming = false
 
     var body: some View {
         let blocks = MarkdownParser.parse(text)
         VStack(alignment: .leading, spacing: size * 0.8) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                view(for: block)
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                view(for: block, growing: streaming && index == blocks.count - 1)
                     .transition(.opacity.combined(with: .offset(y: 4)))
             }
         }
@@ -230,7 +232,7 @@ struct MarkdownView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder private func view(for block: MarkdownBlock) -> some View {
+    @ViewBuilder private func view(for block: MarkdownBlock, growing: Bool = false) -> some View {
         switch block {
         case .heading(let level, let text):
             inline(text)
@@ -258,7 +260,7 @@ struct MarkdownView: View {
                 }
             }
         case .code(let language, let code, _):
-            CodeBlockView(language: language, code: code, size: size)
+            CodeBlockView(language: language, code: code, size: size, plain: growing)
         case .quote(let text):
             HStack(spacing: size * 0.7) {
                 Capsule().fill(tint.opacity(0.6)).frame(width: 3)
@@ -286,6 +288,7 @@ struct CodeBlockView: View {
     let language: String
     let code: String
     var size: CGFloat = 14
+    var plain = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -300,7 +303,7 @@ struct CodeBlockView: View {
             .padding(.vertical, size * 0.4)
             .background(Theme.track)
             ScrollView(.horizontal) {
-                Text(SyntaxHighlighter.highlight(code, language: language))
+                Text(plain ? AttributedString(code) : SyntaxHighlighter.highlight(code, language: language))
                     .font(Theme.mono(size * 0.88))
                     .lineSpacing(size * 0.18)
                     .textSelection(.enabled)
@@ -387,6 +390,16 @@ struct AICopyButton: View {
 @MainActor
 enum SyntaxHighlighter {
     private static var cache: [String: AttributedString] = [:]
+    /// The patterns, built once each instead of on every block.
+    private static var regexes: [String: NSRegularExpression] = [:]
+
+    private static func compiled(_ pattern: String, _ options: NSRegularExpression.Options) -> NSRegularExpression? {
+        let key = "\(options.rawValue)\u{0}\(pattern)"
+        if let regex = regexes[key] { return regex }
+        let regex = try? NSRegularExpression(pattern: pattern, options: options)
+        regexes[key] = regex
+        return regex
+    }
 
     private static let keyword = Theme.dynamic(light: .hex(0xA626A4), dark: .hex(0xC678DD))
     private static let string = Theme.dynamic(light: .hex(0x50A14F), dark: .hex(0x98C379))
@@ -414,7 +427,7 @@ enum SyntaxHighlighter {
 
         // Later passes win: a keyword inside a string or comment takes the string's or comment's colour.
         func paint(_ pattern: String, _ color: Color, italic: Bool = false, options: NSRegularExpression.Options = []) {
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return }
+            guard let regex = compiled(pattern, options) else { return }
             for match in regex.matches(in: code, range: NSRange(code.startIndex..., in: code)) {
                 guard let range = Range(match.range, in: result) else { continue }
                 result[range].foregroundColor = color

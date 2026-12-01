@@ -109,6 +109,14 @@ final class CalendarAgenda {
     func refreshIfNeeded() {
         guard enabled, authorized else { return }
         if let loadedAt, Date().timeIntervalSince(loadedAt) < 60, Calendar.current.isDateInToday(loadedAt) { return }
+        // On the same day only the list of what's next can have moved on (a change to the calendars themselves comes
+        // with `EKEventStoreChanged`); a new day reads everything again.
+        if let loadedAt, Calendar.current.isDateInToday(loadedAt) {
+            self.loadedAt = Date()
+            let next = nextEvents()
+            if next != upcoming { upcoming = next }
+            return
+        }
         reload()
     }
 
@@ -120,13 +128,15 @@ final class CalendarAgenda {
         calendars = all.map { ($0.calendarIdentifier, $0.title, Color(nsColor: $0.color)) }
         accounts = Self.accounts(all)
         writable = all.filter(\.allowsContentModifications).map { ($0.calendarIdentifier, $0.title, Color(nsColor: $0.color)) }
+        upcoming = nextEvents()
+    }
+
+    /// The rest of today, or (with no meetings left today) today's all-day ones and tomorrow's first few.
+    private func nextEvents() -> [Event] {
         let today = events(from: Date(), to: Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))!)
-        if today.contains(where: { !$0.allDay }) {
-            upcoming = today
-        } else {
-            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))!
-            upcoming = today + events(from: tomorrow, to: Calendar.current.date(byAdding: .day, value: 1, to: tomorrow)!).filter { !$0.allDay }.prefix(3)
-        }
+        if today.contains(where: { !$0.allDay }) { return today }
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))!
+        return today + events(from: tomorrow, to: Calendar.current.date(byAdding: .day, value: 1, to: tomorrow)!).filter { !$0.allDay }.prefix(3)
     }
 
     /// From now until the end of the given number of days.

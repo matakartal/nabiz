@@ -260,28 +260,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if LifeStore.hasSaved { LifeStore.shared.scheduleReminders() }
         if Prefs.bool(Prefs.komutaWeekly) { KomutaWeeklyReminder.update() }
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.updateHotKeys()
-                self?.applyDock()
-                MenuBarHider.shared.update()
-                BrightnessKeys.shared.update()
-                MCPServer.shared.update()
-                CalendarAgenda.shared.update()
-                AppearanceMode.apply()
-                Personalization.update()
-                ClipboardHistory.shared.update()
-                SnippetExpander.shared.update()
-                HyperKey.shared.update()
-                SelectionBar.shared.update()
-                FileShelf.shared.update()
-                KeyboardLanguage.shared.update()
-                AILimitsStore.shared.refreshIfNeeded()
-                self?.updateButton()
-            }
+            MainActor.assumeIsolated { self?.settingsChanged() }
         }
         updateButton()
+        startTicking()
+        AppMover.offerIfNeeded()
+        WelcomeWindow.showIfFirstLaunch { [weak self] in self?.togglePanel() }
+    }
+
+    private var settingsPending = false
+
+    /// Settings changed: every part that follows a setting catches up once, a moment later, however many were written
+    /// together (a burst of writes used to run all of this for each).
+    private func settingsChanged() {
+        guard !settingsPending else { return }
+        settingsPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.settingsPending = false
+                self.applySettings()
+            }
+        }
+    }
+
+    private func applySettings() {
+        updateHotKeys()
+        applyDock()
+        MenuBarHider.shared.update()
+        BrightnessKeys.shared.update()
+        MCPServer.shared.update()
+        CalendarAgenda.shared.update()
+        AppearanceMode.apply()
+        Personalization.update()
+        ClipboardHistory.shared.update()
+        SnippetExpander.shared.update()
+        HyperKey.shared.update()
+        SelectionBar.shared.update()
+        FileShelf.shared.update()
+        KeyboardLanguage.shared.update()
+        // At the background pace: a setting written often mustn't make the limits fetch more often.
+        AILimitsStore.shared.refreshIfNeeded(maxAge: 300)
+        updateButton()
+    }
+
+    private func startTicking() {
         // While a timer runs, the menu bar counts down every second; otherwise this does nothing.
-        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 Pomodoro.shared.tick()
@@ -294,8 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.timerWasRunning = running
             }
         }
-        AppMover.offerIfNeeded()
-        WelcomeWindow.showIfFirstLaunch { [weak self] in self?.togglePanel() }
+        timer.tolerance = 0.1
     }
 
     /// Quitting while recording first closes the video properly, so it plays and stays in the list.
