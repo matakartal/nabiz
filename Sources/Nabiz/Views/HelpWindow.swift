@@ -143,6 +143,16 @@ struct HelpView: View {
                    "Nabız watches your Mac from the menu bar. One shortcut away, there's also:"))
                 .font(Theme.body).foregroundStyle(Theme.textMuted)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: Theme.Spacing.m), GridItem(.flexible())], spacing: Theme.Spacing.m) {
+                FeatureCard(symbol: "square.grid.2x2", title: "Komuta", keys: "",
+                            text: L("Günün tek pencerede: şirketler, notlar, yapılacaklar, takvim, sağlık, okuma ve AI sohbeti.",
+                                    "Your day in one window: companies, notes, to-dos, calendar, health, reading and the AI chat.")) {
+                    KomutaWindow.show()
+                }
+                FeatureCard(symbol: "book.pages", title: L("Okuma", "Reading"), keys: "",
+                            text: L("Günlük planla Kur'an, Tevrat ve İncil: kaldığın ayette açılır; işaretle, not al, AI'ya sor.",
+                                    "The Quran, the Tevrat and the İncil with a daily plan: opens where you left off; mark, note, ask the AI.")) {
+                    KomutaWindow.show(.reading)
+                }
                 FeatureCard(symbol: "sparkles", title: L("AI sohbet", "AI chat"), keys: HotKey.label(.aiChat),
                             text: L("Claude, Codex, Gemini, Grok ya da Apple'ın ücretsiz modeliyle sohbet; kendi aboneliklerinle.",
                                     "Chat with Claude, Codex, Gemini, Grok or Apple's free model, on your own subscriptions.")) {
@@ -191,10 +201,12 @@ struct HelpView: View {
                                        "Weather in the panel: pick your city in Settings → Weather, put the temperature in the menu bar too; type \"weather\" in the launcher."))
                     tip("quote.opening", L("Günün sözü: panelin en üstünde her gün bir söz; ünlülerden ve seçtiğin dinlerden (Ayarlar → Günün sözü).",
                                            "Quote of the day: a quote a day at the top of the panel, from famous people and the religions you pick (Settings → Quote of the Day)."))
-                    tip("book.pages", L("Kur'an'ı ya da Kutsal Kitap'ı indir, 30–365 günlük bir okuma planı başlat; panelde \"Bugünkü okuma\", başlatıcıda \"oku\" (Ayarlar → Günün sözü).",
-                                        "Download the Quran or the Bible and start a 30–365 day reading plan; \"Today's reading\" in the panel, \"read\" in the launcher (Settings → Quote of the Day)."))
-                    tip("square.grid.3x3.fill", L("Alışkanlıklar: her gün yaptıklarına panelde tik at, satıra tıklayınca GitHub'daki gibi yılın ızgarası açılır (Ayarlar → Alışkanlıklar).",
-                                                  "Habits: tick what you did today in the panel; click a row for the year's grid, like GitHub's (Settings → Habits)."))
+                    tip("book.pages", L("Kur'an'ı ya da Kutsal Kitap'ı indir, 30–365 günlük bir okuma planı başlat; panelde \"Bugünkü okuma\", başlatıcıda \"oku\". Komuta'da ayet numarasına tıkla ya da kelimeleri seç: renkle işaretle (⌘Y), altını çiz (⌘U), yer imi koy (⌘D), not al ya da AI'ya sor.",
+                                        "Download the Quran or the Bible and start a 30–365 day reading plan; \"Today's reading\" in the panel, \"read\" in the launcher. In Komuta, click a verse number or select words: highlight (⌘Y), underline (⌘U), bookmark (⌘D), add a note or ask the AI."))
+                    tip("square.grid.3x3.fill", L("Alışkanlıklar: her gün yaptıklarına panelde tik at; GitHub'daki gibi yılın ızgarası Komuta → Sağlık'ta.",
+                                                  "Habits: tick what you did today in the panel; the year's grid, like GitHub's, is in Komuta → Health."))
+                    tip("tray.full", L("AI sohbetinde modelin yanındaki Nabız düğmesi açıkken Claude ve Codex şirketlerine, notlarına, takvimine ve bu Mac'e salt okunur bakar; kapalıyken sıradan bir AI gibi cevap verir.",
+                                       "In the AI chat, with the Nabız button beside the model on, Claude and Codex read your companies, notes, calendar and this Mac (read-only); off, it answers like any AI."))
                     tip("calendar", L("Takvimi aç: bugünkü toplantılar panelde, tek tıkla katıl (Ayarlar → Takvim).",
                                       "Turn on the calendar: today's meetings in the panel, one click to join (Settings → Calendar)."))
                     tip("rectangle.split.2x1", L("Kendi pencere düzenlerini kur ve kısayol ver (Ayarlar → Pencereler).",
@@ -438,7 +450,7 @@ private struct FeatureCard: View {
                         .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.fieldRadius + 2, style: .continuous))
                     Text(verbatim: title).font(Theme.title).foregroundStyle(Theme.text)
                     Spacer(minLength: 0)
-                    Keycap(keys)
+                    if !keys.isEmpty { Keycap(keys) }
                 }
                 Text(verbatim: text).font(Theme.body).foregroundStyle(Theme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)

@@ -8,9 +8,10 @@
 
 macOS için küçük, yerel ve açık kaynak bir menü çubuğu uygulaması: tek tuşla çözüm sunan sistem izleyici, kendi
 aboneliklerinle ya da Apple'ın ücretsiz cihaz içi modeliyle AI sohbeti, başlatıcı, ekran görüntüsü ve ekran kaydı, hava
-durumu, geliştirici araçları.
+durumu, geliştirici araçları — ve **Komuta**: günün tek pencerede; şirketler, notlar, yapılacaklar, takvim, alışkanlıklar,
+okuma ve AI sohbeti.
 
-<a href="../../releases/latest"><img src="https://img.shields.io/badge/%C4%B0ndir-Nab%C4%B1z%201.10.0-1DB954?style=for-the-badge&logo=apple&logoColor=white" alt="Nabız'ı indir"></a>
+<a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/matakartal/nabiz?label=%C4%B0ndir&color=1DB954&style=for-the-badge&logo=apple&logoColor=white" alt="Nabız'ı indir"></a>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [X'te takip et: @mehmetatakartal](https://x.com/mehmetatakartal)
 
@@ -40,14 +41,26 @@ Sen yazıyorsun, ajanlar kuruyor, Mac'in sessizce doluyor. Nabız bu çalışma 
   dolunca neyin doldurduğunu söyler ve en çok yer açan adımı tek tuşla yapar. Geçmiş, harici ekran parlaklığı,
   takvim, Hyperliquid piyasaları, herkese açık bir adresten salt okunur Hyperliquid pozisyonları (likidasyona yaklaşınca
   uyarı) ve döviz kurları da burada. Üstte CPU, RAM ve GPU'nun yanında bir piyasanın son 24 saati (varsayılan BTC). İstersen Dock'ta da görünür.
-- **Alışkanlıklar:** her gün tik attığın işler; panelde son yedi gün, ayrı pencerede GitHub'daki gibi yılın tamamı.
-  Seri, günlük hedef (8 bardak su gibi) ve istersen hatırlatma. Okuma planı da bir alışkanlık olabilir.
+- **Komuta:** günün tek pencerede. Panelin dört kare düğmesinden, menü çubuğu simgesine sağ tıklayıp, başlatıcıda
+  "komuta" yazıp, Dock'tan ya da her sabah kendiliğinden açılır.
+  - **Genel bakış:** günün birkaç cümlede özeti, hızlı araçlar (Pomodoro, uyanık kal, ekran görüntüsü, pano…), tek
+    tuşla çözülen "Seni bekleyenler", hayat, şirketler, Mac, para, AI ve projeler yan yana.
+  - **Şirketler** ve ürünleri: tarihli işler, toplantılar ve kararlar, kendi klasöründeki belgeler (bitiş tarihiyle),
+    tek tıkla kopyalanan vergi numarası ve IBAN'lar, bağlantılar, kişiler ve notlar. Mac'te, şifreli.
+  - **Notlar ve yapılacaklar:** Bear gibi okunan Markdown notlar; bütün yapılacaklar tek yerde, gün, saat ve önceliği
+    yazarak ("faturayı öde yarın 10:00 !") ve hatırlatmayla.
+  - **Takvim:** saat ızgarasında gün ve hafta, ay ve liste; boş zaman ve yazarak hızlı ekleme.
+  - **Sağlık:** her alışkanlığın yılın tamamıyla, ekran süresi, uyku, su ve kilo yanında; haftalık rapor.
+  - **Okuma:** günlük planla Kur'an, Tevrat ve İncil. Kaldığın ayette açılır; dört renkle işaretle, altını çiz, yer imi
+    ve not ekle, hepsini "Notlarım"da topla, bir ayeti sayfanın yanındaki AI ile konuş.
+  - **Araçlar** ve her sayfada her şeyi bulan **arama**.
 - **Hava durumu:** şehrinde şu an, yaklaşan yağmur, gün doğumu/batımı ve önümüzdeki günler. Konum izni istemez;
   sıcaklık istersen menü çubuğunda da durur.
 - **Cihaz içi AI:** varsayılan olarak Apple'ın modeli çalışır: ücretsiz, hesap istemez, hiçbir şey Mac'ten çıkmaz,
   internetsiz de çalışır (Apple Intelligence, macOS 26). Sohbetlere ad verir ve sıradaki mesajını önerir.
-- **AI sohbet (⌃⌥I):** istersen Claude, Codex, Grok ya da Gemini'ye kendi aboneliğinle geç. Claude, Codex ve Grok
-  gerekince web'de arar ve kaynak gösterir. Sabitlenmiş sohbetler, klasörler, arama (⌘K), görsel ve PDF, yan sohbet,
+- **AI sohbet (⌃⌥I, Komuta'da):** istersen Claude, Codex, Grok ya da Gemini'ye kendi aboneliğinle geç. Claude, Codex
+  ve Grok gerekince web'de arar ve kaynak gösterir. Modelin yanındaki **Nabız** düğmesi açıkken Claude ve Codex
+  şirketlerine, notlarına, takvimine ve bu Mac'e salt okunur bakabilir; kapalıyken sıradan bir AI gibi cevap verir. Sabitlenmiş sohbetler, klasörler, arama (⌘K), görsel ve PDF, yan sohbet,
   alıntı, dallanma. Sohbetler şifreli saklanır. Hızlı soru (⌃⌥A), dikte (⌃⌥D) ve AI limitleri.
 - **Ekran görüntüsü (⌃⌥S):** ok, kutu, yazı, numara, bulanıklaştırma, kırpma ve renkli çerçeve.
 - **Ekran kaydı (⌃⌥R):** imleci yumuşatan, tıkladığın yere yakınlaşan, altyazıyı Mac'te çıkaran editör; 4K'ya kadar
@@ -60,6 +73,10 @@ Sen yazıyorsun, ajanlar kuruyor, Mac'in sessizce doluyor. Nabız bu çalışma 
   oturum, proje ve modele göre görünür; bir hesap dolarken diğer hesapla tek tıkla yeni CLI oturumu açılır.
 - **Günlük araçlar:** Pomodoro ve odak modu, uyanık kal, zamanlayıcı, notlar (⌃⌥M), pencere düzenleri (klavyeden yarım, çeyrek, üçte bir ya da bütün pencereleri dizme), Hyper tuşu (Caps Lock), seçili metnin üstünde eylem çubuğu, sürüklerken sallayınca açılan dosya rafı, renk al,
   ekrandan metin oku, hız testi, şifre üret, zamanlanmış görevler ve yedek.
+
+<p align="center">
+  <img src="docs/komuta.png" width="620" alt="Komuta: bir şirket sayfası">
+</p>
 
 <p align="center">
   <img src="docs/panel.png" width="300" alt="Panel">
@@ -85,8 +102,8 @@ macOS 14 veya üstü gerekir; Apple Silicon ve Intel'de çalışır.
 ## Gizlilik
 
 Mac'inle ilgili her şey Mac'in içinde ölçülür; analitik ve hesap yoktur. İnternete yalnızca şunlar için çıkar:
-döviz kurları, Hyperliquid fiyatları (adres girersen yalnızca o adresle pozisyonların), hava durumu (yalnızca şehrin koordinatları), güncelleme kontrolü, okuma için indirdiğin kitaplar (Nabız'ın kendi GitHub sayfasından, yalnızca İndir'e basınca), açtığın AI sağlayıcılarının kendi sunucuları (izin verirsen sohbet, Nabız'ın salt okunur araçlarıyla bu Mac'ten
-okuduğunu da oraya gönderir) ve senin
+döviz kurları, Hyperliquid fiyatları (adres girersen yalnızca o adresle pozisyonların), hava durumu (yalnızca şehrin koordinatları), güncelleme kontrolü, okuma için indirdiğin kitaplar (Nabız'ın kendi GitHub sayfasından, yalnızca İndir'e basınca), açtığın AI sağlayıcılarının kendi sunucuları (sohbetteki **Nabız** düğmesi açıksa, Nabız'ın salt okunur araçlarıyla
+okuduğunu da oraya gönderir; okumada sorduğun ayet, seçtiğin sözler ve notların da gider) ve senin
 istediğin işler (web araması, video indirme, hız testi). Apple'ın cihaz içi modeli Mac'ten hiç çıkmaz. Pano geçmişi
 ve AI sohbetleri diskte şifrelidir.
 

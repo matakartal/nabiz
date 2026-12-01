@@ -8,7 +8,8 @@
 
 Free and open source. A native macOS menu bar app with a system monitor that fixes things in one tap, your AI limits
 and an AI chat (Apple's on-device model, or your own Claude, Codex, Grok or Gemini), dev servers and ports, and a
-launcher, clipboard, screenshots and Screen Studio–style recordings.
+launcher, clipboard, screenshots and Screen Studio–style recordings — plus **Komuta**, one window for your day:
+companies, notes, to-dos, the calendar, habits, reading and the AI chat.
 
 <a href="../../releases/latest"><img src="docs/download.svg" width="272" alt="Download Nabız free"></a>
 
@@ -21,7 +22,7 @@ launcher, clipboard, screenshots and Screen Studio–style recordings.
 brew tap matakartal/nabiz https://github.com/matakartal/nabiz && brew trust matakartal/nabiz && brew install --cask matakartal/nabiz/nabiz
 ```
 
-[Features](#features) · [Install](#install) · [Use it from Claude Code](#use-it-from-claude-code-and-cursor) · [Privacy](#privacy) · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
+[Features](#features) · [Komuta](#komuta--your-day-in-one-window) · [Install](#install) · [Use it from Claude Code](#use-it-from-claude-code-and-cursor) · [Privacy](#privacy) · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
 <br>
 
@@ -79,13 +80,37 @@ You prompt, agents build, and your Mac quietly fills up. Nabız keeps up with ho
 - **Top apps**, a week of **history**, **external display brightness**, **calendar** with one-click join,
   **Hyperliquid markets**, read-only **Hyperliquid positions** from a public address (with a near-liquidation
   warning) and **exchange rates**.
-- **Habits** you tick each day, with the last week beside each one and a year of days in a grid like GitHub's
-  contribution graph; streaks, a goal per day (8 glasses of water) and an optional reminder. A reading plan can be one.
-- **Reading** the Quran, the Tevrat and the İncil with a daily plan: it remembers your verse, and you can highlight,
-  underline, bookmark and add notes, and talk a passage over with the AI beside the page.
+- **Habits** you tick each day and **today's reading**, right in the panel; their pages live in [Komuta](#komuta--your-day-in-one-window).
 - Sections fold to a one-line summary; hide crowded menu bar icons; optionally show in the Dock.
 
 </td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td valign="top">
+
+### Komuta — your day in one window
+
+Open it from the panel's four-squares button, the menu bar icon's right-click menu, "komuta" in the launcher or the
+Dock icon — or let it open each morning.
+
+- **Overview:** the day in a few sentences, quick tools (Pomodoro, Keep awake, Screenshot, Clipboard…), "Needs you"
+  with one-tap fixes, and life, companies, the Mac, money, AI and projects side by side.
+- **Companies** with their products: work with due dates, meetings and decisions, documents from their own folder
+  (with expiry dates), tax number and IBANs copied in one click, links, people and notes — on the Mac, encrypted.
+- **Notes and to-dos:** Markdown notes that read like Bear, and every checklist line in one place, with days, times
+  and priority typed in words ("pay the bill tomorrow 10:00 !") and reminders.
+- **Calendar:** day and week on an hour grid, month and list, with free time and quick add in words.
+- **Health:** your habits with a year of days each, beside screen time, sleep, water and weight; a weekly report.
+- **Reading:** the Quran, the Tevrat and the İncil with a daily plan. It opens on the verse you left off at; highlight
+  in four colours, underline, bookmark and add notes, gather them on "My notes", and talk a passage over with the AI
+  beside the page.
+- **Tools** from the menu bar's grid, and **search** that finds anything on any page.
+
+</td>
+<td width="56%"><img src="docs/komuta.png" alt="Komuta: a company page"></td>
 </tr>
 </table>
 
@@ -97,9 +122,12 @@ You prompt, agents build, and your Mac quietly fills up. Nabız keeps up with ho
 
 - **Apple's on-device model** is the default: free, no account, nothing leaves the Mac, and it works offline
   (Apple Intelligence, macOS 26). It also names your chats and suggests your next message.
-- **⌃⌥I** opens a chat window like the providers' own apps. Switch to Claude, Codex, Grok or Gemini through the
+- **⌃⌥I** opens the chat in Komuta, like the providers' own apps. Switch to Claude, Codex, Grok or Gemini through the
   CLIs you already use — each with its real models and thinking levels, on your own plan.
-- **Web search** with sources for Claude, Codex and Grok — and no other tools, no files, no commands.
+- **Web search** with sources for Claude, Codex and Grok — and no other tools, no files, no commands. Your own CLI
+  setup (MCP servers, plugins, hooks) stays out of the chat.
+- **Your Nabız data, on or off:** the **Nabız** button beside the model lets Claude or Codex read your companies,
+  notes, to-dos, calendar, habits and this Mac when a question is about them — read-only. Off, it answers like any AI.
 - Pinned chats, folders, search (⌘K), images and PDFs, side chats (⌥⌘S), quoting, branching, a queue while it
   writes, "Summarize and continue", and a ring that shows how full the chat is.
 - **Quick questions** (⌃⌥A), your own AI commands on selected text, **dictation** (⌃⌥D) and **AI limits** with a
@@ -257,7 +285,7 @@ Everything about your Mac is measured locally. Nabız has no analytics and no ac
 | AI limits | Each provider's own usage endpoint, with the sign-in its CLI already keeps | Only for providers you turn on |
 | AI chat | The provider you pick, through its own CLI | When you chat; Apple's on-device model never leaves the Mac |
 | Reading with the AI | The passage, the words you picked and your notes on it go to the AI you chose | Only when you ask about a passage |
-| AI chat reading this Mac | What Nabız's read-only tools return (system status, limits, calendar, notes, projects…) goes to that provider | Only if you turn on "Let the AI read this Mac" |
+| AI chat reading your Nabız data | What Nabız's read-only tools return (companies, notes, to-dos, calendar, system status, projects…) goes to that provider | Only while the **Nabız** button in the chat is on (Claude and Codex) |
 | Your requests | Web search, yt-dlp, speed test | Only when you ask |
 
 Nabız reads only your own user's processes and never asks for administrator rights. Some tools ask macOS once for
@@ -284,6 +312,10 @@ swift test            # unit tests
   `--launcher "100 usd"`, `--ai-window "question"`, `--shot image.png --seed` or `--help` for other windows, and
   `--chrome` for a real titled window. The screenshots here are made this way; `swift scripts/make-hero.swift`
   builds the cover image from them.
+- `Nabiz --snapshot out.png --komuta overview|company|notes|calendar|… [--demo-companies --demo-life]` renders a Komuta
+  page (with made-up data), and `--reader today|chapter|notes [--reader-chat]` the reading page.
+- `Nabiz --ask "question" [--engine claude|codex|grok|gemini|onDevice]` prints the AI's answer, to check each engine.
+- `python3 scripts/check-columns.py` checks that side-by-side columns line up on every two-column page.
 - `Nabiz --calc "5 km mi"` prints what the calculator would show.
 - `Nabiz --mcp` runs the MCP server for AI apps.
 - `swift scripts/make-icon.swift` regenerates the app icon.
@@ -297,9 +329,10 @@ swift test            # unit tests
 | Path | What |
 | --- | --- |
 | `Sources/Nabiz/App.swift` | Status item, panel window, menus, snapshot renderer |
-| `Sources/Nabiz/Views/` | Panel, launcher, AI chat, Settings, help, notes and welcome windows |
+| `Sources/Nabiz/Views/` | Panel, launcher, AI chat, reading, Settings, help, notes and welcome windows |
 | `Sources/Nabiz/Monitor/` | CPU, memory, GPU, process, network, battery, simulator, dev server and Docker samplers |
 | `Sources/Nabiz/Tools/` | Launcher, calculator, AI, clipboard, markets, rates, developer tools, MCP server |
+| `Sources/Nabiz/Tools/Komuta/` | Komuta: overview, companies, notes, to-dos, calendar, health, reports |
 | `Sources/Nabiz/Tools/Shot/`, `Tools/Rec/` | Screenshot editor and screen recorder |
 | `Sources/Nabiz/Support/` | Settings keys, the `L("tr", "en")` helper, menu bar text, updates |
 | `Sources/Nabiz/DesignSystem/Theme.swift` | Colours, type, spacing, menu grid |

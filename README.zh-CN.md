@@ -7,7 +7,8 @@
 **把 Mac 的脉搏和你的开发环境放进菜单栏。**
 
 免费、开源的原生 macOS 菜单栏应用：一键解决问题的系统监视器、AI 用量限额与 AI 对话（Apple 设备端模型，或你自己的
-Claude、Codex、Grok、Gemini 订阅）、开发服务器与端口、启动器、剪贴板历史、截图标注，以及 Screen Studio 风格的录屏。
+Claude、Codex、Grok、Gemini 订阅）、开发服务器与端口、启动器、剪贴板历史、截图标注，以及 Screen Studio 风格的录屏；
+还有 **Komuta**——把你的一天放进一个窗口：公司、笔记、待办、日历、习惯、阅读和 AI 对话。
 
 <a href="../../releases/latest"><img src="https://img.shields.io/badge/%E5%85%8D%E8%B4%B9%E4%B8%8B%E8%BD%BD-Nab%C4%B1z-1DB954?style=for-the-badge&logo=apple&logoColor=white" alt="下载 Nabız"></a>
 
@@ -24,8 +25,13 @@ Claude、Codex、Grok、Gemini 订阅）、开发服务器与端口、启动器�
 - **面板：** 菜单栏显示 CPU、内存、GPU、网络、磁盘、电池、AI 用量限额、行情或汇率。内存不足时告诉你原因，并一键执行
   释放最多内存的那一步。还有历史记录、外接显示器亮度、日历、天气（无需定位权限）、Hyperliquid 行情和汇率，以及通过公开地址只读查看的
   Hyperliquid 持仓（接近强平时提醒）。顶部第四个仪表显示某个行情的 24 小时走势（默认 BTC）。
-- **AI 对话（⌃⌥I）：** 默认使用 Apple 设备端模型——免费、无需账号、数据不离开 Mac、离线可用（Apple Intelligence，
-  macOS 26）。也可切换到 Claude、Codex、Grok 或 Gemini；Claude、Codex 和 Grok 可以联网搜索并附上来源。
+- **Komuta：** 从面板的四方格按钮、菜单栏图标的右键菜单、启动器中输入 "komuta" 或 Dock 图标打开，也可每天早上自动打开。
+  概览用几句话总结今天，提供快捷工具和一键处理的“待你处理”；公司与产品（事项、会议与决定、证件、税号和 IBAN）、
+  Markdown 笔记与待办（用文字写日期和优先级，并提醒）、日历、健康（习惯、屏幕时间、睡眠、喝水、体重）与周报，
+  以及按每日计划阅读《古兰经》、《旧约》和《新约》：记住读到的经文，可用四种颜色标记、划线、加书签和笔记，并在页面旁与 AI 讨论。
+- **AI 对话（⌃⌥I，在 Komuta 中）：** 默认使用 Apple 设备端模型——免费、无需账号、数据不离开 Mac、离线可用（Apple Intelligence，
+  macOS 26）。也可切换到 Claude、Codex、Grok 或 Gemini；Claude、Codex 和 Grok 可以联网搜索并附上来源。模型旁的 **Nabız**
+  按钮打开时，Claude 和 Codex 可以只读地查看你在 Nabız 中的公司、笔记、日历和这台 Mac；关闭时就像普通 AI 一样回答。
 - **为 AI 时代的开发者而做：** 查看并一键停止被遗忘的开发服务器，输入 `:3000` 查看谁占用了端口；Claude Code 和
   Cursor 可以通过 **MCP**（模型上下文协议）读取这些信息，复用已在运行的服务器。在用完之前看到 Claude、Codex、Gemini 的用量限额，也可显示在 Claude Code 的状态栏里（设置 → AI 限额 → 复制设置，粘贴到 `~/.claude/settings.json`）；一个账号快用完时，一键用另一个账号打开新的 CLI 会话。
   列出所有正在运行的 Claude Code 会话，等待授权的排在最前，并可发送通知；还能看到今天和本周用了多少 token、按 API 价格折合多少钱（按会话、项目和模型）。
@@ -47,7 +53,7 @@ brew tap matakartal/nabiz https://github.com/matakartal/nabiz && brew trust mata
 ## 隐私
 
 所有关于你 Mac 的数据都在本机测量，没有统计分析，也不需要账号。只有汇率、行情、天气（仅城市坐标）、更新检查、
-你开启的 AI 服务商，以及你主动发起的操作（网页搜索、视频下载、网速测试）才会联网。
+你开启的 AI 服务商（打开对话中的 **Nabız** 按钮时，也会发送 Nabız 只读工具读取到的内容），以及你主动发起的操作（网页搜索、视频下载、网速测试）才会联网。
 
 ## 许可
 

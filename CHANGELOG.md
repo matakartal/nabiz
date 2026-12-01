@@ -39,10 +39,9 @@
 - **The AI chat can read everything in Nabız:** turn on the "Nabız" button beside the model in the message box (or Settings
   → AI → Chat) and Claude or Codex looks up what you keep in Nabız whenever a question needs it: your companies and
   products (work, people, legal, tax and bank details, decisions, notebooks, documents and meetings), notes and to-dos,
-  the calendar back and ahead, habits, reading, goals, coming-up dates, the journal, the budget, your past chats, the
-  weekly report, snippets and quicklinks, the clipboard history, screenshots, focus, timers and schedules, the weather,
-  positions and price alerts and Nabız's settings, besides the Mac itself. Ask "how's my day?", "what did we decide with
-  Acme?" or "what did I spend on food this month?"; one search covers all of it. It only reads, never changes anything,
+  the calendar back and ahead, habits, reading, your past chats, the weekly report, snippets and quicklinks, the clipboard history, screenshots, focus, timers and schedules, the weather,
+  positions and price alerts and Nabız's settings, besides the Mac itself. Ask "how's my day?" or "what did we decide with
+  Acme?"; one search covers all of it. It only reads, never changes anything,
   and what looks like a password or key stays out. While it looks, the chat says where ("Looking at your companies…").
   Other AI apps connected over MCP don't get any of this.
 - **Notes and to-dos in Komuta:** Notes is a page with your notes in a column beside the open note (search, a new
@@ -71,18 +70,12 @@
   meetings from your calendar and decisions, documents from its own Finder folder (with expiry dates), details like
   the tax number and IBAN copied with one click, links, people and notes; a product page its code folders, links and
   notes. Work due soon and documents running out join "Needs you". Everything stays on the Mac, encrypted.
-- **Goals, dates, a journal and a budget:** goals show how far you've got (a number you move, or the days of a
-  habit) and whether you're on track. Coming up lists subscriptions, bills, taxes, domains and birthdays by how
-  many days are left, monthly or yearly, with a reminder days before. The journal is a line a day and how it felt,
-  coloured into a year of days. The budget adds up the month's income and spending by category, with limits and
-  the fixed costs from your dates. What comes up soon or runs over joins "Needs you"; all on the Mac, encrypted.
 - **A brief, a weekly report and search that finds everything:** the overview opens with the day in two or three
   sentences — meetings, what's due, habits, reading and the Mac — written up by Apple's on-device model when it's
-  there (never any other). Reports → Weekly report shows a week at a glance: habits day by day, the journal,
-  meetings, spending by category against the week before, companies' finished work and decisions, and the Mac; an
+  there (never any other). Reports → Weekly report shows a week at a glance: habits day by day, time at the
+  screen, meetings, companies' finished work and decisions, and the Mac; an
   optional note on Sunday evening says it's ready. Komuta's search now finds what's inside the pages too: company
-  work, people, decisions and details, notes, chats, the next two months of the calendar, goals, dates, the journal
-  and Settings, grouped by where they are; ↑↓ and ↩ open one.
+  work, people, decisions and details, notes, chats, the next two months of the calendar and Settings, grouped by where they are; ↑↓ and ↩ open one.
 - **A real calendar:** day and week on an hour grid (overlapping events side by side, a line at the present moment),
   a month of day squares and a five-week list. Each event opens a card with when, where, notes and Join; beside it a
   small month, the day's free time between 9 and 6 and the hours in meetings. Add an event with ⌘N or a double
