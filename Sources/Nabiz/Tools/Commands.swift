@@ -153,10 +153,10 @@ final class LauncherStore {
 
     init() {
         let defaults = UserDefaults.standard
-        snippets = defaults.data(forKey: "snippets").flatMap { try? JSONDecoder().decode([Snippet].self, from: $0) } ?? [
+        snippets = defaults.data(forKey: "snippets").flatMap { SavedList.decode(Snippet.self, from: $0, key: "snippets") } ?? [
             Snippet(keyword: "tarih", name: L("Bugünün tarihi", "Today's date"), text: "{date}"),
         ]
-        quicklinks = defaults.data(forKey: "quicklinks").flatMap { try? JSONDecoder().decode([Quicklink].self, from: $0) } ?? Self.defaultQuicklinks
+        quicklinks = defaults.data(forKey: "quicklinks").flatMap { SavedList.decode(Quicklink.self, from: $0, key: "quicklinks") } ?? Self.defaultQuicklinks
         // The built-in Hyperliquid link as first saved, before it carried the referral: bring it up to date.
         let oldHyperliquid = "https://app.hyperliquid.xyz/trade/{query}"
         if let index = quicklinks.firstIndex(where: { $0.url == oldHyperliquid }) {
@@ -272,10 +272,11 @@ enum SystemCommand: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Off the main thread: emptying a full Trash can take Finder minutes, and Nabız mustn't stop meanwhile.
     private static func appleScript(_ source: String) {
-        var error: NSDictionary?
-        NSAppleScript(source: source)?.executeAndReturnError(&error)
-        if error != nil { NSSound.beep() }
+        Task {
+            if await Toolbox.run("/usr/bin/osascript", ["-e", source], timeout: 600) == nil { NSSound.beep() }
+        }
     }
 
     /// The same lock as Control Center's "Lock Screen" (login.framework), falling back to display sleep.

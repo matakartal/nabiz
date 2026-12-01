@@ -39,7 +39,7 @@ final class AICommandStore {
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: Self.key),
-           let saved = try? JSONDecoder().decode([AICommand].self, from: data) { commands = saved }
+           let saved = SavedList.decode(AICommand.self, from: data, key: Self.key) { commands = saved }
     }
 }
 

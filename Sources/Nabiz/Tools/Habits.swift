@@ -173,7 +173,7 @@ final class HabitStore {
 
     init() {
         if let data = UserDefaults.standard.data(forKey: Prefs.habits),
-           let saved = try? JSONDecoder().decode([Habit].self, from: data) {
+           let saved = SavedList.decode(Habit.self, from: data, key: Prefs.habits) {
             habits = saved
         }
         NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { _ in

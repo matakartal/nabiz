@@ -1,6 +1,7 @@
 // Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
 import Foundation
 import Observation
+import os
 import Security
 
 /// One usage window of an AI subscription: "5-hour 22%, resets in 2 h".
@@ -579,6 +580,11 @@ enum AIFetch {
         guard let service else {
             return (file.flatMap { oauth(from: FileManager.default.contents(atPath: $0)) }, nil)
         }
+        // Refused or left unanswered a moment ago: don't ask again on every refresh.
+        if let until = refused.withLock({ $0[service] }), until > Date() {
+            return (file.flatMap { oauth(from: FileManager.default.contents(atPath: $0)) },
+                    L("Anahtar Zinciri izni verilmedi", "Keychain access wasn't allowed"))
+        }
         // There can be several items (old installs left one under account "unknown"). Try the newest first,
         // the one under this Mac user's name before any other.
         var listQuery: [String: Any] = [
@@ -603,7 +609,14 @@ enum AIFetch {
         for account in accounts {
             // Claude Code writes the item afresh with `security` whenever it renews its sign-in, which drops any
             // "Always Allow" given to Nabız; `security` itself stays trusted, so reading through it asks nothing.
-            if let oauth = oauth(from: securityRead(service: service, account: account)) { return (oauth, nil) }
+            switch securityRead(service: service, account: account) {
+            case .data(let data): if let oauth = oauth(from: data) { return (oauth, nil) }
+            // It asked and no one answered: asking again ourselves would only show a second dialog.
+            case .timedOut:
+                refused.withLock { $0[service] = Date().addingTimeInterval(30 * 60) }
+                return (nil, L("Anahtar Zinciri cevap vermedi", "The Keychain didn't answer"))
+            case .failed: break
+            }
             let query: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: service,
@@ -614,6 +627,9 @@ enum AIFetch {
             var item: CFTypeRef?
             let result = SecItemCopyMatching(query as CFDictionary, &item)
             if result == errSecSuccess, let oauth = oauth(from: item as? Data) { return (oauth, nil) }
+            if [errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed].contains(result) {
+                refused.withLock { $0[service] = Date().addingTimeInterval(30 * 60) }
+            }
             if result != errSecSuccess && result != errSecItemNotFound {
                 let message = SecCopyErrorMessageString(result, nil) as String? ?? "OSStatus \(result)"
                 error = L("Anahtar Zinciri: \(message)", "Keychain: \(message)")
@@ -623,8 +639,13 @@ enum AIFetch {
         return (nil, error)
     }
 
-    /// The item's secret as `/usr/bin/security` reads it, or nil if it can't (in time).
-    private static func securityRead(service: String, account: String) -> Data? {
+    /// Keychain items the user refused (or never answered), with when to try again.
+    private static let refused = OSAllocatedUnfairLock<[String: Date]>(initialState: [:])
+
+    private enum SecurityRead { case data(Data), failed, timedOut }
+
+    /// The item's secret as `/usr/bin/security` reads it.
+    private static func securityRead(service: String, account: String) -> SecurityRead {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
         process.arguments = ["find-generic-password", "-s", service, "-a", account, "-w"]
@@ -633,10 +654,11 @@ enum AIFetch {
         process.standardError = FileHandle.nullDevice
         let done = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in done.signal() }
-        guard (try? process.run()) != nil else { return nil }
+        guard (try? process.run()) != nil else { return .failed }
         // A sign-in is a few KB, well inside the pipe's buffer, so it can wait for the end before reading.
-        if done.wait(timeout: .now() + 5) == .timedOut { process.terminate(); return nil }
-        return process.terminationStatus == 0 ? out.fileHandleForReading.readDataToEndOfFile() : nil
+        // Long enough to type a password into a dialog it shows.
+        if done.wait(timeout: .now() + 60) == .timedOut { process.terminate(); return .timedOut }
+        return process.terminationStatus == 0 ? .data(out.fileHandleForReading.readDataToEndOfFile()) : .failed
     }
 
     private static func oauth(from data: Data?) -> [String: Any]? {

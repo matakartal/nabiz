@@ -273,13 +273,7 @@ final class Extensions {
         }
         Task {
             let result = await Task.detached(priority: .userInitiated) { () -> (Int32, String) in
-                let pipe = Pipe()
-                job.process.standardOutput = pipe
-                job.process.standardError = pipe
-                guard (try? job.process.run()) != nil else { return (-1, "") }
-                let data = pipe.fileHandleForReading.readDataToEndOfFile().prefix(65_536)
-                job.process.waitUntilExit()
-                return (job.process.terminationStatus, String(decoding: data, as: UTF8.self))
+                Self.collect(job.process)
             }.value
             self.job = nil
             running = nil
@@ -291,6 +285,34 @@ final class Extensions {
                 done(result.0, result.1.trimmingCharacters(in: .whitespacesAndNewlines))
             }
         }
+    }
+
+    /// Runs the process and returns its status and output (the first 64 KB). Reads as output comes and stops waiting
+    /// soon after the script ends: something it left running in the background (`server &`) keeps the pipe open, and
+    /// must not hold the runner up for good.
+    nonisolated private static func collect(_ process: Process) -> (Int32, String) {
+        final class Output: @unchecked Sendable {
+            let lock = NSLock()
+            var data = Data()
+        }
+        let pipe = Pipe(), output = Output()
+        let exited = DispatchSemaphore(value: 0), ended = DispatchSemaphore(value: 0)
+        process.standardOutput = pipe
+        process.standardError = pipe
+        pipe.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty { handle.readabilityHandler = nil; ended.signal(); return }
+            output.lock.withLock { if output.data.count < 65_536 { output.data.append(chunk) } }
+        }
+        process.terminationHandler = { _ in exited.signal() }
+        guard (try? process.run()) != nil else {
+            pipe.fileHandleForReading.readabilityHandler = nil
+            return (-1, "")
+        }
+        exited.wait()
+        _ = ended.wait(timeout: .now() + 1)
+        pipe.fileHandleForReading.readabilityHandler = nil
+        return (process.terminationStatus, String(decoding: output.lock.withLock { output.data.prefix(65_536) }, as: UTF8.self))
     }
 
     /// A ready-made script that shows the format.

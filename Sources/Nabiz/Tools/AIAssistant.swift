@@ -152,22 +152,11 @@ final class AIEngines {
     }
 
     nonisolated private static func run(_ executable: String, _ arguments: [String], path: String?) -> String? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        if let path {
-            var environment = ProcessInfo.processInfo.environment
-            environment["PATH"] = path
-            process.environment = environment
-        }
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 10) { if process.isRunning { process.terminate() } }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
+        // `Shell.run` stops waiting once the tool is gone, even if something it started (from a login profile, say)
+        // keeps the pipe open; this used to wait on that for good, and the chat found no AIs until a relaunch.
+        let result = path.map { Shell.run("/usr/bin/env", ["PATH=\($0)", executable] + arguments, usePath: false, timeout: 10) }
+            ?? Shell.run(executable, arguments, usePath: false, timeout: 10)
+        return result.status == -1 && result.output.isEmpty ? nil : result.output
     }
 
     /// How many tokens a Codex model can hold, from its cache (`context_window`).
@@ -819,16 +808,19 @@ enum AIRunner {
         let watchdog = AIWatchdog(idle: limits.idle, cap: limits.cap)
         // One queue reads and parses, so a late chunk can never land after the final read.
         let reading = DispatchQueue(label: "nabiz.ai.read")
+        let ends = PipeEnds()
         output.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            if !data.isEmpty { watchdog.touch() }
+            if data.isEmpty { handle.readabilityHandler = nil; ends.end(); return }
+            watchdog.touch()
             reading.sync {
                 if parser.feed(data) { continuation.yield(parser.progress) }
             }
         }
         errors.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            if !data.isEmpty { watchdog.touch() }
+            if data.isEmpty { handle.readabilityHandler = nil; ends.end(); return }
+            watchdog.touch()
             errorText.append(data)
         }
 
@@ -858,13 +850,11 @@ enum AIRunner {
             if process.isRunning { Self.end(process) }
         }
         watchdog.cancel()
+        // What was still in the pipes when it finished, for a moment at most: a helper the CLI started (a relaunch of
+        // itself, a version shim) can hold them open after it has gone, and the chat mustn't wait on it.
+        for _ in 0..<40 where ends.count < 2 { try? await Task.sleep(for: .milliseconds(50)) }
         errors.fileHandleForReading.readabilityHandler = nil
-        // What was still in the pipes when it finished.
-        reading.sync {
-            output.fileHandleForReading.readabilityHandler = nil
-            if let rest = try? output.fileHandleForReading.readToEnd() { parser.feed(rest) }
-        }
-        if let rest = try? errors.fileHandleForReading.readToEnd() { errorText.append(rest) }
+        reading.sync { output.fileHandleForReading.readabilityHandler = nil }
         try Task.checkCancellation()
 
         let progress = parser.progress
@@ -1003,6 +993,14 @@ final class AIWatchdog: @unchecked Sendable {
 }
 
 /// Gathers a CLI's error output as it comes (it may be read from any thread).
+/// How many of a CLI's pipes have reached their end.
+private final class PipeEnds: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ended = 0
+    func end() { lock.withLock { ended += 1 } }
+    var count: Int { lock.withLock { ended } }
+}
+
 private final class ErrorBuffer: @unchecked Sendable {
     private let lock = NSLock()
     private var data = Data()

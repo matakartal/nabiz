@@ -58,7 +58,7 @@ final class WindowLayouts {
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: Self.key),
-           let saved = try? JSONDecoder().decode([WindowLayout].self, from: data) { layouts = saved }
+           let saved = SavedList.decode(WindowLayout.self, from: data, key: Self.key) { layouts = saved }
     }
 
     private func save() {

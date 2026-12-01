@@ -161,13 +161,14 @@ enum Backup {
         return switches.union(texts).sorted()
     }
 
-    /// Opens Nabız again a moment after it quits, so everything reads the new settings.
+    /// Opens Nabız again once it has really quit (however long that takes), so everything reads the new settings.
     static func relaunch() {
         let path = Bundle.main.bundlePath
         guard path.hasSuffix(".app") else { return }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", path]
+        process.arguments = ["-c", "while /bin/kill -0 $1 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"", path,
+                           String(ProcessInfo.processInfo.processIdentifier)]
         try? process.run()
         NSApp.terminate(nil)
     }

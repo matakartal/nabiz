@@ -29,7 +29,7 @@ final class PriceAlerts {
 
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.key) {
-            alerts = (try? JSONDecoder().decode([PriceAlert].self, from: data)) ?? []
+            alerts = SavedList.decode(PriceAlert.self, from: data, key: Self.key) ?? []
         }
     }
 

@@ -25,7 +25,7 @@ final class ItemBindings {
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: Self.key),
-           let saved = try? JSONDecoder().decode([ItemBinding].self, from: data) { all = saved }
+           let saved = SavedList.decode(ItemBinding.self, from: data, key: Self.key) { all = saved }
     }
 
     func binding(_ id: String) -> ItemBinding? { all.first { $0.id == id } }

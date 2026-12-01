@@ -87,7 +87,7 @@ final class Scheduler {
 
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.key) {
-            tasks = (try? JSONDecoder().decode([ScheduledTask].self, from: data)) ?? []
+            tasks = SavedList.decode(ScheduledTask.self, from: data, key: Self.key) ?? []
         }
     }
 

@@ -174,6 +174,9 @@ final class MCPConnection: @unchecked Sendable {
     private let fd: Int32
     private let lock = NSLock()
     private var closed = false
+    /// Answers go out one after another on this queue, never on the caller's thread: a client that stops reading
+    /// (paused in its terminal, say) would otherwise hold up whoever sent, the main thread included.
+    private let writer = DispatchQueue(label: "nabiz.mcp.write")
     /// Started by `Nabiz --mcp --read-only` (Nabız's own AI chat): only the read-only tools, for the whole session.
     /// Set by the reading thread, never cleared; read elsewhere (under the lock) to pick who hears of list changes.
     private var readOnly = false
@@ -183,6 +186,9 @@ final class MCPConnection: @unchecked Sendable {
 
     func start() {
         MCPSocket.noSigPipe(fd)
+        // A client that stops reading for this long is let go instead of holding answers up.
+        var limit = timeval(tv_sec: 10, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
         // Blocking reads on its own thread; the listening socket is non-blocking, this one isn't.
         _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK)
         MCPConnections.add(self)
@@ -225,22 +231,27 @@ final class MCPConnection: @unchecked Sendable {
                 }
             }
         }
-        pending.notify(queue: .global()) { self.finish() }
+        pending.notify(queue: writer) { self.close() }
     }
 
     func send(_ data: Data) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !closed else { return }
-        MCPSocket.writeAll(fd, data + Data([0x0A]))
+        writer.async {
+            guard !self.lock.withLock({ self.closed }) else { return }
+            // Gone, or not reading for the timeout: stop reading too, so the session ends.
+            if !MCPSocket.writeAll(self.fd, data + Data([0x0A])) { shutdown(self.fd, SHUT_RDWR) }
+        }
     }
 
-    private func finish() {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !closed else { return }
-        closed = true
-        close(fd)
+    private func finish() { writer.async { self.close() } }
+
+    /// On the writer's queue, so no answer is being written while the socket closes.
+    private func close() {
+        let first = lock.withLock {
+            defer { closed = true }
+            return !closed
+        }
+        guard first else { return }
+        Darwin.close(fd)
         MCPConnections.remove(self)
     }
 }
