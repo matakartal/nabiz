@@ -338,6 +338,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UsageHistory.shared.save()
         ScreenTime.shared.save()
         NoteStore.shared.saveNow()
+        NoteStore.shared.finishSaving()
         ClipboardHistory.shared.saveNow()
         AIChatStore.shared.saveNow()
         ReadingMarkStore.shared.saveNow()

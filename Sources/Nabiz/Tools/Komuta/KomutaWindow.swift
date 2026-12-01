@@ -47,6 +47,14 @@ enum KomutaWindow {
 
     static func close() { window?.performClose(nil) }
 
+    private static func release(_ closed: NSWindow) {
+        guard window === closed, !closed.isVisible else { return }
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        closed.contentViewController = nil
+        window = nil
+    }
+
     /// The readings keep the panel's pace only while the window can be seen: hidden behind others, in the Dock or
     /// closed, Nabız goes back to its background rate.
     private static func watch(_ window: NSWindow, monitor: Monitor) {
@@ -59,6 +67,9 @@ enum KomutaWindow {
                     let closing = name == NSWindow.willCloseNotification
                     let visible = !closing && window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
                     if monitor.komutaVisible != visible { monitor.komutaVisible = visible }
+                    // Closed, its pages would keep redrawing with every reading for nothing: let the window go. Where
+                    // you were lives in `state`, so it opens again on the same page.
+                    if closing { DispatchQueue.main.async { release(window) } }
                 }
             }
         }

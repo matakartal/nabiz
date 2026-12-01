@@ -1087,7 +1087,8 @@ private struct LauncherTypingHint: View {
         if reduceMotion {
             label(fallback)
         } else {
-            TimelineView(.periodic(from: .now, by: 0.035)) { context in
+            // Only when a letter comes or goes, not 28 times a second through the pauses as well.
+            TimelineView(ChangeSchedule()) { context in
                 let frame = Self.frame(at: context.date.timeIntervalSinceReferenceDate)
                 HStack(spacing: Theme.Spacing.m) {
                     label(L("Dene: ", "Try: ") + frame.text + "▏")
@@ -1103,6 +1104,39 @@ private struct LauncherTypingHint: View {
 
     private func label(_ text: String) -> some View {
         Text(verbatim: text).font(Theme.input).foregroundStyle(Theme.textMuted).lineLimit(1)
+    }
+
+    /// The moments the hint changes: each letter typed or erased, and the ends of the hold and the gap.
+    private struct ChangeSchedule: TimelineSchedule {
+        func entries(from start: Date, mode: TimelineScheduleMode) -> AnySequence<Date> {
+            AnySequence(sequence(first: start) { date in
+                Date(timeIntervalSinceReferenceDate: LauncherTypingHint.nextChange(after: date.timeIntervalSinceReferenceDate))
+            })
+        }
+    }
+
+    /// The first moment after `time` at which `frame(at:)` gives something new.
+    static func nextChange(after time: Double) -> Double {
+        let cycles = examples.map { Double($0.text.count) * (typeStep + eraseStep) + holdTime + gap }
+        let total = cycles.reduce(0, +)
+        guard total > 0 else { return time + 1 }
+        let base = time - time.truncatingRemainder(dividingBy: total)
+        var t = time - base, start = 0.0
+        for (example, cycle) in zip(examples, cycles) {
+            guard t >= cycle else {
+                let typing = Double(example.text.count) * typeStep, erasing = Double(example.text.count) * eraseStep
+                let next: Double
+                if t < typing { next = (floor(t / typeStep) + 1) * typeStep }
+                else if t < typing + holdTime { next = typing + holdTime }
+                else if t < typing + holdTime + erasing { next = typing + holdTime + (floor((t - typing - holdTime) / eraseStep) + 1) * eraseStep }
+                else { next = cycle }
+                // A hair past the boundary, so rounding can't land the frame on the letter before.
+                return base + start + max(next, t + 0.001) + 0.002
+            }
+            t -= cycle
+            start += cycle
+        }
+        return base + total
     }
 
     /// The visible part of the example for a moment in time, and what it does once typed in full; one cycle each.

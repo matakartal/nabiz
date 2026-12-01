@@ -366,16 +366,26 @@ final class NoteStore {
         saveNow()
     }
 
+    /// Saves are written one after another off the main thread: encoding and writing every note on each pause in
+    /// typing used to hold up the window.
+    private static let writer = DispatchQueue(label: "nabiz.notes.save", qos: .utility)
+
     func saveNow() {
         saveTask?.cancel()
         guard !fileBlocked else { return }
-        do {
-            try JSONEncoder().encode(notes).write(to: Self.file, options: [.atomic, .completeFileProtection])
-        } catch {
-            Log.storage.error("notes couldn't be saved: \(error.localizedDescription, privacy: .public)")
+        let snapshot = notes, file = Self.file
+        Self.writer.async {
+            do {
+                try JSONEncoder().encode(snapshot).write(to: file, options: [.atomic, .completeFileProtection])
+            } catch {
+                Log.storage.error("notes couldn't be saved: \(error.localizedDescription, privacy: .public)")
+            }
         }
         TodoReminders.sync(todos)
     }
+
+    /// Waits for the last save to be on disk (quitting).
+    func finishSaving() { Self.writer.sync {} }
 }
 
 /// The small bit of Markdown the note editor understands, as plain functions so they can be tested.

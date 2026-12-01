@@ -421,10 +421,15 @@ extension NoteTextView {
 }
 
 /// Pictures in notes: kept in Application Support/Nabiz/NoteImages and written as `images/<name>.png`; files by path
-/// and pictures on the web load too, once, and are kept in memory while Nabız runs.
+/// and pictures on the web load too, off the main thread, no bigger than a note shows them, and a limited number are
+/// kept in memory.
 @MainActor
 enum NoteImages {
-    private static var cache: [String: NSImage] = [:]
+    private static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.totalCostLimit = 96 << 20
+        return cache
+    }()
     private static var loading: Set<String> = []
     private static var failed: Set<String> = []
 
@@ -449,21 +454,40 @@ enum NoteImages {
 
     /// The picture, now if it's at hand; a web picture is fetched once and `then` runs when it's here.
     static func image(_ source: String, then: @escaping @MainActor () -> Void) -> NSImage? {
-        if let image = cache[source] { return image }
-        guard !failed.contains(source), let url = url(source) else { return nil }
-        if url.isFileURL {
-            guard let image = NSImage(contentsOf: url) else { failed.insert(source); return nil }
-            cache[source] = image
-            return image
-        }
-        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), !loading.contains(source) else { return nil }
+        if let image = cache.object(forKey: source as NSString) { return image }
+        guard !failed.contains(source), let url = url(source), !loading.contains(source) else { return nil }
+        guard url.isFileURL || ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
         loading.insert(source)
         Task {
-            let data = try? await URLSession.shared.data(from: url).0
+            let data: Data? = url.isFileURL
+                ? await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
+                : try? await URLSession.shared.data(from: url).0
+            let picture = await Task.detached(priority: .userInitiated) { data.flatMap(Self.fitted) }.value
             loading.remove(source)
-            if let data, let image = NSImage(data: data) { cache[source] = image; then() } else { failed.insert(source) }
+            guard let picture else { failed.insert(source); return }
+            let image = NSImage(cgImage: picture.image, size: picture.size)
+            cache.setObject(image, forKey: source as NSString, cost: picture.image.bytesPerRow * picture.image.height)
+            then()
         }
         return nil
+    }
+
+    /// The picture at most 1,200 pixels across (a note shows it 480 points wide at most), with its size in points.
+    nonisolated private static func fitted(_ data: Data) -> (image: CGImage, size: CGSize)? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              var width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              var height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue, width > 0, height > 0 else { return nil }
+        if (properties[kCGImagePropertyOrientation] as? NSNumber).map({ $0.intValue >= 5 }) == true { swap(&width, &height) }
+        let dpi = (properties[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 72
+        let points = 72 / max(dpi, 1)
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(min(max(width, height), 1200)),
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return (image, CGSize(width: width * points, height: height * points))
     }
 
     /// Saves a picture as PNG and returns how a note refers to it.
