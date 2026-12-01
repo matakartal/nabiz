@@ -1,11 +1,26 @@
 # Changelog
 
-## Unreleased
+## 1.17.0
 
 - **A line of verses beside the page:** while reading a chapter or today's reading, a thin line for each verse runs
   down the page's left edge in place of the scroll bar; the verses in the window are bright (the one at the top
   longest) and move along as you scroll, marked or bookmarked ones are in the accent. Point at it to see the verse's
   name, click or drag along it to go there.
+- **No more Keychain password again and again:** Nabız reads Claude Code's sign-in through macOS's own security tool,
+  so the "Always Allow" no longer goes away each time Claude Code renews its sign-in. A refused prompt isn't asked
+  again for half an hour.
+- **Reading keeps your place:** scrolling now counts as where you left off, a chapter opens there rather than at a
+  verse once clicked on the rail, and a mark, note or bookmark made just before quitting is kept. Going back or
+  forward lets go of the selection, so a mark can't land in the wrong book.
+- **Nothing outside can freeze Nabız:** an AI app that stops reading, a script that leaves something running in the
+  background, a CLI that leaves a helper behind, a slow login shell or emptying a full Trash no longer hold the app
+  up; Stop in the AI chat stops at once, and a relaunch waits until Nabız has really quit.
+- **Settings lists are safer:** a saved list (scheduled tasks, price alerts, habits, snippets, quicklinks, AI
+  commands, layouts) with one entry this version can't read keeps the rest instead of starting empty.
+- **Fixes:** the calendar left on today moves on to the new day; a to-do dated in non-Latin digits no longer stops
+  the app.
+- **Lighter in the background:** fewer wake-ups and redraws while Nabız sits there (settings, AI limits, the
+  calendar, to-dos), and a streaming AI answer with code costs far less.
 
 ## 1.16.0
 
