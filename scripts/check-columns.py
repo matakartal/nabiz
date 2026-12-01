@@ -35,8 +35,16 @@ def main():
         for dark in (False, True):
             for flag, page in PAGES:
                 out = os.path.join(folder, f"{page}{'-dark' if dark else ''}.png")
-                subprocess.run([BINARY, "--snapshot", out, flag, page] + (["--dark"] if dark else []),
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+                # A snapshot now and then comes back empty while another copy of the app is starting; one more try.
+                for _ in range(2):
+                    subprocess.run([BINARY, "--snapshot", out, flag, page] + (["--dark"] if dark else []),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+                    if os.path.exists(out):
+                        break
+                if not os.path.exists(out):
+                    print(f"FAIL {page}{' (dark)' if dark else ''}: no snapshot")
+                    failures += 1
+                    continue
                 image = Image.open(out).convert("RGB")
                 sidebar = hairlines(image, int(image.size[0] * 0.08))
                 second = hairlines(image, int(image.size[0] * 0.3))
