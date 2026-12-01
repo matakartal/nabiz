@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.16.0
 
 - **Grok in the chat answers instead of stopping:** it no longer tries to look things up (and stop with "max turns
   reached"); it runs with no tools and none of your own Grok or Claude setup (MCP servers, plugins, hooks), signed in
