@@ -25,6 +25,7 @@ struct KomutaWellbeingPage: View {
                 waterTile
                 stretchTile(stretch)
             }
+            KomutaHabitsSection()
             KomutaCard(L("Bugün", "Today"), summary: daySummary(today)) {
                 DayTimeline(bits: today, now: ScreenTimeMath.minuteOfDay(now))
                     .padding(.horizontal, Theme.menuInset)
@@ -54,7 +55,7 @@ struct KomutaWellbeingPage: View {
     }
 
     private var subtitle: String {
-        L("Ekran süresi, uyku, su ve kilo · hepsi bu Mac'te", "Screen time, sleep, water and weight · all on this Mac")
+        L("Alışkanlıkların, ekran süresi, uyku, su ve kilo · hepsi bu Mac'te", "Your habits, screen time, sleep, water and weight · all on this Mac")
     }
 
     // MARK: Tiles

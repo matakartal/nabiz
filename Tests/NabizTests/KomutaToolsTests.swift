@@ -2,7 +2,7 @@
 import Testing
 @testable import Nabiz
 
-/// Komuta's tools page and the tools pinned in its sidebar.
+/// Komuta's tools page, and habits opening on the Health page.
 @MainActor
 @Suite("Komuta tools")
 struct KomutaToolsTests {
@@ -12,15 +12,16 @@ struct KomutaToolsTests {
         #expect(Set(listed) == Set(ToolKind.allCases))
     }
 
-    @Test func pinnedKeepsOrderAndSkipsUnknownNames() {
-        #expect(KomutaTools.pinned("timer,gone,,pomodoro") == [.timer, .pomodoro])
-        #expect(KomutaTools.pinned("") == [])
-        #expect(!KomutaTools.pinned(KomutaTools.defaultPinned).isEmpty)
-    }
-
     @Test func toolsPageOpensByName() {
         #expect(KomutaPage(name: "tools") == .tools)
-        #expect(KomutaPage.tools.group == .tools)
-        #expect(KomutaGroup.tools.inSidebar)
+        #expect(KomutaPage.tools.group == nil)
+    }
+
+    @Test func habitsOpenOnTheHealthPage() {
+        #expect(KomutaPage(name: "habits") == .wellbeing)
+        #expect(!KomutaPage.fixed.contains(.habits))
+        let state = KomutaState()
+        state.go(.habits)
+        #expect(state.page == .wellbeing)
     }
 }

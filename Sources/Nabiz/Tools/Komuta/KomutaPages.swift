@@ -376,24 +376,26 @@ private struct KomutaReadingRow: View {
 
 // MARK: - Life
 
-struct KomutaHabitsPage: View {
+struct KomutaHabitsSection: View {
     private let store = HabitStore.shared
     private let sheets = KomutaSheets.shared
 
     var body: some View {
-        KomutaScroll {
-            HStack(alignment: .center, spacing: Theme.Spacing.m) {
-                ShellPageHeader(symbol: KomutaPage.habits.symbol, title: KomutaPage.habits.title, subtitle: KomutaPage.habits.subtitle)
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
+                Text(L("Alışkanlıklar", "Habits")).font(Theme.bodyStrong).foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
                 // ⌘N adds one, as it adds a note or a to-do on their pages.
                 Button(L("Alışkanlık ekle…", "Add a habit…")) { sheets.habit = .new }
                     .keyboardShortcut("n", modifiers: .command)
                     .help(L("Alışkanlık ekle (⌘N)", "Add a habit (⌘N)"))
             }
+            .padding(.horizontal, Theme.formInset)
             if store.habits.isEmpty {
-                KomutaEmpty(symbol: "square.grid.3x3", title: L("Henüz alışkanlık yok", "No habits yet"),
-                            text: L("Her gün yapmak istediğin bir şey ekle; yaptığın günler burada dolar.",
-                                    "Add something you want to do every day; the days you do it fill in here."),
-                            button: L("Alışkanlık ekle…", "Add a habit…")) { sheets.habit = .new }
+                Text(L("Spor, yürüyüş, kitap… her gün yapmak istediğin bir şey ekle; yaptığın günler burada dolar.",
+                       "Sport, a walk, a book… add something you want to do every day; the days you do it fill in here."))
+                    .font(Theme.small).foregroundStyle(Theme.textMuted)
+                    .padding(.horizontal, Theme.formInset)
             } else {
                 // One card a habit: today's line on top, its year under it. A wide window sets them side by side,
                 // as many as fit a whole year; a narrow one stacks them and shows fewer weeks.

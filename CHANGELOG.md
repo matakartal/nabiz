@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- **Tools in Komuta:** a "Tools" group in the sidebar holds the tools you pin (Pomodoro, Keep awake, Screenshot and
-  Clipboard at first), each run with one click and showing its time left while on, and "All tools" opens every tool from
-  the menu bar's grid in groups (focus and time, screen, text, the Mac, developer) with what each does; right-click one
-  to pin or unpin it, and the sidebar's search finds and runs tools too.
+- **Tools in Komuta:** a "Tools" row in the sidebar, under To-dos, opens every tool from the menu bar's grid in groups
+  (focus and time, screen, text, the Mac, developer) with what each does and its choices under it; the sidebar's
+  search finds and runs tools too.
+- **Habits move into Health:** Komuta's Health page shows your habits, each with its year of days, beside screen
+  time, sleep, water and weight; the sidebar shows how many are done today beside Health.
 - **Komuta, one window for everything:** your day, your Mac, your companies and the AI chat in one window on the
   same shell as Settings. The overview opens with four numbers (the Mac, habits, today's calendar, your companies),
   "Needs you" with its one-tap fixes, and life, companies, the Mac, money, AI and projects side by side — as many

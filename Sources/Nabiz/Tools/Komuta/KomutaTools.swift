@@ -2,24 +2,9 @@
 import AppKit
 import SwiftUI
 
-/// Komuta's tools: the menu bar's tool grid as a page, in groups, and the ones you pin in the sidebar under "Tools",
-/// where a timer or a recording shows how long it has left.
+/// Komuta's tools: the menu bar's tool grid as a page, in groups, one row in the sidebar under To-dos.
 @MainActor
 enum KomutaTools {
-    /// The tools pinned to the sidebar, in their order, kept as raw values.
-    static let pinnedKey = "komutaPinnedTools"
-    static let defaultPinned = "pomodoro,keepAwake,screenshot,clipboard"
-
-    static func pinned(_ raw: String) -> [ToolKind] {
-        raw.split(separator: ",").compactMap { ToolKind(rawValue: String($0)) }
-    }
-
-    static func togglePin(_ kind: ToolKind) {
-        var list = pinned(UserDefaults.standard.string(forKey: pinnedKey) ?? defaultPinned)
-        if let index = list.firstIndex(of: kind) { list.remove(at: index) } else { list.append(kind) }
-        UserDefaults.standard.set(list.map(\.rawValue).joined(separator: ","), forKey: pinnedKey)
-    }
-
     /// Tools that ask "how long" or "which" first: their choices open under the tool rather than running it.
     static let withChoices: Set<ToolKind> = [.keepAwake, .timer, .pomodoro, .focus, .screenshot, .sleepTimer]
 
@@ -74,7 +59,7 @@ enum KomutaTools {
     }
 }
 
-/// Which tool's choices are open; the sidebar sets it when a pinned tool asks first.
+/// Which tool's choices are open; the sidebar's search sets it when a tool it runs asks first.
 @MainActor
 @Observable
 final class KomutaToolsState {
@@ -85,7 +70,6 @@ final class KomutaToolsState {
 /// Every tool in groups: a click runs it, or opens its choices under it; a tool that is on is lit, with how long is left.
 struct KomutaToolsPage: View {
     let state: KomutaState
-    @AppStorage(KomutaTools.pinnedKey) private var pinnedRaw = KomutaTools.defaultPinned
     @AppStorage(Prefs.hiddenTools) private var hidden = ""
     private let toolbox = Toolbox.shared
     private let model = KomutaToolsState.shared
@@ -100,14 +84,12 @@ struct KomutaToolsPage: View {
                     ForEach(group.tools.filter { !hiddenSet.contains($0.rawValue) }, id: \.self) { kind in
                         KomutaToolRow(kind: kind, detail: toolbox.detail(kind), active: toolbox.isActive(kind),
                                       enabled: toolbox.isEnabled(kind), busy: toolbox.isBusy(kind),
-                                      open: model.choices == kind, pinned: KomutaTools.pinned(pinnedRaw).contains(kind)) {
+                                      open: model.choices == kind) {
                             if KomutaTools.withChoices.contains(kind) {
                                 withAnimation(.easeOut(duration: 0.15)) { model.choices = model.choices == kind ? nil : kind }
                             } else {
                                 KomutaTools.open(kind, state: state)
                             }
-                        } pin: {
-                            KomutaTools.togglePin(kind)
                         }
                         if model.choices == kind {
                             KomutaToolChoices(kind: kind) { model.choices = nil }
@@ -129,9 +111,7 @@ private struct KomutaToolRow: View {
     let enabled: Bool
     let busy: Bool
     let open: Bool
-    let pinned: Bool
     let action: () -> Void
-    let pin: () -> Void
     @State private var hovering = false
 
     var body: some View {
@@ -177,10 +157,6 @@ private struct KomutaToolRow: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.45)
         .onHover { hovering = $0 }
-        .contextMenu {
-            Button(pinned ? L("Kenar çubuğundan kaldır", "Unpin from the sidebar") : L("Kenar çubuğuna sabitle", "Pin to the sidebar"),
-                   systemImage: pinned ? "pin.slash" : "pin", action: pin)
-        }
         .accessibilityElement(children: .combine)
         .accessibilityValue(detail ?? "")
     }
