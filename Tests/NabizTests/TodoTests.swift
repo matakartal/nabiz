@@ -36,6 +36,12 @@ struct TodoTests {
         #expect(allDay.title == "Taxes" && !allDay.timed && allDay.priority == .medium && allDay.due == day(12, 31))
     }
 
+    /// A date in other digits (Arabic-Indic, say) is left as text instead of stopping the app.
+    @Test func otherDigitsAreNotADate() {
+        let meta = TodoMeta.parse("x 📅 ٢٠٢٦-١٢-٠١", calendar: calendar)
+        #expect(meta.due == nil)
+    }
+
     @Test func findsTheChecklistLines() {
         let note = Note(text: "# List\n- [ ] one 📅 2026-12-01\n  * [x] two\nplain\n- [] not one")
         let todos = note.text.components(separatedBy: "\n").enumerated().compactMap { NoteTodo(note: note, line: $0.offset, text: $0.element) }

@@ -316,6 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NoteStore.shared.saveNow()
         ClipboardHistory.shared.saveNow()
         AIChatStore.shared.saveNow()
+        ReadingMarkStore.shared.saveNow()
         if CompanyStore.started { CompanyStore.shared.saveNow() }
         if LifeStore.started { LifeStore.shared.saveNow() }
         FocusMode.shared.stop()

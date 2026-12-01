@@ -62,12 +62,14 @@ final class ReaderState {
         guard let previous = back.popLast() else { return }
         forward.append(content)
         content = previous
+        selection = nil
     }
 
     func goForward() {
         guard let next = forward.popLast() else { return }
         back.append(content)
         content = next
+        selection = nil
     }
 }
 
@@ -700,6 +702,8 @@ private struct ReaderPage: View {
             .modifier(TellsScrolling())
             .onChange(of: pageKey) {
                 rail.visible = nil
+                // A verse the rail went to is for that visit; coming back later opens where you left off.
+                rail.jump = nil
                 // A page opening at a verse scrolls there itself; SwiftUI going to the top as well would undo it.
                 if !opensAtVerse { proxy.scrollTo(pageKey, anchor: .top) }
             }

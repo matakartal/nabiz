@@ -58,7 +58,20 @@ final class KomutaCalendarModel {
         anchor = calendar.date(byAdding: unit, value: direction, to: anchor) ?? anchor
     }
 
-    func goToday() { anchor = calendar.startOfDay(for: Date()) }
+    func goToday() {
+        anchor = calendar.startOfDay(for: Date())
+        today = anchor
+    }
+
+    /// The day it was when the view was last on today: the app runs for days, so a calendar left on today follows
+    /// the date (one moved to another day on purpose stays there).
+    @ObservationIgnored private var today = Calendar.current.startOfDay(for: Date())
+
+    func followToday() {
+        let now = calendar.startOfDay(for: Date())
+        guard anchor == today, now != today else { return }
+        goToday()
+    }
 
     func open(_ day: Date, as mode: CalendarMode) {
         anchor = calendar.startOfDay(for: day)
@@ -300,6 +313,7 @@ struct KomutaCalendarPage: View {
             }
         }
         .onGeometryChange(for: Room.self) { $0.size.width >= 980 ? .wide : $0.size.width >= 640 ? .medium : .narrow } action: { room = $0 }
+        .onAppear { model.followToday() }
         // Read at once (not in a task) so a moved event is in its new place in the same frame its drag lets go.
         .onAppear { load() }
         .onChange(of: loadKey) { load() }

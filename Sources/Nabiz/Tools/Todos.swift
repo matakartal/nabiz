@@ -34,7 +34,7 @@ struct TodoMeta: Equatable, Sendable {
     var timed = false
     var priority = TodoPriority.none
 
-    private static let datePattern = try? NSRegularExpression(pattern: #"\s*📅\s*(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}):(\d{2}))?"#)
+    private static let datePattern = try? NSRegularExpression(pattern: #"\s*📅\s*([0-9]{4}-[0-9]{2}-[0-9]{2})(?:\s+([0-9]{1,2}):([0-9]{2}))?"#)
 
     static func parse(_ body: String, calendar: Calendar = .current) -> TodoMeta {
         var text = body
