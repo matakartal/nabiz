@@ -423,8 +423,6 @@ struct ReaderTextView: NSViewRepresentable {
     var onNote: (@MainActor (UUID) -> Void)?
     /// Bookmarked verses, shown at their numbers.
     var bookmarks: Set<ReaderVerse> = []
-    /// The verse being read aloud: marked and kept in sight.
-    var speaking: ReaderVerse?
     /// Whether the page has a selection; when it goes, the text lets go of it too (the bar's ×, a mark made).
     var selected = false
     /// Bumped when the text has laid itself out at a new width, so SwiftUI takes its new height.
@@ -531,7 +529,6 @@ struct ReaderTextView: NSViewRepresentable {
             }
             if let keep, view.pendingTarget == nil { view.pendingTarget = keep }
         }
-        view.speak(speaking)
         if coordinator.selected, !selected, view.selectedRange().length > 0 {
             view.setSelectedRange(NSRange(location: view.selectedRange().location, length: 0))
         }
@@ -688,32 +685,6 @@ final class ReaderNSTextView: NSTextView {
         }
     }
 
-    // MARK: Reading aloud
-
-    private var spoken: [NSRange] = []
-
-    /// Marks the verse being read aloud (without touching the text) and scrolls it into sight when it isn't.
-    func speak(_ verse: ReaderVerse?) {
-        guard let layoutManager else { return }
-        let ranges = verse.flatMap { page.span(chapter: $0.chapter, verse: $0.verse) }.map { [$0.words] + ($0.arabic.map { [$0] } ?? []) } ?? []
-        guard ranges != spoken else { return }
-        for range in spoken where NSMaxRange(range) <= (string as NSString).length {
-            layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: range)
-        }
-        spoken = ranges
-        for range in ranges {
-            layoutManager.addTemporaryAttribute(.backgroundColor, value: NSColor(Theme.hover), forCharacterRange: range)
-        }
-        guard let first = ranges.min(by: { $0.location < $1.location }), let container = textContainer else { return }
-        let glyphs = layoutManager.glyphRange(forCharacterRange: first, actualCharacterRange: nil)
-        let rect = layoutManager.boundingRect(forGlyphRange: glyphs, in: container)
-        let visible = visibleRect
-        if rect.minY < visible.minY || rect.minY > visible.maxY - min(rect.height, visible.height / 3) {
-            // Brought up to a third of the way down, so the next lines are in sight too.
-            _ = scrollToVisible(NSRect(x: 0, y: rect.minY - visible.height / 3, width: 1, height: visible.height))
-        }
-    }
-
     // MARK: Selection
 
     /// What is selected now, read off the page.
@@ -764,7 +735,6 @@ final class ReaderNSTextView: NSTextView {
             ReaderMenuItem(L("Altını çiz", "Underline"), symbol: "underline") { [weak self] in self?.onAction?(.underline) },
             ReaderMenuItem(L("Not ekle…", "Add a note…"), symbol: "square.and.pencil") { [weak self] in self?.onAction?(.note) },
             ReaderMenuItem(L("Yer imi ekle ya da kaldır", "Add or remove a bookmark"), symbol: "bookmark") { [weak self] in self?.onAction?(.bookmark) },
-            ReaderMenuItem(L("Buradan sesli oku", "Read aloud from here"), symbol: "speaker.wave.2") { [weak self] in self?.onAction?(.listen) },
         ]
         if marked {
             items.append(ReaderMenuItem(L("İşareti kaldır", "Remove the mark"), symbol: "eraser") { [weak self] in self?.onAction?(.clear) })
@@ -859,7 +829,7 @@ final class ReaderNSTextView: NSTextView {
 
 /// What you can do with what is selected on a reading page.
 enum ReaderAction: Equatable {
-    case underline, note, clear, copy, bookmark, listen, deselect
+    case underline, note, clear, copy, bookmark, deselect
     case highlight(MarkerColor)
     /// Takes the highlight (false) or the underline (true) off what is selected.
     case unmark(underline: Bool)

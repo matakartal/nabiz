@@ -242,13 +242,4 @@ struct ReadingMarksTests {
         old.color = nil
         #expect(old.placed(in: quran, reading: .quranTR)?.color == .yellow)
     }
-
-    @Test func readingAloudGoesVerseByVerseFromWhereYouAre() throws {
-        let quran = try book([("Fâtiha", ["a", "b"]), ("Bakara", ["c", "d", "e"])])
-        let sections = quran.chapters.indices.map { ReaderSection(chapter: $0, verses: quran.chapters[$0].verses) }
-        let lines = ReaderSpeech.lines(sections, from: ReaderVerse(chapter: 1, verse: 2), original: nil, family: .quran)
-        #expect(lines.map(\.text) == ["d", "e"])
-        #expect(lines.first?.verse == ReaderVerse(chapter: 1, verse: 2))
-        #expect(ReaderSpeech.lines(sections, from: nil, original: nil, family: .quran).count == 5)
-    }
 }

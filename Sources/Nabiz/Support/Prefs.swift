@@ -113,10 +113,6 @@ enum Prefs {
     static let readingFont = "readingFont"
     /// More room between lines on the reading page.
     static let readingRoomy = "readingRoomy"
-    /// How fast the reading is read aloud: 0 slower, 1 normal, 2 faster.
-    static let readingSpeechRate = "readingSpeechRate"
-    /// Reading aloud reads the Arabic too, before each verse's translation.
-    static let readingSpeakArabic = "readingSpeakArabic"
     /// The reading page alone: Komuta's and the reader's sidebars out of the way.
     static let readingFocus = "readingFocus"
     /// The weather's city (JSON of `WeatherStore.Place`); empty: found from the time zone.
@@ -412,7 +408,7 @@ enum Prefs {
             showAdvice: true, showSimulators: true, showPorts: true, showProjects: true, projectCount: 5, showDocker: true,
             devEditor: "", devAgent: "claude", notaryWatch: true, notaryProfile: "", devStaleDays: 30,
             "expanded.projects": true, "expanded.docker": true, showDisplays: true, brightnessKeys: false,
-            menuBarHider: false, menuBarHiderDelay: 10, showApps: true, showCurrency: true, showWeather: true, showQuote: false, quoteSources: "world", footerOff: "", footerRotate: true, footerSeconds: 6, footerCities: "", readingRemind: false, readingRemindHour: 20, showHabits: true, habitRemind: false, habitRemindHour: 21, readingOriginal: false, readingTextSize: 2, readingFont: "system", readingRoomy: false, readingSpeechRate: 1, readingSpeakArabic: false, readingFocus: false, barWeather: false, weatherUnit: "system", weatherDetails: false, "expanded.weather": false, showTools: true, showAI: true,
+            menuBarHider: false, menuBarHiderDelay: 10, showApps: true, showCurrency: true, showWeather: true, showQuote: false, quoteSources: "world", footerOff: "", footerRotate: true, footerSeconds: 6, footerCities: "", readingRemind: false, readingRemindHour: 20, showHabits: true, habitRemind: false, habitRemindHour: 21, readingOriginal: false, readingTextSize: 2, readingFont: "system", readingRoomy: false, readingFocus: false, barWeather: false, weatherUnit: "system", weatherDetails: false, "expanded.weather": false, showTools: true, showAI: true,
             "ai.claude": false, "ai.codex": false, "ai.gemini": false, "ai.grok": false,
             memoryAppCount: 5, cpuAppCount: 3,
             baseCurrency: defaultBaseCurrency, watchedCurrencies: "USD,EUR,GBP", aiBarAccount: AIFeatured.tightest,

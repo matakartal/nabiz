@@ -14,7 +14,7 @@ struct ReaderNoteEdit: Identifiable {
 }
 
 /// The bar under a reading page while something is selected: what is selected, the highlighter colours, underline, a
-/// note, a bookmark, reading aloud, copy and the AI. What the selection already has shows as on, and turning it on
+/// note, a bookmark, copy and the AI. What the selection already has shows as on, and turning it on
 /// again takes it off.
 struct ReaderSelectionBar: View {
     /// Where the selection is ("Bakara 255–257").
@@ -99,7 +99,6 @@ struct ReaderSelectionBar: View {
              help: bookmarked ? L("Yer imini kaldır (⌘D)", "Remove the bookmark (⌘D)") : L("Yer imi ekle (⌘D)", "Bookmark (⌘D)")) {
             perform(.bookmark)
         }
-        tool("speaker.wave.2", on: false, help: L("Buradan sesli oku", "Read aloud from here")) { perform(.listen) }
         tool("doc.on.doc", on: false, help: L("Yeriyle kopyala", "Copy with its place")) { perform(.copy) }
     }
 
