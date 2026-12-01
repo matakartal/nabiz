@@ -423,6 +423,8 @@ struct ReaderTextView: NSViewRepresentable {
     var bookmarks: Set<ReaderVerse> = []
     /// The verse being read aloud: marked and kept in sight.
     var speaking: ReaderVerse?
+    /// Whether the page has a selection; when it goes, the text lets go of it too (the bar's ×, a mark made).
+    var selected = false
     /// Bumped when the text has laid itself out at a new width, so SwiftUI takes its new height.
     @State private var relayout = 0
 
@@ -449,6 +451,7 @@ struct ReaderTextView: NSViewRepresentable {
     final class Coordinator {
         var input: Input?
         var jump: ReaderScrollTarget?
+        var selected = false
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -473,6 +476,8 @@ struct ReaderTextView: NSViewRepresentable {
         view.layoutManager?.allowsNonContiguousLayout = true
         // Verse numbers keep their own look; only the pointer says they can be clicked.
         view.linkTextAttributes = [.cursor: NSCursor.pointingHand]
+        // What is selected shows clearly in the accent, not the system's faint grey-blue.
+        view.selectedTextAttributes = [.backgroundColor: NSColor(Theme.accent).withAlphaComponent(0.3)]
         view.pendingTarget = jump ?? resume
         return view
     }
@@ -520,6 +525,10 @@ struct ReaderTextView: NSViewRepresentable {
             if let keep, view.pendingTarget == nil { view.pendingTarget = keep }
         }
         view.speak(speaking)
+        if coordinator.selected, !selected, view.selectedRange().length > 0 {
+            view.setSelectedRange(NSRange(location: view.selectedRange().location, length: 0))
+        }
+        coordinator.selected = selected
         if jump != coordinator.jump {
             coordinator.jump = jump
             if let jump { view.pendingTarget = jump }
@@ -835,8 +844,10 @@ final class ReaderNSTextView: NSTextView {
 
 /// What you can do with what is selected on a reading page.
 enum ReaderAction: Equatable {
-    case underline, note, clear, copy, bookmark, listen
+    case underline, note, clear, copy, bookmark, listen, deselect
     case highlight(MarkerColor)
+    /// Takes the highlight (false) or the underline (true) off what is selected.
+    case unmark(underline: Bool)
     case ask(ReaderAITask)
 }
 

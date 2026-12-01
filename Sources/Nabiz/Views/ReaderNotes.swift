@@ -13,101 +13,138 @@ struct ReaderNoteEdit: Identifiable {
     var text: String
 }
 
-/// The bar under a reading page while something is selected: highlight, underline, a note, the AI, copy.
+/// The bar under a reading page while something is selected: what is selected, the highlighter colours, underline, a
+/// note, a bookmark, reading aloud, copy and the AI. What the selection already has shows as on, and turning it on
+/// again takes it off.
 struct ReaderSelectionBar: View {
-    let selection: ReaderSelection
-    /// Some of it is marked already, so it can be cleared.
-    let marked: Bool
+    /// Where the selection is ("Bakara 255–257").
+    let label: String
+    /// The colour it's highlighted in, if it is.
+    let colour: MarkerColor?
+    let underlined: Bool
+    let bookmarked: Bool
+    let noted: Bool
     let perform: (ReaderAction) -> Void
 
     var body: some View {
-        // Whatever fits the page: with words, then icons only, then icons on two rows.
+        // Whatever fits the page: in one row, or the tools on two.
         ViewThatFits(in: .horizontal) {
-            capsule { HStack(spacing: Theme.Spacing.xs) { colours; actions(labels: true); ai(label: true) } }
-            capsule { HStack(spacing: Theme.Spacing.xs) { colours; actions(labels: false); ai(label: false) } }
-            capsule {
-                VStack(spacing: Theme.Spacing.xs) {
-                    HStack(spacing: Theme.Spacing.xs) { colours; ai(label: false) }
-                    HStack(spacing: Theme.Spacing.xs) { actions(labels: false) }
+            card { HStack(spacing: Theme.Spacing.xs) { colours; divider; tools; divider; ai } }
+            card {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    HStack(spacing: Theme.Spacing.xs) { colours; divider; ai }
+                    HStack(spacing: Theme.Spacing.xs) { tools }
                 }
             }
         }
         .padding(.horizontal, Theme.Spacing.m)
     }
 
-    /// A floating control over the text, so it stands off it like a menu does: raised, outlined, a soft shadow.
-    private func capsule(@ViewBuilder _ content: () -> some View) -> some View {
-        content()
-            .fixedSize()
-            .padding(.horizontal, Theme.Spacing.s)
-            .padding(.vertical, Theme.Spacing.xs)
-            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.textMuted.opacity(0.35)) }
-            .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+    /// A floating card over the text: what is selected on top, the tools under it.
+    private func card(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            HStack(spacing: Theme.Spacing.s) {
+                Image(systemName: "text.cursor").font(Theme.small).foregroundStyle(Theme.accent)
+                Text(verbatim: label).font(Theme.smallStrong).foregroundStyle(Theme.text).lineLimit(1)
+                Text(L("seçili", "selected")).font(Theme.small).foregroundStyle(Theme.textMuted).fixedSize()
+                Spacer(minLength: Theme.Spacing.s)
+                BarButton(symbol: "xmark", help: L("Seçimi bırak (Esc)", "Deselect (Esc)")) { perform(.deselect) }
+            }
+            .padding(.leading, Theme.Spacing.s)
+            content().fixedSize()
+        }
+        .padding(Theme.Spacing.s)
+        .fixedSize()
+        .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.textMuted.opacity(0.35)) }
+        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
     }
 
-    /// One dot per highlighter colour; ⌘Y uses the last one.
+    private var divider: some View { Rectangle().fill(Theme.hairline).frame(width: 1, height: 18) }
+
+    /// One dot per highlighter colour; the one it's painted in has a ring and a tick, and takes it off.
     private var colours: some View {
         HStack(spacing: Theme.Spacing.xs) {
-            Image(systemName: "highlighter").font(Theme.body).foregroundStyle(Theme.textMuted)
-            ForEach(MarkerColor.allCases, id: \.self) { colour in
-                Button { perform(.highlight(colour)) } label: {
-                    Circle().fill(Theme.marker(colour)).overlay { Circle().strokeBorder(Theme.textMuted.opacity(0.4)) }
+            ForEach(MarkerColor.allCases, id: \.self) { item in
+                let on = colour == item
+                ReaderToolButton(help: on ? L("İşareti kaldır", "Remove the highlight")
+                                     : item == MarkerColor.last ? L("\(item.title) ile işaretle (⌘Y)", "Highlight \(item.title.lowercased()) (⌘Y)")
+                                     : L("\(item.title) ile işaretle", "Highlight \(item.title.lowercased())"),
+                                 active: false) {
+                    perform(on ? .unmark(underline: false) : .highlight(item))
+                } label: {
+                    Circle().fill(Theme.marker(item))
+                        .overlay { Circle().strokeBorder(on ? Theme.accent : Theme.textMuted.opacity(0.4), lineWidth: on ? 2 : 1) }
+                        .overlay {
+                            if on { Image(systemName: "checkmark").font(Theme.smallStrong).imageScale(.small).foregroundStyle(Theme.text) }
+                        }
                         .frame(width: 16, height: 16)
                 }
-                .buttonStyle(.plain)
-                .help(colour == MarkerColor.last ? L("\(colour.title) ile işaretle (⌘Y)", "Highlight \(colour.title.lowercased()) (⌘Y)")
-                                                 : L("\(colour.title) ile işaretle", "Highlight \(colour.title.lowercased())"))
-                .accessibilityLabel(colour.title)
+                .accessibilityLabel(item.title)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(.horizontal, Theme.Spacing.s)
     }
 
     @ViewBuilder
-    private func actions(labels: Bool) -> some View {
-        item(labels ? L("Altını çiz", "Underline") : nil, "underline", help: L("Altını çiz (⌘U)", "Underline (⌘U)")) { perform(.underline) }
-        item(labels ? L("Not", "Note") : nil, "square.and.pencil", help: L("Not ekle", "Add a note")) { perform(.note) }
-        item(nil, "bookmark", help: L("Yer imi ekle ya da kaldır (⌘D)", "Add or remove a bookmark (⌘D)")) { perform(.bookmark) }
-        item(nil, "speaker.wave.2", help: L("Buradan sesli oku", "Read aloud from here")) { perform(.listen) }
-        if marked {
-            item(labels ? L("Kaldır", "Remove") : nil, "eraser", help: L("İşareti kaldır", "Remove the mark")) { perform(.clear) }
+    private var tools: some View {
+        tool("underline", on: underlined, help: underlined ? L("Alt çizgiyi kaldır", "Remove the underline") : L("Altını çiz (⌘U)", "Underline (⌘U)")) {
+            perform(underlined ? .unmark(underline: true) : .underline)
         }
-        item(nil, "doc.on.doc", help: L("Yeriyle kopyala", "Copy with its place")) { perform(.copy) }
+        tool(noted ? "note.text" : "square.and.pencil", on: noted, help: noted ? L("Notu düzenle", "Edit the note") : L("Not ekle", "Add a note")) {
+            perform(.note)
+        }
+        tool(bookmarked ? "bookmark.fill" : "bookmark", on: bookmarked,
+             help: bookmarked ? L("Yer imini kaldır (⌘D)", "Remove the bookmark (⌘D)") : L("Yer imi ekle (⌘D)", "Bookmark (⌘D)")) {
+            perform(.bookmark)
+        }
+        tool("speaker.wave.2", on: false, help: L("Buradan sesli oku", "Read aloud from here")) { perform(.listen) }
+        tool("doc.on.doc", on: false, help: L("Yeriyle kopyala", "Copy with its place")) { perform(.copy) }
     }
 
-    private func ai(label: Bool) -> some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            Rectangle().fill(Theme.hairline).frame(width: 1, height: 18)
-            Menu {
-                ForEach(ReaderAITask.forSelection, id: \.self) { task in
-                    Button(task.title, systemImage: task.symbol) { perform(.ask(task)) }
-                }
-            } label: {
-                if label {
-                    Label(L("AI'ya sor", "Ask AI"), systemImage: "sparkles").font(Theme.body)
-                } else {
-                    Image(systemName: "sparkles").font(Theme.body)
-                }
+    private func tool(_ symbol: String, on: Bool, help: String, action: @escaping () -> Void) -> some View {
+        ReaderToolButton(help: help, active: on, action: action) {
+            Image(systemName: symbol).font(Theme.body).foregroundStyle(on ? Theme.accent : Theme.text)
+        }
+    }
+
+    private var ai: some View {
+        Menu {
+            ForEach(ReaderAITask.forSelection, id: \.self) { task in
+                Button(task.title, systemImage: task.symbol) { perform(.ask(task)) }
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .padding(.horizontal, Theme.Spacing.s)
-            .help(L("Seçtiğini sağdaki AI ile konuş", "Talk about it with the AI on the right"))
-            .accessibilityLabel(L("AI'ya sor", "Ask AI"))
+        } label: {
+            Label(L("AI'ya sor", "Ask AI"), systemImage: "sparkles").font(Theme.body)
         }
-    }
-
-    private func item(_ title: String?, _ symbol: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            if let title { Label(title, systemImage: symbol).font(Theme.body).fixedSize() } else { Image(systemName: symbol).font(Theme.body) }
-        }
-        .buttonStyle(.borderless)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
         .padding(.horizontal, Theme.Spacing.s)
-        .padding(.vertical, Theme.Spacing.xs)
+        .help(L("Seçtiğini sağdaki AI ile konuş", "Talk about it with the AI on the right"))
+    }
+}
+
+/// A button in the selection bar: a soft fill under the pointer, and a tinted one while it's on.
+struct ReaderToolButton<Content: View>: View {
+    let help: String
+    let active: Bool
+    let action: () -> Void
+    @ViewBuilder let label: () -> Content
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            label()
+                .frame(width: 28, height: 26)
+                .background(active ? Theme.accent.opacity(0.18) : hovering ? Theme.hover : .clear,
+                            in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
         .help(help)
         .accessibilityLabel(help)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 

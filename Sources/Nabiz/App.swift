@@ -865,6 +865,11 @@ enum Snapshot {
             }
             // `--reader-chat`: the AI on the right, open.
             if args.contains("--reader-chat") { ReaderChat.shared.open = true }
+            // `--reader-bar`: verse 255 selected, with the bar under the page.
+            if args.contains("--reader-bar") {
+                state.selection = ReaderSelection(range: NSRange(location: 0, length: 1), start: (1, 255, nil), end: (1, 255, nil),
+                                                  quote: "Allah", verses: [(1, 255)])
+            }
             await ReadingStore.shared.refresh()
             // `--find "words"`: the sidebar searching them (chapter names and verses).
             if let words = value(after: "--find") {

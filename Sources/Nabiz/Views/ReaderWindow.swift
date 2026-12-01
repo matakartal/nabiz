@@ -734,7 +734,13 @@ private struct ReaderPage: View {
         }
         .overlay(alignment: .bottom) {
             if let selection = state.selection, family != nil, book != nil {
-                ReaderSelectionBar(selection: selection, marked: !touchedMarks(selection).isEmpty) { perform($0) }
+                let touched = touchedMarks(selection)
+                ReaderSelectionBar(label: book.map { ReadingMark.label(from: (selection.start.chapter, selection.start.verse),
+                                                                       to: (selection.end.chapter, selection.end.verse), in: $0) } ?? "",
+                                   colour: touched.first { $0.style == .highlight }.map { $0.color ?? .yellow },
+                                   underlined: touched.contains { $0.style == .underline },
+                                   bookmarked: bookmarkVerses.contains(ReaderVerse(chapter: selection.start.chapter, verse: selection.start.verse)),
+                                   noted: touched.contains(where: \.hasNote)) { perform($0) }
                     .padding(.bottom, Theme.Spacing.l)
                     .transition(.opacity)
             }
@@ -829,7 +835,7 @@ private struct ReaderPage: View {
                                                     verses: chapter.verses.filter { (from...to).contains($0.n) })],
                            highlight: ReaderHighlight(chapter: index, verses: ref.verses), original: original, size: size,
                            marks: placedMarks, onSelect: { state.selection = $0 }, onAction: { perform($0) }, onNote: { editNote($0) },
-                           bookmarks: bookmarkVerses, speaking: ReaderSpeech.shared.current)
+                           bookmarks: bookmarkVerses, speaking: ReaderSpeech.shared.current, selected: state.selection != nil)
         } else if books.isInstalled(id.reading) {
             ProgressView().controlSize(.small)
         } else {
@@ -852,7 +858,7 @@ private struct ReaderPage: View {
                                state.top = ReaderVerse(chapter: $0.chapter, verse: $0.verse)
                            },
                            marks: placedMarks, onSelect: { state.selection = $0 }, onAction: { perform($0) }, onNote: { editNote($0) },
-                           bookmarks: bookmarkVerses, speaking: ReaderSpeech.shared.current)
+                           bookmarks: bookmarkVerses, speaking: ReaderSpeech.shared.current, selected: state.selection != nil)
                 .onAppear {
                     // Opening a chapter makes it the place to come back to, unless you were further on in it already.
                     if ReaderPlace.place(id, in: book)?.chapter != index {
@@ -931,7 +937,7 @@ private struct ReaderPage: View {
                                    state.top = ReaderVerse(chapter: $0.chapter, verse: $0.verse)
                                },
                                marks: placedMarks, onSelect: { state.selection = $0 }, onAction: { perform($0) }, onNote: { editNote($0) },
-                           bookmarks: bookmarkVerses, speaking: ReaderSpeech.shared.current)
+                           bookmarks: bookmarkVerses, speaking: ReaderSpeech.shared.current, selected: state.selection != nil)
                     .padding(.top, Theme.Spacing.xl + 4)
                 ChipButton(chip: StarterChip(title: reading.readToday(current) ? L("Bunu da okudum", "Done with this one too")
                                                                               : L("Bugünkünü okudum", "I've read today's"),
@@ -1046,6 +1052,12 @@ private struct ReaderPage: View {
             state.selection = nil
         case .clear:
             store.clearStyle(Set(touchedMarks(selection).filter { $0.style != nil }.map(\.id)))
+            state.selection = nil
+        case .unmark(let underline):
+            let style: ReadingMark.Style = underline ? .underline : .highlight
+            store.clearStyle(Set(touchedMarks(selection).filter { $0.style == style }.map(\.id)))
+            state.selection = nil
+        case .deselect:
             state.selection = nil
         case .note:
             let label = ReadingMark.label(from: (selection.start.chapter, selection.start.verse), to: (selection.end.chapter, selection.end.verse), in: book)
