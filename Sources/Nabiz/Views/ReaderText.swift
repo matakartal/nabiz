@@ -652,13 +652,22 @@ final class ReaderNSTextView: NSTextView {
     /// A read-only page never scrolls itself to its selection (replacing the text after a mark would jump to it).
     override func scrollRangeToVisible(_ range: NSRange) {}
 
+    /// Posted by the reading page whenever SwiftUI scrolls it: its scroll view doesn't tell its clip view's moves.
+    static let pageScrolled = Notification.Name("NabizReaderPageScrolled")
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let observedClip { NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: observedClip) }
+        let center = NotificationCenter.default
+        for name in [NSView.boundsDidChangeNotification, NSScrollView.didLiveScrollNotification, Self.pageScrolled] {
+            center.removeObserver(self, name: name, object: nil)
+        }
         observedClip = nil
-        guard window != nil, let clip = enclosingScrollView?.contentView else { return }
+        guard window != nil, let scroller = enclosingScrollView else { return }
+        let clip = scroller.contentView
         clip.postsBoundsChangedNotifications = true
-        NotificationCenter.default.addObserver(self, selector: #selector(clipMoved), name: NSView.boundsDidChangeNotification, object: clip)
+        center.addObserver(self, selector: #selector(clipMoved), name: NSView.boundsDidChangeNotification, object: clip)
+        center.addObserver(self, selector: #selector(clipMoved), name: NSScrollView.didLiveScrollNotification, object: scroller)
+        center.addObserver(self, selector: #selector(clipMoved), name: Self.pageScrolled, object: nil)
         observedClip = clip
         scrollToPendingTarget()
     }

@@ -697,6 +697,7 @@ private struct ReaderPage: View {
             }
             // The rail beside the verses stands in for the scroll bar; two of them would disagree.
             .scrollIndicators(railVerses.count > 1 ? .hidden : .automatic)
+            .modifier(TellsScrolling())
             .onChange(of: pageKey) {
                 rail.visible = nil
                 // A page opening at a verse scrolls there itself; SwiftUI going to the top as well would undo it.
@@ -1198,6 +1199,19 @@ struct BookDownloadButton: View {
                 Text(verbatim: problem).font(Theme.small).foregroundStyle(Theme.warning.mark)
                 Button(L("Tekrar dene", "Try again")) { store.download(id) }
             }
+        }
+    }
+}
+
+/// Tells the page's text each time SwiftUI scrolls it, so the rail and the place to come back to keep up.
+private struct TellsScrolling: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, _ in
+                NotificationCenter.default.post(name: ReaderNSTextView.pageScrolled, object: nil)
+            }
+        } else {
+            content
         }
     }
 }
