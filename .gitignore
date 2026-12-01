@@ -3,3 +3,6 @@ build/
 .DS_Store
 .swiftpm/
 build.local
+
+# Claude project notebook (local)
+.claude/defter.json
