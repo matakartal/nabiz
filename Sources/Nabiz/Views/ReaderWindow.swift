@@ -695,9 +695,10 @@ private struct ReaderPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id(pageKey)
             }
-            .scrollIndicators(.automatic)
+            // The rail beside the verses stands in for the scroll bar; two of them would disagree.
+            .scrollIndicators(railVerses.count > 1 ? .hidden : .automatic)
             .onChange(of: pageKey) {
-                rail.current = nil
+                rail.visible = nil
                 // A page opening at a verse scrolls there itself; SwiftUI going to the top as well would undo it.
                 if !opensAtVerse { proxy.scrollTo(pageKey, anchor: .top) }
             }
@@ -831,7 +832,7 @@ private struct ReaderPage: View {
                            onTopVerse: {
                                state.remember(id, chapter: $0.chapter, verse: $0.verse, in: book)
                            },
-                           onVisible: { rail.current = $0 },
+                           onVisible: { rail.visible = $0 },
                            marks: placedMarks, onSelect: { state.selection = $0 }, onAction: { perform($0) }, onNote: { editNote($0) },
                            bookmarks: bookmarkVerses, selected: state.selection != nil)
                 .onAppear {
@@ -910,7 +911,7 @@ private struct ReaderPage: View {
                                onTopVerse: {
                                    ReaderPlace.rememberToday(current, day: day, chapter: $0.chapter, verse: $0.verse, in: book)
                                },
-                               onVisible: { rail.current = $0 },
+                               onVisible: { rail.visible = $0 },
                                marks: placedMarks, onSelect: { state.selection = $0 }, onAction: { perform($0) }, onNote: { editNote($0) },
                            bookmarks: bookmarkVerses, selected: state.selection != nil)
                     .padding(.top, Theme.Spacing.xl + 4)

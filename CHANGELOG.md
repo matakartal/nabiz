@@ -3,8 +3,9 @@
 ## Unreleased
 
 - **A line of verses beside the page:** while reading a chapter or today's reading, a thin line for each verse runs
-  down the page's left edge; the verse you're on is long and bright, marked or bookmarked ones are in the accent.
-  Point at it to see the verse's name, click or drag along it to go there.
+  down the page's left edge in place of the scroll bar; the verses in the window are bright (the one at the top
+  longest) and move along as you scroll, marked or bookmarked ones are in the accent. Point at it to see the verse's
+  name, click or drag along it to go there.
 
 ## 1.16.0
 
