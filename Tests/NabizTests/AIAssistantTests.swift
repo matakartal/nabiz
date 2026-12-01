@@ -322,6 +322,18 @@ struct AIAssistantTests {
         #expect(off.contains("--disable-web-search"))
     }
 
+    @Test func grokGetsNoToolsInAChat() {
+        let list = AIRunner.arguments(AIRequest(engine: .grok, system: "s", prompt: "p"), compatible: false)
+        guard let index = list.firstIndex(of: "--disallowed-tools"), index + 1 < list.count else {
+            Issue.record("no --disallowed-tools")
+            return
+        }
+        let off = Set(list[index + 1].split(separator: ",").map(String.init))
+        #expect(off.isSuperset(of: ["run_terminal_command", "read_file", "search_tool", "use_tool", "write"]))
+        #expect(list.contains("--no-memory") && list.contains("plan"))
+        #expect(AIRunner.explain("Error: max turns reached", engine: .grok).contains("Grok"))
+    }
+
     @Test func codexGetsNoShellAndNoSearchWhileReadingTheMac() {
         func disabled(_ list: [String]) -> Set<String> {
             Set(list.indices.dropLast().filter { list[$0] == "--disable" }.map { list[$0 + 1] })

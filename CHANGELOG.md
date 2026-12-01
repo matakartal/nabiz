@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Grok in the chat answers instead of stopping:** it no longer tries to look things up (and stop with "max turns
+  reached"); it runs with no tools and none of your own Grok or Claude setup (MCP servers, plugins, hooks), signed in
+  as you.
 - **Tools in Komuta:** a "Tools" row in the sidebar, under To-dos, opens every tool from the menu bar's grid in groups
   (focus and time, screen, text, the Mac, developer) with what each does and its choices under it; the sidebar's
   search finds and runs tools too. The overview has a row of quick tools under the day's brief (Pomodoro, Keep awake,

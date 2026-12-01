@@ -525,6 +525,50 @@ enum AIRunner {
         return url
     }()
 
+    /// Grok reads your own setup wherever it runs: its MCP servers and plugins, and Claude's too (~/.claude.json,
+    /// skills, plugins with hooks). In a chat that would hand it tools that act (and an urge to use them, which ends
+    /// its one turn before it answers). So it runs in a home of its own, empty but for a config that keeps it quiet,
+    /// signed in with your own sign-in file.
+    static let grokHome: URL = {
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Nabiz").appendingPathComponent("grok-home")
+        let grok = url.appendingPathComponent("grok")
+        try? FileManager.default.createDirectory(at: url.appendingPathComponent("home"), withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.createDirectory(at: grok, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let config = """
+            [cli]
+            auto_update = false
+
+            [features]
+            telemetry = false
+            feedback = false
+            disable_codebase_upload = true
+            codebase_indexing = false
+
+            [telemetry]
+            mixpanel_enabled = false
+            trace_upload = false
+
+            [marketplace]
+            default_skills_installs_purged = true
+            official_marketplace_auto_installed = true
+
+            """
+        let file = grok.appendingPathComponent("config.toml")
+        if (try? String(contentsOf: file, encoding: .utf8)) != config {
+            try? Data(config.utf8).write(to: file, options: .atomic)
+        }
+        return url
+    }()
+
+    /// Grok's built-in tools, all taken away in a chat: it only writes.
+    static let grokTools = ["run_terminal_command", "read_file", "search_replace", "list_dir", "grep", "kill_command_or_subagent",
+                            "todo_write", "get_command_or_subagent_output", "scheduler_create", "scheduler_delete", "scheduler_list",
+                            "monitor", "search_tool", "use_tool", "workflow", "enter_plan_mode", "exit_plan_mode",
+                            "ask_user_question", "send_feedback", "image_gen", "image_edit", "image_to_video",
+                            "reference_to_video", "write"]
+
     /// Where Claude Code keeps its own copy of the chats Nabız runs in `workFolder`: it names the folder after the
     /// path, every character that isn't a letter or digit turned into "-".
     static var claudeSessionFolder: URL {
@@ -602,9 +646,11 @@ enum AIRunner {
             if !request.effort.isEmpty { list += ["-c", "model_reasoning_effort=\"\(request.effort)\""] }
             list.append("-")
         case .grok:
-            // One turn, read-only, no web or helpers: it only writes. The prompt comes from a file (Grok has no stdin).
+            // One turn, read-only, no tools, memory, web or helpers: it only writes. The prompt comes from a file (Grok
+            // has no stdin).
             list = ["--prompt-file", grokPromptFile(request).path, "--output-format", "streaming-json", "--max-turns", "1",
-                    "--permission-mode", "plan"] + (request.web ? [] : ["--disable-web-search"])
+                    "--permission-mode", "plan", "--disallowed-tools", grokTools.joined(separator: ","), "--no-memory"]
+                + (request.web ? [] : ["--disable-web-search"])
                 + ["--no-subagents", "--system-prompt-override", request.system]
             if !request.model.isEmpty { list += ["-m", request.model] }
             if !request.effort.isEmpty { list += ["--reasoning-effort", request.effort] }
@@ -642,7 +688,8 @@ enum AIRunner {
         case .claude: ["--tools", "--allowedTools", "--safe-mode", "--no-session-persistence", "--setting-sources",
                        "--strict-mcp-config", "--mcp-config", "--permission-mode"]
         case .codex: ["--sandbox", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--disable"]
-        case .grok: ["--permission-mode", "--max-turns", "--no-subagents", "--disable-web-search", "--system-prompt-override"]
+        case .grok: ["--permission-mode", "--max-turns", "--disallowed-tools", "--no-memory", "--no-subagents", "--disable-web-search",
+                     "--system-prompt-override"]
         case .gemini: ["--approval-mode"]
         case .auto, .onDevice: []
         }
@@ -743,6 +790,13 @@ enum AIRunner {
         if !shellPath.isEmpty { environment["PATH"] = shellPath }
         environment["NO_COLOR"] = "1"
         environment["GEMINI_CLI_TRUST_WORKSPACE"] = "true"
+        if request.engine == .grok {
+            // In a home of its own (see `grokHome`), signed in with yours; a key you export still works.
+            let home = NSHomeDirectory()
+            environment["GROK_AUTH_PATH"] = environment["GROK_AUTH_PATH"] ?? (home as NSString).appendingPathComponent(".grok/auth.json")
+            environment["HOME"] = grokHome.appendingPathComponent("home").path
+            environment["GROK_HOME"] = grokHome.appendingPathComponent("grok").path
+        }
         if request.macTools {
             // Without safe mode (see `arguments`): none of your CLAUDE.md files or Claude's memory either.
             environment["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1"
@@ -871,6 +925,10 @@ enum AIRunner {
         if text.contains("rate limit") || text.contains("usage limit") || text.contains("quota exceeded")
             || text.contains("exceeded your") || Self.hasStatus(text, 429) {
             return L("\(engine.title) limiti doldu, biraz sonra dene", "\(engine.title) limit reached, try again later")
+        }
+        if text.contains("max turn") {
+            return L("\(engine.title) cevap yerine bir şeye bakmaya kalktı; tekrar dene",
+                     "\(engine.title) went to look something up instead of answering; try again")
         }
         if text.contains("model") && (text.contains("not found") || text.contains("not available") || text.contains("invalid") || text.contains("not supported")) {
             return L("Bu model hesabında yok; başka bir model seç", "This model isn't available on your plan; pick another one")
@@ -1097,6 +1155,8 @@ final class StreamParser: @unchecked Sendable {
             _progress.thinking += data
             return !data.isEmpty
         case "error":
+            // Out of turns after it has written: what it wrote is the answer.
+            if (object["message"] as? String)?.localizedCaseInsensitiveContains("max turns") == true, !_progress.text.isEmpty { break }
             _failure = object["message"] as? String ?? (object["error"] as? [String: Any])?["message"] as? String ?? (data.isEmpty ? "error" : data)
         case "end":
             if let reason = object["stopReason"] as? String, reason != "end_turn", reason != "max_turns", _progress.text.isEmpty {
