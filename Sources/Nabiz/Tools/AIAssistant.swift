@@ -1029,8 +1029,20 @@ final class StreamParser: @unchecked Sendable {
     private var _failure: String?
     /// Codex items by id, in the order they came: its messages and its reasoning summaries.
     private var items: [(id: String, kind: String, text: String)] = []
-    /// Grok looked something up after writing: what it writes next starts a new paragraph.
-    private var grokBreak = false
+    /// Grok's text in pieces, split where it looked something up.
+    private var grokPieces: [String] = [""]
+
+    /// A line or two written before looking something up ("Checking today's rates.") isn't part of the answer once the
+    /// answer comes after it; anything longer is kept, as it may be part of it.
+    static let preambleLimit = 300
+
+    /// The pieces as the answer: a short piece before a lookup goes once something is written after it.
+    static func answer(_ pieces: [String]) -> String {
+        pieces.enumerated().filter { index, piece in
+            let later = pieces[(index + 1)...].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            return !piece.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !(later && piece.count < preambleLimit)
+        }.map { $0.element.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: "\n\n")
+    }
 
     init(engine: AIEngine) { self.engine = engine }
 
@@ -1154,14 +1166,11 @@ final class StreamParser: @unchecked Sendable {
         let data = object["data"] as? String ?? object["text"] as? String ?? ""
         switch object["type"] as? String {
         case "text":
-            if grokBreak, !data.isEmpty, !_progress.text.isEmpty {
-                if !_progress.text.hasSuffix("\n") { _progress.text += "\n\n" }
-                grokBreak = false
-            }
-            _progress.text += data
+            grokPieces[grokPieces.count - 1] += data
+            _progress.text = Self.answer(grokPieces)
             return !data.isEmpty
         case "tool_call":
-            grokBreak = true
+            if !grokPieces[grokPieces.count - 1].isEmpty { grokPieces.append("") }
         case "thinking", "reasoning", "thought":
             _progress.thinking += data
             return !data.isEmpty
@@ -1184,6 +1193,7 @@ final class StreamParser: @unchecked Sendable {
         case "item.started", "item.updated", "item.completed":
             guard let item = object["item"] as? [String: Any], let kind = item["type"] as? String else { return false }
             if kind == "web_search" || kind == "mcp_tool_call" {
+                if let id = item["id"] as? String, !items.contains(where: { $0.id == id }) { items.append((id, "tool", "")) }
                 _progress.searching = object["type"] as? String != "item.completed"
                 _progress.readingMac = kind == "mcp_tool_call" && item["server"] as? String == "nabiz"
                 _progress.tool = _progress.readingMac ? item["tool"] as? String : nil
@@ -1193,7 +1203,16 @@ final class StreamParser: @unchecked Sendable {
             let id = item["id"] as? String ?? UUID().uuidString
             let text = item["text"] as? String ?? ""
             if let index = items.firstIndex(where: { $0.id == id }) { items[index].text = text } else { items.append((id, kind, text)) }
-            _progress.text = items.filter { $0.kind == "agent_message" && !$0.text.isEmpty }.map(\.text).joined(separator: "\n\n")
+            // Messages between lookups, as pieces: a short one before a lookup is a preamble once more is written.
+            var pieces = [""]
+            for item in items {
+                if item.kind == "tool" {
+                    if !pieces[pieces.count - 1].isEmpty { pieces.append("") }
+                } else if item.kind == "agent_message", !item.text.isEmpty {
+                    pieces[pieces.count - 1] += (pieces[pieces.count - 1].isEmpty ? "" : "\n\n") + item.text
+                }
+            }
+            _progress.text = Self.answer(pieces)
             _progress.thinking = items.filter { $0.kind == "reasoning" && !$0.text.isEmpty }.map(\.text).joined(separator: "\n\n")
             return true
         case "turn.completed":

@@ -338,14 +338,26 @@ struct AIAssistantTests {
         #expect(list.contains("--disable-web-search") && !list.contains("web_fetch"))
     }
 
-    @Test func grokStartsANewParagraphAfterLookingSomethingUp() {
+    @Test func aShortLineBeforeALookupIsDroppedOnceTheAnswerComes() {
         func line(_ object: [String: Any]) -> Data {
             (try? JSONSerialization.data(withJSONObject: object)).map { $0 + Data("\n".utf8) } ?? Data()
         }
         let parser = StreamParser(engine: .grok)
         parser.feed(line(["type": "text", "data": "Bakıyorum."]) + line(["type": "tool_call", "title": "Web search"])
             + line(["type": "text", "data": "Rapor"]) + line(["type": "end", "stopReason": "end_turn"]))
-        #expect(parser.progress.text == "Bakıyorum.\n\nRapor")
+        #expect(parser.progress.text == "Rapor")
+        // Something long before a lookup may be part of the answer: it stays, a paragraph apart.
+        let long = String(repeating: "a", count: StreamParser.preambleLimit)
+        #expect(StreamParser.answer([long, "Rapor"]) == long + "\n\nRapor")
+        // While it is still looking, the line shows.
+        #expect(StreamParser.answer(["Bakıyorum.", ""]) == "Bakıyorum.")
+
+        let codex = StreamParser(engine: .codex)
+        codex.feed(line(["type": "item.completed", "item": ["id": "1", "type": "agent_message", "text": "Takvimine bakıyorum."]])
+            + line(["type": "item.started", "item": ["id": "2", "type": "mcp_tool_call", "server": "nabiz", "tool": "calendar"]])
+            + line(["type": "item.completed", "item": ["id": "2", "type": "mcp_tool_call", "server": "nabiz", "tool": "calendar"]])
+            + line(["type": "item.completed", "item": ["id": "3", "type": "agent_message", "text": "Bugün etkinlik yok."]]))
+        #expect(codex.progress.text == "Bugün etkinlik yok.")
     }
 
     @Test func codexGetsNoShellAndNoSearchWhileReadingTheMac() {
