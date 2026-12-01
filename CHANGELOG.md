@@ -27,9 +27,8 @@
   through it word by word, find related verses or answer your own question; at the end of today's reading it can sum
   it up or ask you three questions to think about. Your words and notes go with the passage; it answers even-handedly
   and gives no religious rulings.
-- **Reading, more comfortable:** read aloud with the Mac's own voices (the verse being read is marked and followed;
-  pause, speed and the Arabic too), a book typeface and roomier lines in the Aa menu, a focus mode with just the
-  page, and how far you are in a chapter.
+- **Reading, more comfortable:** a book typeface and roomier lines in the Aa menu, a focus mode with just the page,
+  and how far you are in a chapter.
 - **AI limits beside the chat:** a gauge at the chat's top right shows your fullest limit (orange from 80%); a click
   or ⌥⌘U opens every account's limits and Claude Code's day over the chat, so they no longer need a page of their own.
 - **The AI chat can read everything in Nabız:** turn on "My Nabız data" in the + menu of the message box (or Settings

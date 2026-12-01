@@ -82,7 +82,7 @@ You prompt, agents build, and your Mac quietly fills up. Nabız keeps up with ho
 - **Habits** you tick each day, with the last week beside each one and a year of days in a grid like GitHub's
   contribution graph; streaks, a goal per day (8 glasses of water) and an optional reminder. A reading plan can be one.
 - **Reading** the Quran, the Tevrat and the İncil with a daily plan: it remembers your verse, and you can highlight,
-  underline, bookmark and add notes, hear it read aloud, and talk a passage over with the AI beside the page.
+  underline, bookmark and add notes, and talk a passage over with the AI beside the page.
 - Sections fold to a one-line summary; hide crowded menu bar icons; optionally show in the Dock.
 
 </td>
