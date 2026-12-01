@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.1
+
+- **Lighter still:** a closed Komuta window no longer keeps redrawing in the background (it opens again on the page
+  you left), notes are saved without holding up typing, the launcher's typing hint redraws only when a letter changes,
+  and pictures in notes load in the background at the size a note shows them, with a limit on how many stay in memory.
+
 ## 1.17.0
 
 - **A line of verses beside the page:** while reading a chapter or today's reading, a thin line for each verse runs
