@@ -15,6 +15,21 @@
 - **Habits, reading, history and the AI chat move into Komuta:** each is a page now instead of a window of its own.
   Reading and the chat keep their list (chapters, chats) in a column beside the page; the panel, the launcher, the
   chat shortcut and notifications open the right page.
+- **Reading remembers where you were:** each book and today's reading open on the verse you left off at, and
+  "Where you left off" in the reading column goes back to it; a larger text size or the Arabic keeps you on the same
+  verse, and the open chapter stays in sight in the list.
+- **Mark what you read:** select a verse (click its number, ⇧ for a range) or any words and paint them in one of four
+  colours, underline them, add a note or a bookmark from the bar under the page, the right-click menu, ⌘Y, ⌘U or ⌘D.
+  The bar says what is selected and shows what it already has; pressing a lit button takes it off. Notes sit under
+  their verse, and "My notes" gathers every mark, note and bookmark (searchable, copied as Markdown, sent to Nabız
+  Notes, kept in backups). Type "2:255", "Bakara 255" or "Matta 5:9" in the search to go straight to a verse.
+- **Talk it over with the AI:** the AI chat opens on the right of the page to explain a passage, give its context, go
+  through it word by word, find related verses or answer your own question; at the end of today's reading it can sum
+  it up or ask you three questions to think about. Your words and notes go with the passage; it answers even-handedly
+  and gives no religious rulings.
+- **Reading, more comfortable:** read aloud with the Mac's own voices (the verse being read is marked and followed;
+  pause, speed and the Arabic too), a book typeface and roomier lines in the Aa menu, a focus mode with just the
+  page, and how far you are in a chapter.
 - **AI limits beside the chat:** a gauge at the chat's top right shows your fullest limit (orange from 80%); a click
   or ⌥⌘U opens every account's limits and Claude Code's day over the chat, so they no longer need a page of their own.
 - **The AI chat can read everything in Nabız:** turn on "My Nabız data" in the + menu of the message box (or Settings
