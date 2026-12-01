@@ -257,8 +257,8 @@ final class CountdownTimer {
         endsAt = nil
         task = nil
         NSSound(named: "Glass")?.play()
-        Notifier.shared.post(id: "timer-\(Date().timeIntervalSince1970)",
+        Notifier.shared.post(id: "timer",
                              title: L("Süre doldu", "Time's up"),
-                             body: L("\(minutes) dakikalık zamanlayıcı bitti.", "Your \(minutes)-minute timer is done."))
+                             body: L("\(minutes) dakikalık zamanlayıcı bitti.", "Your \(minutes)-minute timer is done."), sound: false)
     }
 }

@@ -138,7 +138,8 @@ final class Pomodoro {
                 ? (L("Odak bloğu bitti", "Focus block done"),
                    L("\(next.title): \(minutes(next)) dakika. Bugün \(today.count) blok.", "\(next.title): \(minutes(next)) minutes. \(today.count) today."))
                 : (L("Mola bitti", "Break's over"), L("Sıradaki odak bloğu: \(minutes(.work)) dakika.", "Next focus block: \(minutes(.work)) minutes."))
-            Notifier.shared.post(id: "pomodoro-\(Date().timeIntervalSince1970)", title: title, body: body)
+            // One in Notification Center at a time; the sound above is the chime, so the banner comes quietly.
+            Notifier.shared.post(id: "pomodoro", title: title, body: body, sound: false)
         }
         if Prefs.bool(Prefs.pomodoroAuto) || !completed {
             start(next)
@@ -282,8 +283,8 @@ final class FocusMode {
         guard isOn, let until, until <= Date() else { return }
         stop()
         NSSound(named: "Glass")?.play()
-        Notifier.shared.post(id: "focus-\(Date().timeIntervalSince1970)", title: L("Odak süresi bitti", "Focus time is over"),
-                             body: L("Gizlenen uygulamalar yeniden açılabilir.", "Hidden apps can come back."))
+        Notifier.shared.post(id: "focus-end", title: L("Odak süresi bitti", "Focus time is over"),
+                             body: L("Gizlenen uygulamalar yeniden açılabilir.", "Hidden apps can come back."), sound: false)
     }
 
     /// macOS has no public switch for its own Focus; a Shortcut the user made ("Set Focus") does it.

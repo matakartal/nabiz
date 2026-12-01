@@ -3,6 +3,7 @@ import AppKit
 import AVFoundation
 import Carbon.HIToolbox
 import SwiftUI
+import UserNotifications
 
 @main
 enum Entry {
@@ -176,6 +177,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         CrashReporter.shared.start()
+        // Before anything can post, and before a click that launched Nabız is handed over: who handles a click on a
+        // notification (and its buttons), and shows one while Nabız is in front.
+        UNUserNotificationCenter.current().delegate = AINotifications.shared
         // Habits follow the reading plan from launch on, even on a day the panel is never opened.
         _ = HabitStore.shared
         // Today's readings are worked out once at launch, so the panel shows them the first time it opens.

@@ -201,8 +201,8 @@ enum MCPTools {
                     properties: ["title": ["type": "string"], "message": ["type": "string"]],
                     required: ["title"]) { args in
                 let title = try string(args["title"], "title")
-                Notifier.shared.requestPermission(keepSetting: true)
-                Notifier.shared.post(id: "mcp-\(Date().timeIntervalSince1970)", title: title, body: args["message"] as? String ?? "")
+                // One per title: a task that says "done" again replaces its last one instead of piling up.
+                Notifier.shared.post(id: "mcp-\(title)", title: title, body: args["message"] as? String ?? "")
                 return "Notification sent."
             },
             MCPTool(name: "dev_servers", title: "Running dev servers",

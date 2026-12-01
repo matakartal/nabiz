@@ -215,9 +215,9 @@ enum KomutaWeeklyReminder {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [id])
         guard Prefs.bool(Prefs.komutaWeekly) else { return }
-        Notifier.shared.requestPermission(keepSetting: true)
         let content = UNMutableNotificationContent()
         content.title = L("Haftalık rapor", "Weekly report")
+        content.userInfo = ["open": Notifier.Open.komuta(.weekly).value]
         content.body = L("Haftan hazır: alışkanlıklar, toplantılar, günlük ve şirketler. Komuta → Haftalık rapor.",
                          "Your week is ready: habits, meetings, the journal and companies. Komuta → Weekly report.")
         // Sunday at 7 in the evening (weekday 1 is Sunday whatever the first day of the week is).

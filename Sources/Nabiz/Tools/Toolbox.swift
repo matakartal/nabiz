@@ -197,10 +197,10 @@ final class Toolbox {
         let stale = rustCaches.filter { !$0.isActive && Date().timeIntervalSince($0.lastBuilt) > Double(days) * 86_400 }
         guard !stale.isEmpty else { return }
         deleteRust(stale) { freed, count in
-            Notifier.shared.post(id: "rust-auto-\(Date().timeIntervalSince1970)",
+            Notifier.shared.post(id: "rust-auto",
                                  title: L("Rust önbelleği temizlendi", "Rust caches cleaned"),
                                  body: L("\(count) proje, \(Format.bytes(freed)) boşaldı (\(days) gündür derlenmemişti).",
-                                         "\(count) projects, \(Format.bytes(freed)) freed (not built for \(days) days)."))
+                                         "\(count) projects, \(Format.bytes(freed)) freed (not built for \(days) days)."), sound: false)
         }
     }
 

@@ -172,11 +172,14 @@ final class Downloader {
             update(id) { $0.status = .done; $0.progress = 1 }
             NSSound(named: "Glass")?.play()
             Notifier.shared.post(id: "download-\(id)", title: job.kind == .audio ? L("Ses indirildi", "Audio saved") : L("Video indirildi", "Video saved"),
-                                 body: job.title)
+                                 body: job.title, open: job.file.map { .reveal($0) }, sound: false)
             Monitor.panelActions.flash(L("İndirildi", "Downloaded"))
         } else {
             update(id) { $0.status = .failed(error.isEmpty ? L("İndirilemedi", "Couldn't download") : error) }
             Monitor.panelActions.flash(L("İndirme başarısız", "Download failed"))
+            // A long download fails while you're elsewhere as often as it finishes: say so too.
+            Notifier.shared.post(id: "download-\(id)", title: L("İndirilemedi", "Download failed"),
+                                 body: job.title + (error.isEmpty ? "" : " · " + String(error.prefix(120))))
         }
     }
 

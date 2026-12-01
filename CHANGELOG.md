@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Notifications that make sense:** clicking one opens what it's about (the meeting's link, the downloaded file,
+  the habits, reading or weekly page, the overview), and a to-do's Done and In an hour buttons work from the first
+  one on. Memory and CPU alerts come at most once an hour and a nearly full disk once a day, even when the value
+  hovers at its line or Nabız restarts. An AI limit warns once a window instead of up to four times, and its "reset"
+  comes only after it had nearly run out. Routine scheduled tasks work quietly (only reminders notify), timers and
+  Pomodoro chime once instead of twice and keep one notification instead of a pile, a failed download says so, and
+  Claude Code doesn't notify about a session whose window is in front. The first notification is no longer lost to
+  the permission question, the liquidation warning works with its own switch alone, the habit reminder doesn't depend
+  on habits showing in the panel nor name the reading twice, and the reading reminder is set again every day.
+
 ## 1.17.1
 
 - **Lighter still:** a closed Komuta window no longer keeps redrawing in the background (it opens again on the page

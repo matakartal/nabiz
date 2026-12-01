@@ -134,10 +134,11 @@ final class Scheduler {
                   (task.lastRun ?? .distantPast) < time else { continue }
             perform(task)
             markRun(task.id, at: now)
-            Notifier.shared.post(id: "task-\(task.id)-\(Int(now.timeIntervalSince1970))",
-                                 title: task.action == .reminder ? (task.note.isEmpty ? L("Hatırlatma", "Reminder") : task.note)
-                                                                 : L("Zamanlanmış görev çalıştı", "Scheduled task ran"),
-                                 body: task.action == .reminder ? task.timeText : "\(task.action.title) · \(task.timeText)")
+            // A reminder is meant to be seen; a routine task (often at night) just does its work quietly. A task that
+            // has news (the clean-up's space freed) says so itself.
+            guard task.action == .reminder else { continue }
+            Notifier.shared.post(id: "task-\(task.id)", title: task.note.isEmpty ? L("Hatırlatma", "Reminder") : task.note,
+                                 body: task.timeText)
         }
     }
 

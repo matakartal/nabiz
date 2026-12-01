@@ -13,7 +13,6 @@ extension Notification.Name {
 final class AINotifications: NSObject, UNUserNotificationCenterDelegate {
     static let shared = AINotifications()
     private static let prefix = "ai-chat-"
-    private var asked = false
 
     static func answered(_ conversation: AIConversation) {
         guard AIChatStore.persists, Prefs.bool(Prefs.aiNotify), let answer = conversation.lastAnswer else { return }
@@ -22,11 +21,6 @@ final class AINotifications: NSObject, UNUserNotificationCenterDelegate {
 
     private func post(_ conversation: AIConversation, _ answer: AIMessage) {
         let center = UNUserNotificationCenter.current()
-        if center.delegate == nil { center.delegate = self }
-        if !asked {
-            asked = true
-            Notifier.shared.requestPermission(keepSetting: true)
-        }
         let content = UNMutableNotificationContent()
         let engine = answer.engine ?? conversation.engine
         if let error = answer.error {
@@ -42,7 +36,7 @@ final class AINotifications: NSObject, UNUserNotificationCenterDelegate {
         content.threadIdentifier = "ai-chat"
         let id = Self.prefix + conversation.id.uuidString
         center.removeDeliveredNotifications(withIdentifiers: [id])
-        center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+        Notifier.deliver(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
     /// Opening the chat removes its notification.
@@ -60,9 +54,13 @@ final class AINotifications: NSObject, UNUserNotificationCenterDelegate {
         let identifier = response.notification.request.identifier
         let action = response.actionIdentifier
         let info = response.notification.request.content.userInfo
-        let todo = info["note"] as? String, raw = info["raw"] as? String
+        let todo = info["note"] as? String, raw = info["raw"] as? String, open = info["open"] as? String
         completionHandler()
         Task { @MainActor in
+            if let open {
+                Notifier.Open.go(open)
+                return
+            }
             if identifier.hasPrefix(TodoReminders.prefix) {
                 var userInfo: [AnyHashable: Any] = [:]
                 if let todo, let raw { userInfo = ["note": todo, "raw": raw] }

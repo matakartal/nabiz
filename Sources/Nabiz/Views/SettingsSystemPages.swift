@@ -48,15 +48,15 @@ struct GeneralPage: View {
                            "The notes shortcut, the Notes tool and \"Save as note\" use the app you pick. For Apple Notes, macOS asks once for permission."))
             }
             SettingsSection("general.notifications") {
-                Toggle(L("Bildirimler", "Notifications"), isOn: Binding(get: { notifications }, set: { on in
+                Toggle(L("Mac ve AI limit uyarıları", "Mac and AI limit alerts"), isOn: Binding(get: { notifications }, set: { on in
                     notifications = on
                     if on { Notifier.shared.requestPermission() }
                 }))
-                Toggle(L("Claude Code izin isteyince", "When Claude Code needs permission"), isOn: $claudeNotify)
+                Toggle(L("Claude Code beni bekleyince", "When Claude Code is waiting for me"), isOn: $claudeNotify)
                     .disabled(!notifications)
             } footer: {
-                Footnote(L("Bellek kritikleşince, işlemci 3 dakika %90'ın üstünde kalınca, disk 10 GB'ın altına inince, pil %10'a düşünce ve açık bir AI limiti hızlı bitince ya da kullanılmadan sıfırlanacakken haber verir. Her durum için bir kez.",
-                           "Tells you when memory turns critical, the CPU stays above 90% for 3 minutes, the disk drops under 10 GB, the battery reaches 10%, and an AI limit you turned on burns fast or is about to reset unused. Once each time."))
+                Footnote(L("Bellek kritikleşince, işlemci 3 dakika %90'ın üstünde kalınca, disk 10 GB'ın altına inince, pil %10'a düşünce ve bir AI limiti bitmek üzereyken, kullanılmadan sıfırlanacakken ya da bitmişken yeniden açılınca haber verir. Aynı uyarı bir saatte (disk için bir günde) en çok bir kez gelir. Hatırlatmalar, zamanlayıcılar, takvim ve fiyat alarmları kendi ayarlarından açılıp kapanır.",
+                           "Tells you when memory turns critical, the CPU stays above 90% for 3 minutes, the disk drops under 10 GB, the battery reaches 10%, and an AI limit is running out, is about to reset unused, or opens again after running out. The same alert comes at most once an hour (once a day for the disk). Reminders, timers, the calendar and price alerts have their own switches."))
 
             }
         }

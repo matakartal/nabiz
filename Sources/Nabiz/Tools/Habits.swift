@@ -180,6 +180,8 @@ final class HabitStore {
             Task { @MainActor in
                 HabitStore.shared.today = Date()
                 HabitStore.shared.scheduleReminder()
+                // Today's reading reminder too, even on a day Nabız's pages aren't opened.
+                ReadingStore.shared.scheduleReminder()
             }
         }
         syncReading()
@@ -312,14 +314,19 @@ final class HabitStore {
     func scheduleReminder(now: Date = Date()) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [Self.reminderID])
-        guard Prefs.bool(Prefs.showHabits), Prefs.bool(Prefs.habitRemind), !habits.isEmpty else { return }
-        let left = habits.filter { !$0.done(on: now) }
+        // Whether habits show in the panel has nothing to do with it: Komuta's Health page keeps them too.
+        guard Prefs.bool(Prefs.habitRemind), !habits.isEmpty else { return }
+        // The reading habit has its own reminder when that one is on; naming it here as well would remind twice.
+        let reminded = habits.filter { !($0.kind == .reading && Prefs.bool(Prefs.readingRemind)) }
+        guard !reminded.isEmpty else { return }
+        let left = reminded.filter { !$0.done(on: now) }
         guard let when = ReadingStore.nextReminder(hour: Prefs.int(Prefs.habitRemindHour), readToday: left.isEmpty, now: now) else { return }
         let content = UNMutableNotificationContent()
         content.title = L("Alışkanlıklar", "Habits")
         // Today: what's still left. Tomorrow: the whole list, since nothing is done yet.
-        let names = (Calendar.current.isDate(when, inSameDayAs: now) ? left : habits).map(\.title)
+        let names = (Calendar.current.isDate(when, inSameDayAs: now) ? left : reminded).map(\.title)
         content.body = L("Bugün kalanlar: ", "Still to do today: ") + names.joined(separator: ", ")
+        content.userInfo = ["open": Notifier.Open.komuta(.health).value]
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: when)
         center.add(UNNotificationRequest(identifier: Self.reminderID, content: content,
                                          trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))

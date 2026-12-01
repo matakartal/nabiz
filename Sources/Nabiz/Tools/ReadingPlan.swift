@@ -222,6 +222,7 @@ final class ReadingStore {
             let label = label(family)
             return label.isEmpty ? "\(family.title): \(progress(family))" : "\(family.title): \(label)"
         }.joined(separator: " · ")
+        content.userInfo = ["open": Notifier.Open.komuta(.reading).value]
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: when)
         center.add(UNNotificationRequest(identifier: Self.reminderID, content: content,
                                          trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))

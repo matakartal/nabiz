@@ -311,7 +311,11 @@ final class ClaudeSessionStore {
         let now = Date()
         let continuous = readAt.map { now.timeIntervalSince($0) < 90 } ?? false
         if continuous && Self.watchesInBackground {
-            for session in ClaudeSessions.newlyWaiting(before: lastStatus, now: list) { post(session) }
+            // Not for a session whose window is in front: you're already looking at it.
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            for session in ClaudeSessions.newlyWaiting(before: lastStatus, now: list) where front == nil || hosts[session.id] != front {
+                post(session)
+            }
         }
         let ended = lastStatus.filter { $0.value == .waiting }.map(\.key)
             .filter { id in list.first { $0.id == id }?.status != .waiting }
@@ -323,9 +327,6 @@ final class ClaudeSessionStore {
     }
 
     private func post(_ session: ClaudeSession) {
-        let center = UNUserNotificationCenter.current()
-        // Clicking a notification goes through the AI notifications' delegate, which hands ours back here.
-        if center.delegate == nil { center.delegate = AINotifications.shared }
         let name = ClaudeSessions.title(session)
         let title = session.waitsForPermission ? L("\(name) izin bekliyor", "\(name) needs your permission")
                                                : L("\(name) seni bekliyor", "\(name) is waiting for you")

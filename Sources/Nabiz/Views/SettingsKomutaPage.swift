@@ -31,7 +31,10 @@ struct KomutaSettingsPage: View {
             SettingsSection("komuta.brief") {
                 Toggle(L("Genel bakışta günün özeti", "The day's brief on the overview"), isOn: $brief)
                 Toggle(L("Pazar akşamı haftalık raporu bildir", "Tell me on Sunday evening the weekly report is ready"), isOn: $weekly)
-                    .onChange(of: weekly) { KomutaWeeklyReminder.update() }
+                    .onChange(of: weekly) {
+                        if weekly { Notifier.shared.requestPermission(keepSetting: true) }
+                        KomutaWeeklyReminder.update()
+                    }
             } footer: {
                 Footnote(L("Selamın altında günün birkaç cümlesi: toplantılar, yapılacaklar, şirket işleri, alışkanlıklar, okuma, AI limitleri ve Mac.",
                            "A few sentences about your day under the greeting: meetings, to-dos, company work, habits, reading, AI limits and the Mac."))

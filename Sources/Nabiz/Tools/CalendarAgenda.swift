@@ -329,11 +329,11 @@ final class CalendarAgenda {
             let left = event.start.timeIntervalSince(now)
             guard left <= 60 && left > -30 else { continue }
             alerted.insert(event.id)
-            Notifier.shared.requestPermission(keepSetting: true)
             let body = event.meetingURL != nil
                 ? L("Katılmak için panelde ya da başlatıcıda \"katıl\".", "Join from the panel, or type \"join\" in the launcher.")
                 : event.location ?? event.calendar
-            Notifier.shared.post(id: "calendar-\(event.id)", title: L("1 dk sonra: \(event.title)", "In 1 min: \(event.title)"), body: body)
+            Notifier.shared.post(id: "calendar-\(event.id)", title: L("1 dk sonra: \(event.title)", "In 1 min: \(event.title)"), body: body,
+                                 open: event.meetingURL.map { .url($0) } ?? .komuta(.calendar))
         }
     }
 
