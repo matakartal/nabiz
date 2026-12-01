@@ -101,7 +101,7 @@ struct ReaderContent: View {
             // The AI takes a third of the room; with little room the reader's own column steps aside for it, so the
             // page never gets too narrow to read and nothing is pushed out of the window.
             let chatWidth = min(560, max(420, geometry.size.width * 0.4))
-            let column = !focus && (!chat.open || geometry.size.width - chatWidth - Theme.readerColumn >= 420)
+            let column = !focus && geometry.size.width - (chat.open ? chatWidth : 0) - Theme.readerColumn >= 420
             HStack(spacing: 0) {
                 if column {
                     ReaderSidebar(state: state, family: family)
@@ -121,7 +121,6 @@ struct ReaderContent: View {
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .animation(.easeOut(duration: 0.2), value: chat.open)
-        .animation(.easeOut(duration: 0.2), value: focus)
         .onDisappear { ReaderSpeech.shared.stop() }
         .sheet(item: Binding(get: { state.editing }, set: { state.editing = $0 })) { edit in
             ReaderNoteSheet(edit: edit) { state.editing = nil }
@@ -247,10 +246,9 @@ private struct ReaderTitleBar: View {
                 }
                 BarButton(symbol: focus ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                           help: focus ? L("Odaktan çık", "Leave focus") : L("Odak: yalnız sayfa", "Focus: just the page"), active: focus) {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        focus.toggle()
-                        komutaSidebar = !focus
-                    }
+                    // At once: sliding the columns away would rewrap the whole page on every frame.
+                    focus.toggle()
+                    komutaSidebar = !focus
                 }
                 BarButton(symbol: "sparkles", help: L("AI ile konuş", "Talk with AI"), active: ReaderChat.shared.open) {
                     ReaderChat.shared.toggle()
@@ -400,6 +398,17 @@ private struct ReaderSidebar: View {
     }
 
     private var list: some View {
+        // The open chapter stays in sight in the list, so the ones around it are a click away.
+        ScrollViewReader { proxy in
+            chapterList
+                .onAppear { if let currentChapter { proxy.scrollTo(Row.chapter(currentChapter), anchor: .center) } }
+                .onChange(of: currentChapter) { _, index in
+                    if let index { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Row.chapter(index)) } }
+                }
+        }
+    }
+
+    private var chapterList: some View {
         List(selection: Binding(get: { selected }, set: { open($0) })) {
             if searching {
                 if let book {
@@ -504,7 +513,7 @@ private struct ReaderSidebar: View {
             }
         }
         .listStyle(.sidebar)
-        .scrollIndicators(.never)
+        .scrollIndicators(.automatic)
         .scrollContentBackground(.hidden)
         .task(id: "\(state.query)|\(family?.rawValue ?? "")|\(book != nil)") {
             let query = state.query
@@ -585,6 +594,7 @@ private struct ReaderSidebar: View {
                 .help(L("\(chapter.verses.count) ayet", "\(chapter.verses.count) verses"))
         }
         .tag(Row.chapter(index))
+        .id(Row.chapter(index))
     }
 
     private func header(_ title: String) -> some View {
@@ -716,7 +726,7 @@ private struct ReaderPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id(pageKey)
             }
-            .scrollIndicators(.never)
+            .scrollIndicators(.automatic)
             .onChange(of: pageKey) {
                 // A page opening at a verse scrolls there itself; SwiftUI going to the top as well would undo it.
                 if !opensAtVerse { proxy.scrollTo(pageKey, anchor: .top) }

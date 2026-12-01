@@ -21,55 +21,87 @@ struct ReaderSelectionBar: View {
     let perform: (ReaderAction) -> Void
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            // One dot per highlighter colour; ⌘Y uses the last one.
-            HStack(spacing: Theme.Spacing.xs) {
-                Image(systemName: "highlighter").font(Theme.body).foregroundStyle(Theme.textMuted)
-                ForEach(MarkerColor.allCases, id: \.self) { colour in
-                    Button { perform(.highlight(colour)) } label: {
-                        Circle().fill(Theme.marker(colour)).overlay { Circle().strokeBorder(Theme.textMuted.opacity(0.4)) }
-                            .frame(width: 16, height: 16)
-                    }
-                    .buttonStyle(.plain)
-                    .help(colour == MarkerColor.last ? L("\(colour.title) ile işaretle (⌘Y)", "Highlight \(colour.title.lowercased()) (⌘Y)")
-                                                     : L("\(colour.title) ile işaretle", "Highlight \(colour.title.lowercased())"))
-                    .accessibilityLabel(colour.title)
+        // Whatever fits the page: with words, then icons only, then icons on two rows.
+        ViewThatFits(in: .horizontal) {
+            capsule { HStack(spacing: Theme.Spacing.xs) { colours; actions(labels: true); ai(label: true) } }
+            capsule { HStack(spacing: Theme.Spacing.xs) { colours; actions(labels: false); ai(label: false) } }
+            capsule {
+                VStack(spacing: Theme.Spacing.xs) {
+                    HStack(spacing: Theme.Spacing.xs) { colours; ai(label: false) }
+                    HStack(spacing: Theme.Spacing.xs) { actions(labels: false) }
                 }
             }
+        }
+        .padding(.horizontal, Theme.Spacing.m)
+    }
+
+    /// A floating control over the text, so it stands off it like a menu does: raised, outlined, a soft shadow.
+    private func capsule(@ViewBuilder _ content: () -> some View) -> some View {
+        content()
+            .fixedSize()
             .padding(.horizontal, Theme.Spacing.s)
-            item(L("Altını çiz", "Underline"), "underline", help: L("Altını çiz (⌘U)", "Underline (⌘U)")) { perform(.underline) }
-            item(L("Not", "Note"), "square.and.pencil", help: L("Not ekle", "Add a note")) { perform(.note) }
-            item(nil, "bookmark", help: L("Yer imi ekle ya da kaldır (⌘D)", "Add or remove a bookmark (⌘D)")) { perform(.bookmark) }
-            item(nil, "speaker.wave.2", help: L("Buradan sesli oku", "Read aloud from here")) { perform(.listen) }
-            if marked {
-                item(L("Kaldır", "Remove"), "eraser", help: L("İşareti kaldır", "Remove the mark")) { perform(.clear) }
+            .padding(.vertical, Theme.Spacing.xs)
+            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.textMuted.opacity(0.35)) }
+            .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+    }
+
+    /// One dot per highlighter colour; ⌘Y uses the last one.
+    private var colours: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            Image(systemName: "highlighter").font(Theme.body).foregroundStyle(Theme.textMuted)
+            ForEach(MarkerColor.allCases, id: \.self) { colour in
+                Button { perform(.highlight(colour)) } label: {
+                    Circle().fill(Theme.marker(colour)).overlay { Circle().strokeBorder(Theme.textMuted.opacity(0.4)) }
+                        .frame(width: 16, height: 16)
+                }
+                .buttonStyle(.plain)
+                .help(colour == MarkerColor.last ? L("\(colour.title) ile işaretle (⌘Y)", "Highlight \(colour.title.lowercased()) (⌘Y)")
+                                                 : L("\(colour.title) ile işaretle", "Highlight \(colour.title.lowercased())"))
+                .accessibilityLabel(colour.title)
             }
+        }
+        .padding(.horizontal, Theme.Spacing.s)
+    }
+
+    @ViewBuilder
+    private func actions(labels: Bool) -> some View {
+        item(labels ? L("Altını çiz", "Underline") : nil, "underline", help: L("Altını çiz (⌘U)", "Underline (⌘U)")) { perform(.underline) }
+        item(labels ? L("Not", "Note") : nil, "square.and.pencil", help: L("Not ekle", "Add a note")) { perform(.note) }
+        item(nil, "bookmark", help: L("Yer imi ekle ya da kaldır (⌘D)", "Add or remove a bookmark (⌘D)")) { perform(.bookmark) }
+        item(nil, "speaker.wave.2", help: L("Buradan sesli oku", "Read aloud from here")) { perform(.listen) }
+        if marked {
+            item(labels ? L("Kaldır", "Remove") : nil, "eraser", help: L("İşareti kaldır", "Remove the mark")) { perform(.clear) }
+        }
+        item(nil, "doc.on.doc", help: L("Yeriyle kopyala", "Copy with its place")) { perform(.copy) }
+    }
+
+    private func ai(label: Bool) -> some View {
+        HStack(spacing: Theme.Spacing.xs) {
             Rectangle().fill(Theme.hairline).frame(width: 1, height: 18)
             Menu {
                 ForEach(ReaderAITask.forSelection, id: \.self) { task in
                     Button(task.title, systemImage: task.symbol) { perform(.ask(task)) }
                 }
             } label: {
-                Label(L("AI'ya sor", "Ask AI"), systemImage: "sparkles").font(Theme.body)
+                if label {
+                    Label(L("AI'ya sor", "Ask AI"), systemImage: "sparkles").font(Theme.body)
+                } else {
+                    Image(systemName: "sparkles").font(Theme.body)
+                }
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
             .padding(.horizontal, Theme.Spacing.s)
             .help(L("Seçtiğini sağdaki AI ile konuş", "Talk about it with the AI on the right"))
-            item(nil, "doc.on.doc", help: L("Yeriyle kopyala", "Copy with its place")) { perform(.copy) }
+            .accessibilityLabel(L("AI'ya sor", "Ask AI"))
         }
-        .padding(.horizontal, Theme.Spacing.s)
-        .padding(.vertical, Theme.Spacing.xs)
-        // A floating control over the text, so it stands off it like a menu does: raised, outlined, a soft shadow.
-        .background(Theme.surfaceRaised, in: Capsule())
-        .overlay { Capsule().strokeBorder(Theme.textMuted.opacity(0.35)) }
-        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
     }
 
     private func item(_ title: String?, _ symbol: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            if let title { Label(title, systemImage: symbol).font(Theme.body) } else { Image(systemName: symbol).font(Theme.body) }
+            if let title { Label(title, systemImage: symbol).font(Theme.body).fixedSize() } else { Image(systemName: symbol).font(Theme.body) }
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, Theme.Spacing.s)

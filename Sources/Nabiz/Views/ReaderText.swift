@@ -423,6 +423,8 @@ struct ReaderTextView: NSViewRepresentable {
     var bookmarks: Set<ReaderVerse> = []
     /// The verse being read aloud: marked and kept in sight.
     var speaking: ReaderVerse?
+    /// Bumped when the text has laid itself out at a new width, so SwiftUI takes its new height.
+    @State private var relayout = 0
 
     /// What the text is made from: when this changes it is laid out again.
     struct Input: Equatable {
@@ -467,6 +469,8 @@ struct ReaderTextView: NSViewRepresentable {
         view.textContainer?.widthTracksTextView = true
         view.textContainer?.heightTracksTextView = false
         view.textContainer?.containerSize = NSSize(width: 600, height: CGFloat.greatestFiniteMagnitude)
+        // Only what's on screen is laid out while drawing, so a long sura rewraps quickly.
+        view.layoutManager?.allowsNonContiguousLayout = true
         // Verse numbers keep their own look; only the pointer says they can be clicked.
         view.linkTextAttributes = [.cursor: NSCursor.pointingHand]
         view.pendingTarget = jump ?? resume
@@ -478,6 +482,8 @@ struct ReaderTextView: NSViewRepresentable {
         view.onSelect = onSelect
         view.onAction = onAction
         view.onNote = onNote
+        _ = relayout
+        view.onResized = { relayout += 1 }
         let input = input
         let coordinator = context.coordinator
         if input != coordinator.input {
@@ -504,6 +510,12 @@ struct ReaderTextView: NSViewRepresentable {
             if let scroll, let clip = view.enclosingScrollView?.contentView {
                 clip.scroll(to: scroll)
                 view.enclosingScrollView?.reflectScrolledClipView(clip)
+                // SwiftUI places the page again after this; it stays where it was then too.
+                DispatchQueue.main.async { [weak clip, weak view] in
+                    guard let clip, clip.bounds.origin != scroll else { return }
+                    clip.scroll(to: scroll)
+                    view?.enclosingScrollView?.reflectScrolledClipView(clip)
+                }
             }
             if let keep, view.pendingTarget == nil { view.pendingTarget = keep }
         }
@@ -542,21 +554,36 @@ final class ReaderNSTextView: NSTextView {
     private(set) var settled: ReaderScrollTarget?
     private var report: Task<Void, Never>?
     private weak var observedClip: NSClipView?
+    private var settle: Task<Void, Never>?
+    private var resizeAnchor: ReaderVerse?
+    /// The text has its real height at a new width: SwiftUI should ask for its size again.
+    var onResized: (@MainActor () -> Void)?
 
     func show(_ text: ReaderPageText) {
         page = text
         textStorage?.setAttributedString(text.text)
         measured = nil
         lastTop = nil
+        settle?.cancel()
         if lastSelection != nil {
             lastSelection = nil
             DispatchQueue.main.async { [weak self] in self?.onSelect?(nil) }
         }
     }
 
-    /// The height the text needs at this width, laid out once per width.
+    /// The height the text needs at this width. Laying out a whole sura takes a while, so while the width keeps
+    /// changing (a window being resized, a panel sliding in) the height is worked out from the last one, and laid out
+    /// for real once the width settles.
     func height(for width: CGFloat) -> CGFloat {
         if let measured, abs(measured.width - width) < 0.5 { return measured.height }
+        if let measured, measured.width > 0 {
+            settleSoon()
+            return ceil(measured.height * measured.width / max(width, 1))
+        }
+        return exactHeight(for: width)
+    }
+
+    private func exactHeight(for width: CGFloat) -> CGFloat {
         guard let layoutManager, let textContainer else { return 0 }
         textContainer.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
         layoutManager.ensureLayout(for: textContainer)
@@ -569,10 +596,40 @@ final class ReaderNSTextView: NSTextView {
         return height
     }
 
+    /// Lays the text out at its width once the width has stopped changing, keeping the verse at the top in place.
+    private func settleSoon() {
+        settle?.cancel()
+        settle = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, let self, self.frame.width > 0 else { return }
+            if self.window?.inLiveResize == true { self.settleSoon(); return }
+            let height = self.exactHeight(for: self.frame.width)
+            if let anchor = self.resizeAnchor, self.pendingTarget == nil {
+                self.pendingTarget = ReaderScrollTarget(chapter: anchor.chapter, verse: anchor.verse, anchor: 0)
+            }
+            self.resizeAnchor = nil
+            if abs(height - self.frame.height) >= 1 {
+                self.invalidateIntrinsicContentSize()
+                self.onResized?()
+            } else {
+                self.scrollToPendingTarget()
+            }
+        }
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
+        // The verse at the top before the width changes, to come back to once the text has rewrapped.
+        if abs(newSize.width - frame.width) >= 0.5, frame.width > 0, resizeAnchor == nil, pendingTarget == nil,
+           visibleRect.minY > 1 {
+            resizeAnchor = settled.map { ReaderVerse(chapter: $0.chapter, verse: $0.verse) }
+                ?? topSpan().map { ReaderVerse(chapter: $0.chapter, verse: $0.verse) }
+        }
         super.setFrameSize(newSize)
         scrollToPendingTarget()
     }
+
+    /// A read-only page never scrolls itself to its selection (replacing the text after a mark would jump to it).
+    override func scrollRangeToVisible(_ range: NSRange) {}
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
