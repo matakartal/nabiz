@@ -648,9 +648,12 @@ enum AIRunner {
         case .grok:
             // One turn, read-only, no tools, memory, web or helpers: it only writes. The prompt comes from a file (Grok
             // has no stdin).
-            list = ["--prompt-file", grokPromptFile(request).path, "--output-format", "streaming-json", "--max-turns", "1",
+            // With the web on, searching and reading pages are its only tools: it may take a few turns to look and
+            // then answer, and reading a page is allowed up front (a run with no one to ask would stop there).
+            list = ["--prompt-file", grokPromptFile(request).path, "--output-format", "streaming-json",
+                    "--max-turns", request.web ? "12" : "1",
                     "--permission-mode", "plan", "--disallowed-tools", grokTools.joined(separator: ","), "--no-memory"]
-                + (request.web ? [] : ["--disable-web-search"])
+                + (request.web ? ["--allow", "web_fetch"] : ["--disable-web-search"])
                 + ["--no-subagents", "--system-prompt-override", request.system]
             if !request.model.isEmpty { list += ["-m", request.model] }
             if !request.effort.isEmpty { list += ["--reasoning-effort", request.effort] }
@@ -1026,6 +1029,8 @@ final class StreamParser: @unchecked Sendable {
     private var _failure: String?
     /// Codex items by id, in the order they came: its messages and its reasoning summaries.
     private var items: [(id: String, kind: String, text: String)] = []
+    /// Grok looked something up after writing: what it writes next starts a new paragraph.
+    private var grokBreak = false
 
     init(engine: AIEngine) { self.engine = engine }
 
@@ -1149,8 +1154,14 @@ final class StreamParser: @unchecked Sendable {
         let data = object["data"] as? String ?? object["text"] as? String ?? ""
         switch object["type"] as? String {
         case "text":
+            if grokBreak, !data.isEmpty, !_progress.text.isEmpty {
+                if !_progress.text.hasSuffix("\n") { _progress.text += "\n\n" }
+                grokBreak = false
+            }
             _progress.text += data
             return !data.isEmpty
+        case "tool_call":
+            grokBreak = true
         case "thinking", "reasoning", "thought":
             _progress.thinking += data
             return !data.isEmpty

@@ -332,6 +332,20 @@ struct AIAssistantTests {
         #expect(off.isSuperset(of: ["run_terminal_command", "read_file", "search_tool", "use_tool", "write"]))
         #expect(list.contains("--no-memory") && list.contains("plan"))
         #expect(AIRunner.explain("Error: max turns reached", engine: .grok).contains("Grok"))
+        // With the web on it may read pages and take a few turns; off, one turn and no web.
+        let web = AIRunner.arguments(AIRequest(engine: .grok, system: "s", prompt: "p", web: true), compatible: false)
+        #expect(web.contains("web_fetch") && web.contains("12") && !web.contains("--disable-web-search"))
+        #expect(list.contains("--disable-web-search") && !list.contains("web_fetch"))
+    }
+
+    @Test func grokStartsANewParagraphAfterLookingSomethingUp() {
+        func line(_ object: [String: Any]) -> Data {
+            (try? JSONSerialization.data(withJSONObject: object)).map { $0 + Data("\n".utf8) } ?? Data()
+        }
+        let parser = StreamParser(engine: .grok)
+        parser.feed(line(["type": "text", "data": "Bakıyorum."]) + line(["type": "tool_call", "title": "Web search"])
+            + line(["type": "text", "data": "Rapor"]) + line(["type": "end", "stopReason": "end_turn"]))
+        #expect(parser.progress.text == "Bakıyorum.\n\nRapor")
     }
 
     @Test func codexGetsNoShellAndNoSearchWhileReadingTheMac() {
