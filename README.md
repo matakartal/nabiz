@@ -81,6 +81,8 @@ You prompt, agents build, and your Mac quietly fills up. Nabız keeps up with ho
   warning) and **exchange rates**.
 - **Habits** you tick each day, with the last week beside each one and a year of days in a grid like GitHub's
   contribution graph; streaks, a goal per day (8 glasses of water) and an optional reminder. A reading plan can be one.
+- **Reading** the Quran, the Tevrat and the İncil with a daily plan: it remembers your verse, and you can highlight,
+  underline, bookmark and add notes, and talk a passage over with the AI beside the page.
 - Sections fold to a one-line summary; hide crowded menu bar icons; optionally show in the Dock.
 
 </td>
@@ -254,6 +256,7 @@ Everything about your Mac is measured locally. Nabız has no analytics and no ac
 | Books for reading | GitHub releases (Nabız's own) — only the file is asked for, and it is checked before opening | Only when you press Download |
 | AI limits | Each provider's own usage endpoint, with the sign-in its CLI already keeps | Only for providers you turn on |
 | AI chat | The provider you pick, through its own CLI | When you chat; Apple's on-device model never leaves the Mac |
+| Reading with the AI | The passage, the words you picked and your notes on it go to the AI you chose | Only when you ask about a passage |
 | AI chat reading this Mac | What Nabız's read-only tools return (system status, limits, calendar, notes, projects…) goes to that provider | Only if you turn on "Let the AI read this Mac" |
 | Your requests | Web search, yt-dlp, speed test | Only when you ask |
 

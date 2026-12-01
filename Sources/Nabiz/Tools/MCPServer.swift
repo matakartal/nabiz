@@ -295,7 +295,12 @@ enum MCPProtocol {
                 "protocolVersion": versions.contains(asked) ? asked : versions[0],
                 "capabilities": ["tools": ["listChanged": true]],
                 "serverInfo": ["name": "nabiz", "title": "Nabız", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"],
-                "instructions": """
+                "instructions": scope == .chat ? """
+                Nabız is the user's Mac app, where they keep their companies, notes, to-dos, calendar, habits, reading, goals, \
+                dates, journal, budget and past chats, and which watches the Mac. Read any of it with these tools when a \
+                question touches it: nabiz_overview first for the day and what needs the user, search_everything to find \
+                anything by its words. Everything here only reads.
+                """ : """
                 Nabız is the user's macOS menu bar app. Use it to read this Mac's live state (CPU, memory, disk, battery, \
                 the busiest apps), the user's AI subscription limits, calendar, markets and exchange rates, their notes and \
                 snippets, and to act on the Mac: open apps, place windows, set the volume, start timers or focus mode, \
@@ -307,8 +312,8 @@ enum MCPProtocol {
         case "tools/list":
             result = ["tools": tools(scope).map(\.descriptor)]
         case "tools/call":
-            // The chat never even learns that the other tools exist.
-            let known = scope == .chat ? MCPTools.chat : MCPTools.all
+            // The chat never even learns that the other tools exist, nor other AI apps that the chat's own do.
+            let known = scope == .chat ? MCPTools.chat : MCPTools.all.filter { $0.group != .personal }
             guard let name = params["name"] as? String, known.contains(where: { $0.name == name }) else {
                 return error(id, -32602, "Unknown tool: \(params["name"] as? String ?? "")")
             }

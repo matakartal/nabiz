@@ -25,7 +25,9 @@ struct MCPTool {
     /// Which Settings → MCP switch it follows.
     /// `recording` sees the screen (and maybe the microphone) and acts, so it needs both "Act on the Mac" and the
     /// screen switch: turning the screen off must also keep recordings out.
-    enum Group { case basic, commands, notes, clipboard, clipboardNow, screen, recording }
+    /// `personal` is what the user keeps in Nabız (companies, life, chats, the week…): for Nabız's own chat only,
+    /// never offered to other AI apps.
+    enum Group { case basic, commands, notes, clipboard, clipboardNow, screen, recording, personal }
 
     let name: String
     let title: String
@@ -131,6 +133,7 @@ enum MCPTools {
             case .clipboardNow: Prefs.bool(Prefs.mcpClipboardNow)
             case .screen: Prefs.bool(Prefs.mcpScreen)
             case .recording: Prefs.bool(Prefs.mcpCommands) && Prefs.bool(Prefs.mcpScreen)
+            case .personal: false
             }
         }
     }
@@ -138,8 +141,12 @@ enum MCPTools {
     /// What Nabız's own AI chat may use when "Let the AI read this Mac" is on: tools that only read, by name, so a
     /// tool added later never joins without being listed here. That one switch is the user's say for all of them,
     /// apart from the Settings → MCP switches meant for other AI apps.
-    nonisolated static let chatNames = ["system_status", "ai_limits", "claude_usage", "calendar_events", "notes_search", "note_read",
-                            "dev_servers", "market_prices", "exchange_rates", "port_info", "projects", "window_list"]
+    nonisolated static let chatNames = ["nabiz_overview", "search_everything", "companies", "todos", "notes_search", "note_read",
+                                        "calendar_events", "habits", "reading_plans", "goals", "coming_up", "budget", "journal", "chats",
+                                        "chat_read", "weekly_report", "system_status", "mac_health", "mac_history", "window_list",
+                                        "ai_limits", "claude_usage", "claude_sessions", "projects", "dev_servers", "dev_server_logs",
+                                        "port_info", "docker_containers", "market_prices", "exchange_rates", "portfolio", "weather",
+                                        "focus_and_timers", "launcher_items", "clipboard_history", "captures", "nabiz_settings", "calculate"]
 
     static var chat: [MCPTool] {
         // A tool that ever stops being read-only drops out here, even if its name is still listed.
@@ -156,10 +163,14 @@ enum MCPTools {
                     description: "How much of the user's Claude, ChatGPT/Codex, Gemini and Grok subscription windows (5-hour, weekly, per model) is used, when each resets, where an even pace would be now, where the current speed lands by the reset, and whether it runs out first (with how long it lasts). Claude windows also carry what Claude Code used in them. One entry per account; a second account of a provider carries its nickname in \"account\". Only the providers turned on in Nabız.",
                     group: .basic) { _ in try await aiLimits() },
             MCPTool(name: "calendar_events", title: "Calendar",
-                    description: "The user's calendar events from now on, with times, location, and a meeting link when there is one.",
+                    description: "The user's calendar events, with times, location, notes, the calendar and a meeting link when there is one. From now on for some days, or between two dates (past ones too), optionally only those containing some words.",
                     group: .basic,
-                    properties: ["days": ["type": "integer", "description": "How many days ahead, 1 (today) to 14. Default 1.", "minimum": 1, "maximum": 14]]) { args in
-                try await calendarEvents(days: int(args["days"]) ?? 1)
+                    properties: ["days": ["type": "integer", "description": "How many days ahead, 1 (today) to 14. Default 1.", "minimum": 1, "maximum": 14],
+                                 "from": ["type": "string", "description": "First day, YYYY-MM-DD (past days too); instead of days."],
+                                 "to": ["type": "string", "description": "Last day, YYYY-MM-DD, inclusive; default from + 1 day. At most a year after from."],
+                                 "query": ["type": "string", "description": "Only events whose title, place or notes contain these words."]]) { args in
+                try await calendarEvents(days: int(args["days"]) ?? 1, from: args["from"] as? String, to: args["to"] as? String,
+                                         query: args["query"] as? String ?? "")
             },
             MCPTool(name: "calculate", title: "Calculate",
                     description: "Nabız's calculator: maths (12*4, sqrt 2, 20% of 150), currencies (100 usd to try, 0.5 btc), units (5 km mi, 120 km/h mph), time zones (15:00 istanbul to new york) and dates (today + 30 days, days until 2027-01-01).",
@@ -397,7 +408,7 @@ enum MCPTools {
                     properties: ["query": ["type": "string"], "limit": ["type": "integer", "minimum": 1, "maximum": 100]]) { args in
                 clipboardHistory(args["query"] as? String ?? "", limit: int(args["limit"]) ?? 20)
             },
-        ] + claudeTools + recording + macTools
+        ] + claudeTools + recording + macTools + dataTools
     }
 
     // MARK: Helpers
@@ -503,17 +514,36 @@ enum MCPTools {
         })
     }
 
-    private static func calendarEvents(days: Int) async throws -> String {
+    private static func calendarEvents(days: Int, from: String? = nil, to: String? = nil, query: String = "") async throws -> String {
         let agenda = CalendarAgenda.shared
         guard agenda.authorized else {
             throw MCPToolError("Nabız has no calendar access. The user can turn on the calendar in Nabız → Settings → Calendar.")
         }
-        let events = agenda.events(days: min(max(days, 1), 14))
-        return json(events.map { event -> [String: Any] in
-            var item: [String: Any] = ["title": event.title, "start": iso(event.start), "end": iso(event.end), "all_day": event.allDay,
+        var events: [CalendarAgenda.Event]
+        if let from, !from.isEmpty {
+            guard let start = dayDate(from) else { throw MCPToolError("from must look like 2026-11-29") }
+            var end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start
+            if let to, !to.isEmpty {
+                guard let last = dayDate(to), last >= start else { throw MCPToolError("to must look like 2026-11-29 and not be before from") }
+                end = Calendar.current.date(byAdding: .day, value: 1, to: last) ?? last
+            }
+            // EventKit reads at most four years at once; a year is plenty for a question.
+            end = min(end, Calendar.current.date(byAdding: .day, value: 367, to: start) ?? end)
+            events = agenda.events(from: start, to: end)
+        } else {
+            events = agenda.events(days: min(max(days, 1), 14))
+        }
+        let words = query.trimmingCharacters(in: .whitespaces)
+        if !words.isEmpty {
+            events = events.filter { KomutaSearch.matches([$0.title, $0.location ?? "", $0.notes ?? ""].joined(separator: " "), words) }
+        }
+        guard !events.isEmpty else { return words.isEmpty ? "No events then." : "No events with \"\(words)\" then." }
+        return fit(events.map { event -> [String: Any] in
+            var item: [String: Any] = ["title": event.title, "start": local(event.start), "end": local(event.end), "all_day": event.allDay,
                                        "calendar": event.calendar]
             if let location = event.location { item["location"] = location }
             if let link = event.meetingURL { item["meeting_link"] = link.absoluteString }
+            if let notes = event.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty { item["notes"] = String(notes.prefix(1_500)) }
             return item
         })
     }
@@ -594,7 +624,9 @@ enum MCPTools {
         let items = ClipboardHistory.shared.items.filter { $0.kind != .image && (query.isEmpty || Fuzzy.contains(query, $0.preview)) }
         return json(items.prefix(min(max(limit, 1), 100)).map { item -> [String: Any] in
             var entry: [String: Any] = ["kind": item.kind.rawValue, "copied": iso(item.date), "pinned": item.pinned]
-            entry["text"] = item.kind == .files ? (item.files ?? []).joined(separator: "\n") : String((item.text ?? item.preview).prefix(4000))
+            let text = clipText(item)
+            // A key or token someone copied once stays on this Mac.
+            entry["text"] = SecretText.looksSecret(text) ? "(hidden: it looks like a password, key or token)" : String(text.prefix(4000))
             if let app = item.app { entry["app"] = app }
             return entry
         })

@@ -27,8 +27,11 @@ enum Backup {
               let defaults = UserDefaults.standard.persistentDomain(forName: domain) else { return nil }
         let settings = defaults.filter { key, _ in !skipped.contains(key) && !key.hasPrefix("NS") }
         let notes = (try? JSONEncoder().encode(NoteStore.shared.notes)) ?? Data()
+        let marks = (try? JSONEncoder().encode(ReadingMarkStore.shared.marks)) ?? Data()
+        let bookmarks = (try? JSONEncoder().encode(ReadingMarkStore.shared.bookmarks)) ?? Data()
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        let file: [String: Any] = ["format": 1, "app": version, "created": Date(), "settings": settings, "notes": notes]
+        let file: [String: Any] = ["format": 1, "app": version, "created": Date(), "settings": settings, "notes": notes,
+                                   "readingMarks": marks, "readingBookmarks": bookmarks]
         return try? PropertyListSerialization.data(fromPropertyList: file, format: .binary, options: 0)
     }
 
@@ -121,6 +124,13 @@ enum Backup {
         let withAI = confirm.suppressionButton?.state == .on
         for (key, value) in restorable(settings, aiAccess: withAI) { UserDefaults.standard.set(value, forKey: key) }
         NoteStore.shared.merge(notes)
+        // Reading marks and notes, added the same way (older backups have none).
+        if let marks = (file["readingMarks"] as? Data).flatMap({ try? JSONDecoder().decode([ReadingMark].self, from: $0) }) {
+            ReadingMarkStore.shared.merge(marks)
+        }
+        if let bookmarks = (file["readingBookmarks"] as? Data).flatMap({ try? JSONDecoder().decode([ReadingBookmark].self, from: $0) }) {
+            ReadingMarkStore.shared.mergeBookmarks(bookmarks)
+        }
         relaunch()
     }
 

@@ -6,52 +6,48 @@ import UniformTypeIdentifiers
 
 // MARK: - Window
 
-/// The AI chat window, shaped like the AI apps: one bar along the top level with the window buttons (sidebar and
-/// new-chat buttons on the left, the chat's title and menu on the right), your chats on the left (pinned, folders,
-/// by date or by AI), the conversation on the right and the message box at the bottom.
+/// The AI chat, a page of Komuta shaped like the AI apps: your chats in a column of their own (pinned, folders, by
+/// date or by AI), the conversation beside them and the message box at the bottom; the chat's title and menu in
+/// Komuta's bar.
 @MainActor
 enum AIChatWindow {
-    private static var window: NSWindow?
     static let state = AIChatState()
 
-    static var isVisible: Bool { window?.isVisible == true }
+    /// The chat is on screen: Komuta open on its chat page.
+    static var isVisible: Bool { KomutaWindow.isShowing(.chat) }
 
-    /// The shortcut: opens the window, or closes it when it is already in front.
+    /// The shortcut: opens the chat, or closes Komuta when the chat is already in front.
     static func toggle() {
-        if let window, window.isVisible, window.isKeyWindow { window.performClose(nil) } else { show() }
+        if KomutaWindow.isShowing(.chat) && KomutaWindow.isKey { KomutaWindow.close() } else { show() }
     }
 
     /// Opens a chat, or a new one with nothing given.
     static func show(_ conversation: AIConversation? = nil) {
-        AIEngines.shared.refreshIfNeeded()
-        AIChatStore.shared.loadIfNeeded()
-        AIChatStore.shared.archiveUnused()
+        prepare()
         if let conversation {
             AIChatStore.shared.touch(conversation)
             state.select(conversation)
         } else if !isVisible {
             state.newChat()
         }
-        if window == nil {
-            let controller = NSHostingController(rootView: AIChatView(state: state))
-            let window = NSWindow(contentViewController: controller)
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            WindowChrome.apply(window)
-            window.isReleasedWhenClosed = false
-            window.setContentSize(NSSize(width: 1000, height: 700))
-            window.setFrameAutosaveName("NabizAIChat")
-            if window.frame.origin == .zero { window.center() }
-            self.window = window
-        }
-        window?.title = L("Nabız · AI", "Nabız · AI")
-        if let front = NSWorkspace.shared.frontmostApplication, front != NSRunningApplication.current {
-            NSRunningApplication.current.activate(from: front, options: [])
-        }
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
-        window?.orderFrontRegardless()
+        KomutaWindow.show(.chat)
         state.conversation?.unread = false
         state.focusComposer += 1
+    }
+
+    /// The chat page with its limits open, where the overview's AI rows lead.
+    static func showLimits() {
+        prepare()
+        KomutaWindow.show(.chat)
+        // The bar's button has to be on screen before its popover can open from it.
+        DispatchQueue.main.async { state.limitsOpen = true }
+    }
+
+    /// The engines and the saved chats, read before the chat page shows (also when it is opened from Komuta's sidebar).
+    static func prepare() {
+        AIEngines.shared.refreshIfNeeded()
+        AIChatStore.shared.loadIfNeeded()
+        AIChatStore.shared.archiveUnused()
     }
 }
 
@@ -214,6 +210,8 @@ final class AIChatState {
     var sideChats: [UUID: AIConversation] = [:]
     var sideOpen = false
     var sideDraft = ""
+    /// The AI accounts' limits, open from the bar over the chat.
+    var limitsOpen = false
 
     var side: AIConversation? { selection.flatMap { sideChats[$0] } }
 
@@ -551,42 +549,42 @@ final class AIChatState {
     }
 }
 
-struct AIChatView: View {
+/// The chat page inside Komuta: the chats' own column (it can be hidden), a hairline, and the conversation. Komuta's
+/// sidebar and bar stay around it; the bar shows `AIChatBar`.
+struct AIChatContent: View {
     @Bindable var state: AIChatState
-    @AppStorage("aiSidebarVisible") private var sidebarVisible = true
-    @AppStorage("aiSidebarWidth") private var sidebarWidth = 260.0
+    @AppStorage("aiSidebarVisible") private var listVisible = true
+    @AppStorage("aiSidebarWidth") private var listWidth = 260.0
+    @AppStorage(Prefs.chatBackground) private var background = "same"
+    @AppStorage("panelStyle") private var style = "material"
     private let store = AIChatStore.shared
 
     var body: some View {
-        UnifiedSplitView(sidebarVisible: $sidebarVisible, sidebarWidth: $sidebarWidth) {
-            AIChatSidebar(state: state)
-        } detail: {
+        HStack(spacing: 0) {
+            if listVisible {
+                AIChatSidebar(state: state)
+                    .frame(width: CGFloat(min(max(listWidth, 220), 320)))
+                    .background(style == "opaque" ? Theme.track : Theme.track.opacity(0.6))
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+                Rectangle().fill(Theme.hairline).frame(width: 1)
+            }
             AIChatDetail(state: state)
-        } sidebarBar: {
-            BarButton(symbol: "sidebar.left", help: L("Kenar çubuğu (⌃⌘S)", "Sidebar (⌃⌘S)")) { toggleSidebar() }
-            BarButton(symbol: "chevron.left", help: L("Geri (⌘[)", "Back (⌘[)")) { state.goBack() }
-                .disabled(!state.canGoBack).opacity(state.canGoBack ? 1 : 0.35)
-            BarButton(symbol: "chevron.right", help: L("İleri (⌘])", "Forward (⌘])")) { state.goForward() }
-                .disabled(!state.canGoForward).opacity(state.canGoForward ? 1 : 0.35)
-        } detailBar: {
-            AIChatTitleBar(state: state)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The chat's own background setting (Settings → Appearance), when it asks for a solid one.
+                .background(background == "opaque" ? Theme.surface : .clear)
         }
-        .frame(minWidth: 720, minHeight: 480)
-        .background(MenuMaterial().ignoresSafeArea())
-        .appearanceRoot(opaqueFill: Theme.surface, backgroundKey: Prefs.chatBackground)
         .background {
             Group {
                 Button("") { state.newChat() }.keyboardShortcut("n", modifiers: .command)
-                Button("") { toggleSidebar() }.keyboardShortcut("s", modifiers: [.command, .control])
+                Button("") { toggleList() }.keyboardShortcut("l", modifiers: [.command, .option])
                 Button("") { state.newFolder() }.keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("") { if state.conversation != nil { state.startFind() } }.keyboardShortcut("f", modifiers: .command)
                 Button("") { state.findStep(1) }.keyboardShortcut("g", modifiers: .command)
                 Button("") { state.findStep(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])
                 Button("") { state.copyLastAnswer() }.keyboardShortcut("c", modifiers: [.command, .shift])
                 Button("") { state.toggleSide() }.keyboardShortcut("s", modifiers: [.command, .option])
+                Button("") { state.limitsOpen.toggle() }.keyboardShortcut("u", modifiers: [.command, .option])
                 Button("") { state.focusSearch += 1 }.keyboardShortcut("k", modifiers: .command)
-                Button("") { state.goBack() }.keyboardShortcut("[", modifiers: .command)
-                Button("") { state.goForward() }.keyboardShortcut("]", modifiers: .command)
                 Button("") { state.quoteSelection() }.keyboardShortcut("'", modifiers: [.command, .shift])
                 ForEach(1..<10) { number in
                     Button("") { state.jump(to: number) }.keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)
@@ -623,8 +621,27 @@ struct AIChatView: View {
         }
     }
 
-    private func toggleSidebar() {
-        withAnimation(.easeInOut(duration: 0.22)) { sidebarVisible.toggle() }
+    private func toggleList() {
+        withAnimation(.easeInOut(duration: 0.22)) { listVisible.toggle() }
+    }
+}
+
+/// Komuta's bar on the chat page: the chats' column and a new chat, then the chat's place, name and actions.
+struct AIChatBar: View {
+    @Bindable var state: AIChatState
+    @AppStorage("aiSidebarVisible") private var listVisible = true
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            HStack(spacing: BarButton.spacing) {
+                BarButton(symbol: "sidebar.squares.left", help: L("Sohbet listesi (⌥⌘L)", "Chat list (⌥⌘L)"), active: listVisible) {
+                    withAnimation(.easeInOut(duration: 0.22)) { listVisible.toggle() }
+                }
+                BarButton(symbol: "square.and.pencil", help: L("Yeni sohbet (⌘N)", "New chat (⌘N)")) { state.newChat() }
+            }
+            Rectangle().fill(Theme.hairline).frame(width: 1, height: Theme.menuRow - Theme.Spacing.xs)
+            AIChatTitleBar(state: state)
+        }
     }
 }
 
@@ -683,6 +700,8 @@ struct AIChatTitleBar: View {
                     BarMenu(symbol: "ellipsis", help: L("Daha fazla", "More")) { AIChatActions(conversation: conversation, state: state) }
                 }
             }
+            // Last and always there, so it stays in one place whether a chat is open or not.
+            AILimitsButton(state: state)
         }
     }
 
@@ -711,7 +730,7 @@ struct ShareActions: View {
         }
         Divider()
         Button(L("Not olarak kaydet", "Save as note"), systemImage: "note.text.badge.plus") {
-            if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create(markdown) } else { NoteWindow.show(NoteStore.shared.create(markdown)) }
+            if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create(markdown) } else { NoteWindow.open(NoteStore.shared.create(markdown)) }
         }
         Button(L("Dosyaya kaydet…", "Save to a file…"), systemImage: "square.and.arrow.down") {
             let panel = NSSavePanel()

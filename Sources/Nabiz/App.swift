@@ -255,6 +255,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateHotKeys()
         MCPServer.shared.update()
         CalendarAgenda.shared.update()
+        KomutaMorning.start()
+        // A repeating date's next reminder is set when the last one has passed.
+        if LifeStore.hasSaved { LifeStore.shared.scheduleReminders() }
+        if Prefs.bool(Prefs.komutaWeekly) { KomutaWeeklyReminder.update() }
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.updateHotKeys()
@@ -308,9 +312,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MCPServer.shared.stop()
         KeepAwake.shared.stop()
         UsageHistory.shared.save()
+        ScreenTime.shared.save()
         NoteStore.shared.saveNow()
         ClipboardHistory.shared.saveNow()
         AIChatStore.shared.saveNow()
+        if CompanyStore.started { CompanyStore.shared.saveNow() }
+        if LifeStore.started { LifeStore.shared.saveNow() }
         FocusMode.shared.stop()
         // Caps Lock goes back to being Caps Lock.
         HyperKey.shared.stop()
@@ -354,9 +361,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { NSApp.activate() }
     }
 
-    /// Clicking the Dock icon with no window open opens the panel.
+    /// Clicking the Dock icon with no window open opens Komuta (or the panel, by the setting).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag && !panel.isShown { togglePanel() }
+        guard !flag else { return true }
+        if Prefs.bool(Prefs.komutaDock) { KomutaWindow.show() } else if !panel.isShown { togglePanel() }
         return true
     }
 
@@ -451,13 +459,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(keyed(item(L("Paneli aç", "Open Panel")) { [weak self] in self?.togglePanel() }, .panel, on: Prefs.bool(Prefs.panelHotkey)))
         menu.addItem(keyed(item(L("Başlatıcı", "Launcher")) { LauncherPanel.shared.show() }, .launcher, on: Prefs.bool(Prefs.hotkey)))
         menu.addItem(keyed(item(L("AI sohbet", "AI Chat")) { AIChatWindow.show() }, .aiChat, on: Prefs.bool(Prefs.aiChatHotkey)))
+        menu.addItem(item("Komuta") { KomutaWindow.show(.overview) })
         if Prefs.bool(Prefs.aiAsk) {
             menu.addItem(keyed(item(L("AI'a sor", "Ask AI")) { LauncherPanel.shared.show(.ai) }, .ai, on: Prefs.bool(Prefs.aiHotkey)))
         }
         menu.addItem(.separator())
         menu.addItem(keyed(item(L("Pano geçmişi", "Clipboard History")) { LauncherPanel.shared.show(.clipboard) }, .clipboard,
                            on: Prefs.bool(Prefs.clipboardHotkey) && Prefs.bool(Prefs.clipboardEnabled)))
-        menu.addItem(keyed(item(L("Notlar", "Notes")) { NoteWindow.toggle() }, .note, on: Prefs.bool(Prefs.noteHotkey)))
+        menu.addItem(keyed(item(L("Notlar", "Notes")) { NoteWindow.open() }, .note, on: Prefs.bool(Prefs.noteHotkey)))
         menu.addItem(keyed(item(L("Ekran görüntüsü", "Screenshot")) { Capture.run(.area) }, .screenshot, on: Prefs.bool(Prefs.shotHotkey)))
         menu.addItem(keyed(item(RecRecorder.shared.isRecording ? L("Kaydı durdur", "Stop Recording") : L("Ekranı kaydet", "Record Screen")) { RecControl.toggle() },
                            .record, on: Prefs.bool(Prefs.recHotkey)))
@@ -729,7 +738,9 @@ enum Snapshot {
         } else if args.contains("--note") {
             root = AnyView(NoteView().frame(width: 380, height: 440))
         } else if args.contains("--history") {
-            root = AnyView(HistoryView().frame(width: 680, height: ClaudeUsageStore.isOn ? 700 : 560))
+            let komuta = KomutaState()
+            komuta.go(.history)
+            root = AnyView(KomutaView(state: komuta, monitor: monitor).frame(width: 1200, height: 760))
         } else if args.contains("--limits") {
             root = AnyView(LimitsPreview())
         } else if let text = value(after: "--ai-window") {
@@ -798,12 +809,39 @@ enum Snapshot {
                 state.findQuery = words
                 state.updateFind()
             }
-            root = AnyView(AIChatView(state: state).frame(width: 920, height: 660))
+            let komuta = KomutaState()
+            komuta.go(.chat)
+            root = AnyView(KomutaView(state: komuta, monitor: monitor, chat: state)
+                .frame(width: value(after: "--width").flatMap(Double.init) ?? 1240, height: value(after: "--height").flatMap(Double.init) ?? 760))
+        } else if let page = value(after: "--komuta") {
+            // `--komuta overview|habits|health|…`: Komuta on that page, with this Mac's readings.
+            // `--demo-companies`, `--demo-life`: made-up companies, goals, dates, days and spending instead of yours, never saved.
+            if args.contains("--demo-companies") { CompanyStore.persists = false; CompanyStore.shared.showDemo() }
+            if args.contains("--demo-life") { LifeStore.persists = false; LifeStore.shared.showDemo(); ScreenTime.shared.showDemo() }
+            let state = KomutaState()
+            // `--demo-calendar [day|week|month|list]`: a made-up week instead of your calendar.
+            if args.contains("--demo-calendar") {
+                state.calendar.demo = KomutaCalendarModel.demoEvents()
+                if let mode = value(after: "--demo-calendar").flatMap(CalendarMode.init(rawValue:)) { state.calendar.mode = mode }
+            }
+            let first = CompanyStore.shared.companies.first
+            switch page {
+            case "company": if let first { state.go(.company(first.id)) }
+            case "product": if let first, let product = first.products.first { state.go(.product(first.id, product.id)) }
+            default: state.go(KomutaPage(name: page) ?? .overview)
+            }
+            await ReadingStore.shared.refresh()
+            AILimitsStore.shared.refreshIfNeeded()
+            try? await Task.sleep(for: .milliseconds(800))
+            root = AnyView(KomutaView(state: state, monitor: monitor)
+                .frame(width: value(after: "--width").flatMap(Double.init) ?? 1100, height: value(after: "--height").flatMap(Double.init) ?? 760))
         } else if args.contains("--habits") {
-            // The habits window, with whatever habits are set (or passed with `-habits <data>`).
-            root = AnyView(HabitsView().frame(width: 860, height: 560))
+            // Komuta's habits page, with whatever habits are set (or passed with `-habits <data>`).
+            let state = KomutaState()
+            state.go(.habits)
+            root = AnyView(KomutaView(state: state, monitor: monitor).frame(width: 1100, height: 720))
         } else if let mode = value(after: "--reader") {
-            // `--reader today|quote|chapter|arabic`: the reading window on today's plan, a verse with its context, or a
+            // `--reader today|quote|chapter|arabic`: Komuta's reading page on today's plan, a verse with its context, or a
             // sura (with the Arabic), from the books already downloaded.
             let state = ReaderState()
             // `--reader incil` opens Matthew 5 with the peacemakers lit, from the İncil.
@@ -821,7 +859,16 @@ enum Snapshot {
             case "chapter", "arabic": state.go(.chapter(family, 1, highlight: 255...255))
             case "incil": state.go(.chapter(family, 4, highlight: 9...9))
             case "tevrat": state.go(.today(.tevrat))
+            // `--reader notes`: the marks and notes page (sample marks with `NABIZ_READING_MARKS_FILE`).
+            case "notes": state.go(.notes(family))
             default: state.go(.today(ReadingStore.shared.plan?.book ?? .quran))
+            }
+            // `--reader-chat`: the AI on the right, open.
+            if args.contains("--reader-chat") { ReaderChat.shared.open = true }
+            // `--reader-bar`: verse 255 selected, with the bar under the page.
+            if args.contains("--reader-bar") {
+                state.selection = ReaderSelection(range: NSRange(location: 0, length: 1), start: (1, 255, nil), end: (1, 255, nil),
+                                                  quote: "Allah", verses: [(1, 255)])
             }
             await ReadingStore.shared.refresh()
             // `--find "words"`: the sidebar searching them (chapter names and verses).
@@ -829,7 +876,10 @@ enum Snapshot {
                 state.query = words
                 _ = await BookStore.shared.load(family)
             }
-            root = AnyView(ReaderView(state: state).frame(width: 980, height: 720))
+            let komuta = KomutaState()
+            komuta.go(.reading)
+            root = AnyView(KomutaView(state: komuta, monitor: monitor, reader: state)
+                .frame(width: value(after: "--width").flatMap(Double.init) ?? 1240, height: value(after: "--height").flatMap(Double.init) ?? 760))
         } else if let text = value(after: "--launcher") {
             AppIndex.shared.refreshIfNeeded()
             try? await Task.sleep(for: .milliseconds(600))
@@ -901,8 +951,9 @@ enum Snapshot {
         }
         // `--chrome`: Settings in a real titled window, traffic lights and all, drawn off screen.
         // `--chrome`: Settings (or the AI window with `--ai-window`) in a real titled window, window buttons and all.
-        if (settings || args.contains("--ai-window") || args.contains("--shot") || args.contains("--rec-editor")) && args.contains("--chrome") {
-            let content: AnyView = args.contains("--shot") || args.contains("--rec-editor") ? root : args.contains("--ai-window") ? AnyView(AIChatView(state: AIChatWindow.state))
+        let komuta = args.contains("--komuta") || args.contains("--habits") || args.contains("--reader") || args.contains("--ai-window") || args.contains("--history")
+        if (settings || args.contains("--shot") || args.contains("--rec-editor") || komuta) && args.contains("--chrome") {
+            let content: AnyView = args.contains("--shot") || args.contains("--rec-editor") || komuta ? root
                 : AnyView(SettingsView(selection: selection, query: value(after: "--find") ?? ""))
             let controller = NSHostingController(rootView: content.environment(\.colorScheme, dark ? .dark : .light))
             let window = NSWindow(contentViewController: controller)

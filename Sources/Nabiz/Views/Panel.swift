@@ -255,7 +255,7 @@ struct PanelContent: View {
 
 // MARK: - Sections
 
-private struct StatusSection: View {
+struct StatusSection: View {
     let monitor: Monitor
 
     var body: some View {
@@ -374,7 +374,7 @@ private struct StatusSection: View {
     }
 }
 
-private struct AdviceSection: View {
+struct AdviceSection: View {
     let monitor: Monitor
     let advice: [Advice]
     @Environment(\.flash) private var flash
@@ -557,7 +557,7 @@ private struct BrightnessRow: View {
 }
 
 /// An app row: the value normally, its actions while hovered.
-private struct AppRow: View {
+struct AppRow: View {
     let group: ProcessGroup
     let value: String
     let monitor: Monitor
@@ -612,7 +612,7 @@ private struct AppRow: View {
     }
 }
 
-private struct CurrencySection: View {
+struct CurrencySection: View {
     let codes: [String]
     let base: String
     let actions: PanelActions
@@ -696,7 +696,7 @@ private struct WeatherSection: View {
 }
 
 /// What's left today: each event's time on the right; a meeting with a call link joins it on click.
-private struct CalendarSection: View {
+struct CalendarSection: View {
     private let agenda = CalendarAgenda.shared
 
     var body: some View {
@@ -721,17 +721,25 @@ private struct CalendarSection: View {
 }
 
 /// Watched Hyperliquid markets: 24-hour change and price; a click opens the market on Hyperliquid.
-private struct MarketsSection: View {
+struct MarketsSection: View {
     let ids: [String]
     let actions: PanelActions
+    /// Where adding markets and alerts happens: Komuta opens its own sheet; the panel, without this, Settings.
+    var edit: (() -> Void)?
     private let store = MarketStore.shared
+
+    private func openEditor() {
+        if let edit {
+            edit()
+        } else {
+            actions.close()
+            SettingsWindow.show(.markets)
+        }
+    }
 
     var body: some View {
         if ids.isEmpty {
-            PanelRow(icon: .symbol("plus.circle"), title: L("Piyasa ekle…", "Add markets…"), action: {
-                actions.close()
-                SettingsWindow.show(.markets)
-            }) { _ in EmptyView() }
+            PanelRow(icon: .symbol("plus.circle"), title: L("Piyasa ekle…", "Add markets…"), action: openEditor) { _ in EmptyView() }
         } else if store.markets.isEmpty && store.failed {
             PanelRow(icon: .symbol("wifi.exclamationmark"), title: L("Bağlanılamadı", "Couldn't connect"),
                      action: { store.retry() }) { _ in
@@ -748,10 +756,7 @@ private struct MarketsSection: View {
                              title: market.name,
                              action: market.tradeURL.map { url in { actions.close(); NSWorkspace.shared.open(url) } }) { hovering in
                         if hovering {
-                            InlineButton(L("Alarm kur", "Set alert")) {
-                                actions.close()
-                                SettingsWindow.show(.markets)
-                            }
+                            InlineButton(L("Alarm kur", "Set alert"), action: openEditor)
                         } else {
                             HStack(spacing: Theme.Spacing.xs) {
                                 if PriceAlerts.shared.markets.contains(id) {
@@ -1042,8 +1047,10 @@ private struct WhatsNewSection: View {
     }
 }
 
-private struct AISection: View {
+struct AISection: View {
     let actions: PanelActions
+    /// The chat and quick question rows on top; left out where the chat already is.
+    var showsWaysIn = true
     @AppStorage("ai.claude") private var claude = false
     @AppStorage("ai.codex") private var codex = false
     @AppStorage("ai.gemini") private var gemini = false
@@ -1053,13 +1060,15 @@ private struct AISection: View {
 
     var body: some View {
         // The way in to the AI itself first; the subscription limits under it.
-        PanelRow(icon: .symbol("sparkles"), title: L("Sohbet", "Chat"), action: {
-            actions.close()
-            AIChatWindow.show()
-        }) { _ in Value(Prefs.bool(Prefs.aiChatHotkey) ? HotKey.label(.aiChat) : "") }
-        .help(L("Claude, Codex, Gemini, Grok ya da Apple'ın modeliyle sohbet penceresi.",
-                "The chat window: Claude, Codex, Gemini, Grok or Apple's model."))
-        if askOn {
+        if showsWaysIn {
+            PanelRow(icon: .symbol("sparkles"), title: L("Sohbet", "Chat"), action: {
+                actions.close()
+                AIChatWindow.show()
+            }) { _ in Value(Prefs.bool(Prefs.aiChatHotkey) ? HotKey.label(.aiChat) : "") }
+            .help(L("Claude, Codex, Gemini, Grok ya da Apple'ın modeliyle sohbet penceresi.",
+                    "The chat window: Claude, Codex, Gemini, Grok or Apple's model."))
+        }
+        if askOn && showsWaysIn {
             PanelRow(icon: .symbol("questionmark.bubble"), title: L("Hızlı sor", "Quick question"), action: {
                 actions.close()
                 LauncherPanel.shared.show(.ai)
@@ -1511,6 +1520,10 @@ private struct PanelFooter: View {
                 PanelTicker(monitor: monitor)
             }
             Spacer(minLength: Theme.Spacing.xs)
+            FooterButton(symbol: "square.grid.2x2", help: L("Komuta: günün, Mac'in ve işlerin tek pencerede", "Komuta: your day, your Mac and your work in one window")) {
+                actions.close()
+                KomutaWindow.show()
+            }
             FooterButton(symbol: "questionmark.circle", help: L("Neler yapabilir?", "What can it do?")) {
                 actions.close()
                 HelpWindow.show()
@@ -1702,40 +1715,18 @@ private func openSettings(_ pane: String) {
 /// CPU, RAM and GPU with the last two minutes each, on the same grid as the rows.
 struct MetersView: View {
     let monitor: Monitor
+    /// The app's name and the suggestions pill above the meters; Komuta has its own page title instead.
+    var header = true
+    /// The market chosen as the fourth meter; Komuta's Health page, about the Mac alone, leaves it out.
+    var market = true
     @AppStorage(Prefs.meterMarket) private var meterMarket = true
     @AppStorage(Prefs.meterMarketID) private var meterMarketID = "BTC"
-    private var meterID: String? { meterMarket && !meterMarketID.isEmpty ? meterMarketID : nil }
+    private var meterID: String? { market && meterMarket && !meterMarketID.isEmpty ? meterMarketID : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            HStack(spacing: Theme.Spacing.s) {
-                AppIconView(size: Theme.headerIcon)
-                Text(verbatim: "Nabız").font(Theme.bodyStrong).foregroundStyle(Theme.text)
-                Spacer()
-                StatusPill(monitor: monitor)
-                    .onTapGesture {
-                        UserDefaults.standard.set(true, forKey: Prefs.showAdvice)
-                        PanelSection.advice.setExpanded(true)
-                    }
-                    .help(L("Önerileri göster", "Show suggestions"))
-            }
-            HStack(spacing: meterID == nil ? Theme.Spacing.m : Theme.Spacing.s) {
-                if let system = monitor.system {
-                    Meter(label: "CPU", value: system.cpu, history: monitor.history.cpu,
-                          fill: system.cpu > 0.85 ? Theme.warning.fill : Theme.accent,
-                          detail: L("\(system.cores) çekirdek", "\(system.cores) cores"))
-                    Meter(label: "RAM", value: system.memoryFraction, history: monitor.history.memory, fill: ramFill(system.pressure),
-                          detail: Format.usage(system.memoryUsed, of: system.memoryTotal))
-                    Meter(label: "GPU", value: system.gpu ?? 0, history: monitor.history.gpu,
-                          fill: (system.gpu ?? 0) > 0.85 ? Theme.warning.fill : Theme.accent,
-                          detail: system.gpu == nil ? "—" : L("Grafik", "Graphics"))
-                    if let id = meterID, let market = MarketStore.shared.markets[id] {
-                        MarketMeter(market: market, closes: MarketStore.shared.dayCloses[id] ?? [])
-                    }
-                } else {
-                    Text(L("Ölçülüyor…", "Measuring…")).font(Theme.small).foregroundStyle(Theme.textMuted)
-                }
-            }
+            if header { headerRow }
+            meters
         }
         .padding(.horizontal, Theme.menuInset)
         .padding(.top, Theme.Spacing.s)
@@ -1745,6 +1736,40 @@ struct MetersView: View {
             HistoryWindow.show()
         }
         .help(L("Tıkla: son 1 saat, 24 saat ve 7 gün", "Click: the last hour, day and week"))
+    }
+
+    private var headerRow: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            AppIconView(size: Theme.headerIcon)
+            Text(verbatim: "Nabız").font(Theme.bodyStrong).foregroundStyle(Theme.text)
+            Spacer()
+            StatusPill(monitor: monitor)
+                .onTapGesture {
+                    UserDefaults.standard.set(true, forKey: Prefs.showAdvice)
+                    PanelSection.advice.setExpanded(true)
+                }
+                .help(L("Önerileri göster", "Show suggestions"))
+        }
+    }
+
+    private var meters: some View {
+        HStack(spacing: meterID == nil ? Theme.Spacing.m : Theme.Spacing.s) {
+            if let system = monitor.system {
+                Meter(label: "CPU", value: system.cpu, history: monitor.history.cpu,
+                      fill: system.cpu > 0.85 ? Theme.warning.fill : Theme.accent,
+                      detail: L("\(system.cores) çekirdek", "\(system.cores) cores"))
+                Meter(label: "RAM", value: system.memoryFraction, history: monitor.history.memory, fill: ramFill(system.pressure),
+                      detail: Format.usage(system.memoryUsed, of: system.memoryTotal))
+                Meter(label: "GPU", value: system.gpu ?? 0, history: monitor.history.gpu,
+                      fill: (system.gpu ?? 0) > 0.85 ? Theme.warning.fill : Theme.accent,
+                      detail: system.gpu == nil ? "—" : L("Grafik", "Graphics"))
+                if let id = meterID, let market = MarketStore.shared.markets[id] {
+                    MarketMeter(market: market, closes: MarketStore.shared.dayCloses[id] ?? [])
+                }
+            } else {
+                Text(L("Ölçülüyor…", "Measuring…")).font(Theme.small).foregroundStyle(Theme.textMuted)
+            }
+        }
     }
 
     private func ramFill(_ pressure: Pressure) -> Color {

@@ -32,14 +32,7 @@ struct QuotePage: View {
                            "Pick as many as you like; they take turns day by day. With none picked, no quote shows. Scripture is in Nabız's own renderings or public-domain ones; \"Read in context\" opens the whole chapter in your browser."))
             }
             .disabled(!show)
-            SettingsSection("quote.books") {
-                ForEach(BookID.allCases) { BookRow(id: $0) }
-            } header: {
-                SectionTitle(L("Kitaplar", "Books"))
-            } footer: {
-                Footnote(L("İstediğin kitabı indir: ayetler öncesi ve sonrasıyla okuma penceresinde açılır, okuma planı da onunla çalışır. Kitaplar Nabız'ın GitHub sayfasından iner, yalnızca dosya istenir; bozuk ya da değiştirilmiş bir dosya açılmaz. İndikten sonra internet gerekmez. Yalnızca serbestçe paylaşılabilen çeviriler var.",
-                           "Download the books you want: verses then open in the reading window with the verses around them, and the reading plan uses them. They come from Nabız's GitHub page, and only the file is asked for; a damaged or changed file is never opened. After that, no internet is needed. Only translations that may be shared freely are offered."))
-            }
+            BooksSection()
             ReadingPlanSection()
         }
         .formStyle(.grouped)
@@ -59,6 +52,33 @@ struct QuotePage: View {
         var list = DailyQuote.sources(stored).filter { $0 != source }
         if on { list.append(source) }
         stored = QuoteSource.allCases.filter(list.contains).map(\.rawValue).joined(separator: ",")
+    }
+}
+
+/// The books to download, each with Download or Remove: Settings → Quote, and Komuta's reading page in a sheet.
+struct BooksSection: View {
+    var body: some View {
+    SettingsSection("quote.books") {
+        ForEach(BookID.allCases) { BookRow(id: $0) }
+    } header: {
+        SectionTitle(L("Kitaplar", "Books"))
+    } footer: {
+        Footnote(L("İstediğin kitabı indir: ayetler öncesi ve sonrasıyla okuma penceresinde açılır, okuma planı da onunla çalışır. Kitaplar Nabız'ın GitHub sayfasından iner, yalnızca dosya istenir; bozuk ya da değiştirilmiş bir dosya açılmaz. İndikten sonra internet gerekmez. Yalnızca serbestçe paylaşılabilen çeviriler var.",
+                   "Download the books you want: verses then open in the reading window with the verses around them, and the reading plan uses them. They come from Nabız's GitHub page, and only the file is asked for; a damaged or changed file is never opened. After that, no internet is needed. Only translations that may be shared freely are offered."))
+    }
+    }
+}
+
+/// The books and the reading plans over Komuta, so managing them doesn't send you to Settings.
+struct KomutaBooksSheet: View {
+    var body: some View {
+        KomutaFormSheet(title: L("Kitaplar ve okuma planı", "Books and reading plan"), height: 620) {
+            Form {
+                BooksSection()
+                ReadingPlanSection()
+            }
+            .formStyle(.grouped)
+        }
     }
 }
 

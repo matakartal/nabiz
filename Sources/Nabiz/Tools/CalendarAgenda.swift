@@ -22,6 +22,14 @@ final class CalendarAgenda {
         let color: Color
         let location: String?
         let meetingURL: URL?
+        /// The event's notes, for Komuta's event card.
+        var notes: String?
+        /// Calendar.app's own id for it, to show it there.
+        var eventID: String?
+        /// Its calendar takes changes (not a subscription, birthdays or a shared calendar you can only read).
+        var editable = false
+        /// It repeats, so a change asks whether it is for this one or the ones after it too.
+        var recurring = false
 
         var isNow: Bool { start <= Date() && end > Date() }
     }
@@ -31,6 +39,28 @@ final class CalendarAgenda {
     /// Every event left today, then tomorrow's when today is done.
     private(set) var upcoming: [Event] = []
     private(set) var calendars: [(id: String, title: String, color: Color)] = []
+    /// The calendars new events can go in (not birthdays, holidays or subscriptions).
+    private(set) var writable: [(id: String, title: String, color: Color)] = []
+    /// Bumped whenever the calendars change, so views showing other days read them again.
+    private(set) var revision = 0
+    /// The accounts the calendars come from (iCloud, Google, Exchange…), as the Mac's Internet Accounts have them.
+    private(set) var accounts: [Account] = []
+
+    struct Account: Identifiable, Equatable {
+        let id: String
+        let title: String
+        /// "iCloud", "Google", "Exchange", "On My Mac"…
+        let kind: String
+        let calendars: [String]
+    }
+
+    /// System Settings → Internet Accounts, where a Google (or Outlook, Exchange) account adds its calendars to the Mac.
+    func addAccount() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension") { NSWorkspace.shared.open(url) }
+    }
+
+    /// The account a calendar belongs to, by its id.
+    func account(of calendarID: String) -> Account? { accounts.first { $0.calendars.contains(calendarID) } }
     @ObservationIgnored private let store = EKEventStore()
     @ObservationIgnored private var observer: NSObjectProtocol?
     @ObservationIgnored private var loadedAt: Date?
@@ -85,8 +115,11 @@ final class CalendarAgenda {
     func reload() {
         guard authorized else { return }
         loadedAt = Date()
-        calendars = store.calendars(for: .event).map { ($0.calendarIdentifier, $0.title, Color(nsColor: $0.color)) }
-            .sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
+        revision += 1
+        let all = store.calendars(for: .event).sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
+        calendars = all.map { ($0.calendarIdentifier, $0.title, Color(nsColor: $0.color)) }
+        accounts = Self.accounts(all)
+        writable = all.filter(\.allowsContentModifications).map { ($0.calendarIdentifier, $0.title, Color(nsColor: $0.color)) }
         let today = events(from: Date(), to: Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))!)
         if today.contains(where: { !$0.allDay }) {
             upcoming = today
@@ -102,7 +135,8 @@ final class CalendarAgenda {
         return events(from: Date(), to: end)
     }
 
-    private func events(from start: Date, to end: Date) -> [Event] {
+    /// Every event between two moments (any days, past or ahead), all-day ones first; hidden calendars left out.
+    func events(from start: Date, to end: Date) -> [Event] {
         guard authorized, start < end else { return [] }
         let hidden = Set(Prefs.string(Prefs.calendarHidden).split(separator: ",").map(String.init))
         let wanted = store.calendars(for: .event).filter { !hidden.contains($0.calendarIdentifier) }
@@ -118,8 +152,43 @@ final class CalendarAgenda {
                       calendar: event.calendar.title, calendarID: event.calendar.calendarIdentifier,
                       color: Color(nsColor: event.calendar.color),
                       location: event.location.flatMap { $0.isEmpty ? nil : $0 },
-                      meetingURL: Self.meetingURL(event.url, event.location, event.notes))
+                      meetingURL: Self.meetingURL(event.url, event.location, event.notes),
+                      notes: event.notes.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 },
+                      eventID: event.eventIdentifier,
+                      editable: event.calendar.allowsContentModifications,
+                      recurring: event.hasRecurrenceRules)
             }
+    }
+
+    /// The calendars grouped by the account they come from, in the order the accounts first appear.
+    private static func accounts(_ calendars: [EKCalendar]) -> [Account] {
+        var order: [String] = []
+        var found: [String: (source: EKSource, calendars: [String])] = [:]
+        for calendar in calendars {
+            guard let source = calendar.source else { continue }
+            let id = source.sourceIdentifier
+            if found[id] == nil { order.append(id); found[id] = (source, []) }
+            found[id]?.calendars.append(calendar.calendarIdentifier)
+        }
+        return order.compactMap { id in
+            guard let entry = found[id] else { return nil }
+            return Account(id: id, title: entry.source.title, kind: kind(entry.source.sourceType, title: entry.source.title), calendars: entry.calendars)
+        }
+    }
+
+    /// What kind of account a source is; a CalDAV one named after Google or Gmail is Google's.
+    nonisolated static func kind(_ type: EKSourceType, title: String) -> String {
+        switch type {
+        case .mobileMe: return "iCloud"
+        case .exchange: return "Exchange"
+        case .local: return L("Bu Mac", "On My Mac")
+        case .subscribed: return L("Abonelik", "Subscribed")
+        case .birthdays: return L("Doğum günleri", "Birthdays")
+        case .calDAV:
+            let lower = title.lowercased()
+            return lower.contains("google") || lower.contains("gmail") ? "Google" : "CalDAV"
+        @unknown default: return L("Hesap", "Account")
+        }
     }
 
     /// Meetings the user said no to stay out of the way.
@@ -150,6 +219,94 @@ final class CalendarAgenda {
 
     func openInCalendar() {
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
+    }
+
+    /// The event itself in Calendar.app; the app alone when it can't be found.
+    func show(_ event: Event) {
+        let id = event.eventID?.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
+        if let id, let url = URL(string: "ical://ekevent/\(id)?method=show&options=more"), NSWorkspace.shared.open(url) { return }
+        openInCalendar()
+    }
+
+    /// The calendar new events go in unless another is picked: the Mac's default when it can take them.
+    var defaultCalendarID: String? {
+        guard authorized else { return nil }
+        if let id = store.defaultCalendarForNewEvents?.calendarIdentifier, writable.contains(where: { $0.id == id }) { return id }
+        return writable.first?.id
+    }
+
+    /// Adds an event you asked for (Komuta's "New event"); nothing is ever added on its own.
+    func add(title: String, start: Date, end: Date, allDay: Bool, calendarID: String?, location: String? = nil) throws {
+        guard authorized else { throw CocoaError(.featureUnsupported) }
+        let event = EKEvent(eventStore: store)
+        event.title = title
+        event.location = location
+        event.startDate = start
+        event.endDate = max(end, start.addingTimeInterval(allDay ? 0 : 15 * 60))
+        event.isAllDay = allDay
+        guard let calendar = calendarID.flatMap({ store.calendar(withIdentifier: $0) }) ?? store.defaultCalendarForNewEvents else {
+            throw CocoaError(.featureUnsupported)
+        }
+        event.calendar = calendar
+        try store.save(event, span: .thisEvent, commit: true)
+        reload()
+    }
+
+    /// What can be changed in an event from Komuta: its words, its time and its calendar.
+    struct Change: Equatable {
+        var title: String
+        var start: Date
+        var end: Date
+        var allDay: Bool
+        var calendarID: String
+        var location: String?
+        var notes: String?
+
+        init(_ event: Event) {
+            title = event.title
+            start = event.start
+            end = event.end
+            allDay = event.allDay
+            calendarID = event.calendarID
+            location = event.location
+            notes = event.notes
+        }
+    }
+
+    /// The stored event behind one on screen: the occurrence on its day, so changing a repeating event's Tuesday
+    /// doesn't change its first one.
+    private func stored(_ event: Event) -> EKEvent? {
+        guard authorized, let id = event.eventID, let calendar = store.calendar(withIdentifier: event.calendarID) else { return nil }
+        let predicate = store.predicateForEvents(withStart: event.start.addingTimeInterval(-1), end: event.end.addingTimeInterval(1), calendars: [calendar])
+        if let found = store.events(matching: predicate).first(where: { $0.eventIdentifier == id && $0.startDate == event.start }) { return found }
+        // Only an event that doesn't repeat is safe to find by its id alone.
+        guard let single = store.event(withIdentifier: id), !single.hasRecurrenceRules else { return nil }
+        return single
+    }
+
+    /// Saves a change you made to an event (moved, resized or edited); for a repeating one, `future` says whether the
+    /// ones after it change too. Only what changed is written, so notes and the rest stay as they were.
+    func save(_ event: Event, as change: Change, future: Bool) throws {
+        guard let stored = stored(event) else { throw CocoaError(.fileNoSuchFile) }
+        let before = Change(event)
+        if change.title != before.title { stored.title = change.title }
+        if change.allDay != before.allDay { stored.isAllDay = change.allDay }
+        if change.start != before.start || change.allDay != before.allDay { stored.startDate = change.start }
+        if change.end != before.end || change.allDay != before.allDay {
+            stored.endDate = max(change.end, change.start.addingTimeInterval(change.allDay ? 0 : 15 * 60))
+        }
+        if change.location != before.location { stored.location = change.location }
+        if change.notes != before.notes { stored.notes = change.notes }
+        if change.calendarID != before.calendarID, let calendar = store.calendar(withIdentifier: change.calendarID) { stored.calendar = calendar }
+        try store.save(stored, span: future ? .futureEvents : .thisEvent, commit: true)
+        reload()
+    }
+
+    /// Deletes an event you asked to delete; for a repeating one, `future` takes the ones after it too.
+    func delete(_ event: Event, future: Bool) throws {
+        guard let stored = stored(event) else { throw CocoaError(.fileNoSuchFile) }
+        try store.remove(stored, span: future ? .futureEvents : .thisEvent, commit: true)
+        reload()
     }
 
     /// Called every second: a notification a minute before each meeting, once.

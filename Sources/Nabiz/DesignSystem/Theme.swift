@@ -21,6 +21,19 @@ enum Theme {
     /// Fills on the frosted menu material: a row under the pointer, a graph's track.
     static let hover = dynamic(light: .white(0, alpha: 0.07), dark: .white(1, alpha: 0.10))
     static let track = dynamic(light: .white(0, alpha: 0.05), dark: .white(1, alpha: 0.06))
+    /// The reader's highlighters: words you painted while reading, and nothing else. Soft enough to read through in
+    /// light and dark.
+    static func markerNS(_ color: MarkerColor) -> NSColor {
+        switch color {
+        case .yellow: dynamicNS(light: RGBA(r: 1, g: 0.85, b: 0.2, a: 0.45), dark: RGBA(r: 0.95, g: 0.75, b: 0.1, a: 0.32))
+        case .green: dynamicNS(light: RGBA(r: 0.45, g: 0.85, b: 0.4, a: 0.38), dark: RGBA(r: 0.3, g: 0.75, b: 0.35, a: 0.32))
+        case .blue: dynamicNS(light: RGBA(r: 0.4, g: 0.7, b: 1, a: 0.35), dark: RGBA(r: 0.3, g: 0.55, b: 0.95, a: 0.35))
+        case .pink: dynamicNS(light: RGBA(r: 1, g: 0.5, b: 0.7, a: 0.35), dark: RGBA(r: 0.9, g: 0.4, b: 0.6, a: 0.35))
+        }
+    }
+    static func marker(_ color: MarkerColor) -> Color { Color(nsColor: markerNS(color)) }
+    /// A highlighter colour at full strength, for its swatch.
+    static func markerSolid(_ color: MarkerColor) -> Color { Color(nsColor: markerNS(color).withAlphaComponent(1)) }
 
     // Two sizes and two weights per screen, at macOS menu scale (iOS 16/13 → macOS 13/11).
     // "Large text" in Settings → Appearance adds one point to each; the typeface can be rounded or monospaced.
@@ -109,11 +122,33 @@ enum Theme {
     static let settingsIcon: CGFloat = 22
     /// The sidebar list's own row inset, so the search field lines up with the selection highlight.
     static let sidebarInset: CGFloat = 10
+    /// The strip at the foot of every sidebar column, under its hairline: a bar button and 8 pt above and below.
+    /// Columns side by side use this same height so their hairlines meet in one line.
+    static let sidebarFooter: CGFloat = 40
     static let sidebarSearch: CGFloat = 28
     /// The icon tile in a Settings page's header.
     static let settingsHeaderIcon: CGFloat = 40
     /// One chart in the History window.
     static let historyChart: CGFloat = 80
+    /// Komuta's pages: the reading page's insets (20 from the line plus the form's own).
+    static let komutaInset: CGFloat = 30
+    static let komutaTop: CGFloat = 20
+    /// The narrowest a column of cards may get: a wider window gets more columns, a narrower one fewer.
+    static let komutaColumn: CGFloat = 300
+    /// The narrowest an overview number may get before four in a row become two.
+    static let komutaTile: CGFloat = 150
+    /// A row in a window's sidebar, as tall as the native sidebar list's (Settings).
+    static let shellRow: CGFloat = 30
+    /// The reading page's own column (chapters) inside Komuta, beside Komuta's sidebar.
+    static let readerColumn: CGFloat = 250
+    /// Komuta's calendar: an hour in the day and week grids, the hours' column, the side column, and the shortest an
+    /// event block may be drawn so its title still fits.
+    static let calendarHour: CGFloat = 48
+    static let calendarGutter: CGFloat = 58
+    static let calendarSide: CGFloat = 300
+    static let calendarBlock: CGFloat = 20
+    /// One line of an event in a month's day square.
+    static let calendarChip: CGFloat = 17
     /// A day's square in the habits grid (GitHub-style), the gap between squares and their small rounding.
     static let dayCell: CGFloat = 11
     /// The panel row's strip of the last seven days: smaller squares, so it fits the value column.
@@ -140,6 +175,10 @@ enum Theme {
     static var noteText: CGFloat { 14 + bump(for: "noteTextSize") }
     static var noteHeading: CGFloat { 20 + bump(for: "noteTextSize") }
     static var noteSubheading: CGFloat { 16 + bump(for: "noteTextSize") }
+
+    /// `body` and `small` as point sizes, for text drawn by AppKit text views.
+    static var bodySize: CGFloat { 13 + bump }
+    static var smallSize: CGFloat { 11 + bump }
 
     /// An AppKit font in the chosen typeface (standard, rounded or monospaced), for text views.
     static func nsFont(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {

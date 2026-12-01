@@ -4,12 +4,14 @@ import SwiftUI
 
 /// The projects most recently worked on: branch, changes and unpushed commits; hover to open them.
 struct ProjectSection: View {
+    /// Which projects to list; all of them unless told otherwise.
+    var include: (Project) -> Bool = { _ in true }
     @AppStorage(Prefs.projectCount) private var count = 5
     @Environment(\.flash) private var flash
 
     var body: some View {
         let store = ProjectStore.shared
-        ForEach(store.recent.prefix(max(count, 1))) { project in
+        ForEach(store.recent.filter(include).prefix(max(count, 1))) { project in
             PanelRow(icon: .symbol(Self.symbol(project)), title: project.displayName, subtitle: Self.subtitle(project), hoverable: true) { hovering in
                 if hovering {
                     HStack(spacing: Theme.Spacing.m) {

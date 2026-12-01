@@ -105,10 +105,15 @@ struct UnifiedSplitView<Sidebar: View, Detail: View, SidebarBar: View, DetailBar
     @AppStorage("panelStyle") private var style = "material"
     @State private var dragStart: Double?
     @State private var lights = TrafficLights()
+    /// The title bar's height, read once rather than through a GeometryReader around everything: that re-ran the
+    /// sidebar and the page on every step of a window resize, which made dragging the edge stutter.
+    @State private var topInset: CGFloat = 0
 
     var body: some View {
-        GeometryReader { geometry in
-            let bar = max(geometry.safeAreaInsets.top, 38)
+        ZStack {
+            Color.clear
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
+            let bar = max(topInset, 38)
             // The bar's buttons line up with the window buttons: same centre line, and after the zoom button the
             // same gap again (plus the button's own inset), measured from the window itself.
             let shift = lights.trailing > 0 ? lights.centerY - bar / 2 : 0
@@ -180,6 +185,63 @@ struct UnifiedSplitView<Sidebar: View, Detail: View, SidebarBar: View, DetailBar
     }
 }
 
+/// A sidebar row on Settings' grid: the symbol white on an accent tile, the title, and an optional value on the right.
+/// Settings, Okuma and Komuta use it, so every big window's sidebar lines up the same way.
+struct ShellSidebarRow: View {
+    let symbol: String
+    let title: String
+    var trailing: String?
+    var trailingColor: Color = Theme.textMuted
+    /// An image file shown in place of the symbol tile (a company's or a product's logo).
+    var logo: NSImage?
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            if let logo {
+                Image(nsImage: logo)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: Theme.settingsIcon, height: Theme.settingsIcon)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+            } else {
+                Image(systemName: symbol)
+                    .font(Theme.small)
+                    .foregroundStyle(.white)
+                    .frame(width: Theme.settingsIcon, height: Theme.settingsIcon)
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+            }
+            Text(verbatim: title).font(Theme.body).lineLimit(1).minimumScaleFactor(0.85)
+            if let trailing, !trailing.isEmpty {
+                Spacer(minLength: Theme.Spacing.xs)
+                Text(verbatim: trailing).font(Theme.small).monospacedDigit().foregroundStyle(trailingColor).lineLimit(1)
+            }
+        }
+    }
+}
+
+/// A page's title block: its icon tile, title and one line on what it is for. Settings' pages and Komuta's share it.
+struct ShellPageHeader: View {
+    let symbol: String
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            Image(systemName: symbol)
+                .font(Theme.title)
+                .foregroundStyle(.white)
+                .frame(width: Theme.settingsHeaderIcon, height: Theme.settingsHeaderIcon)
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs / 2) {
+                Text(verbatim: title).font(Theme.title).foregroundStyle(Theme.text)
+                Text(verbatim: subtitle).font(Theme.small).foregroundStyle(Theme.textMuted)
+            }
+            Spacer()
+        }
+    }
+}
+
 /// A small bar button: an SF Symbol that lights on hover, like the apps' toolbar icons.
 struct BarButton: View {
     /// The empty space on each side of the symbol inside the button.
@@ -187,17 +249,24 @@ struct BarButton: View {
     /// Between two bar buttons.
     static let spacing: CGFloat = 4
     static let size = CGSize(width: 28, height: 24)
+    /// A bar's symbols stay one size whatever the text size, so the bar keeps its height.
+    static let symbolFont = Font.system(size: 13, weight: .regular) // nabiz-ui: ignore the bar's fixed symbol size
 
     let symbol: String
     let help: String
     var active = false
+    /// Turns the symbol once each time it goes up (Refresh), unless Reduce Motion is on.
+    var turns = 0
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .regular))
+                .font(Self.symbolFont)
+                .rotationEffect(.degrees(reduceMotion ? 0 : Double(turns) * 360))
+                .animation(.easeInOut(duration: 0.6), value: turns)
                 .foregroundStyle(active || hovering ? Theme.text : Theme.textMuted)
                 .frame(width: Self.size.width, height: Self.size.height)
                 .background(hovering ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))

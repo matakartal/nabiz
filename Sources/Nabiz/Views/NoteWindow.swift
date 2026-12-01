@@ -35,6 +35,17 @@ enum NoteWindow {
         DispatchQueue.main.async { if let editor { editor.window?.makeFirstResponder(editor) } }
     }
 
+    /// Opens notes in Komuta, on the given note or the last one open; Apple Notes when that's the notes app.
+    /// ⌃⌥M still shows the floating window (`toggle`), for notes over another app.
+    static func open(_ id: UUID? = nil) {
+        if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.open(); return }
+        let store = NoteStore.shared
+        if let id { store.select(id) }
+        if store.current == nil { store.create() }
+        KomutaWindow.show(.notes)
+        KomutaNotes.focusEditor()
+    }
+
     static func close() {
         state.listOpen = false
         NoteStore.shared.dropEmpty()
@@ -406,6 +417,9 @@ struct NoteEditor: NSViewRepresentable {
         textView.drawsBackground = false
         textView.isRichText = false
         textView.allowsUndo = true
+        // ⌘F: the note's own find bar.
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
@@ -439,6 +453,11 @@ struct NoteEditor: NSViewRepresentable {
                 textView.restyle()
                 NoteStore.shared.update(id, text: textView.string)
             }
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let textView = notification.object as? NoteTextView else { return }
+            MainActor.assumeIsolated { textView.selectionMoved() }
         }
     }
 }
@@ -506,79 +525,56 @@ final class NoteTextView: NSTextView {
         super.mouseDown(with: event)
     }
 
-    // MARK: Styling
+    // MARK: Styling (NoteStyle.swift)
 
-    private static let heading = try! NSRegularExpression(pattern: #"^(#{1,3}) +\S.*$"#, options: .anchorsMatchLines)
-    private static let checklist = try! NSRegularExpression(pattern: #"^([ \t]*[-*•] )\[([ xX])\]( .*)?$"#, options: .anchorsMatchLines)
-    private static let bullet = try! NSRegularExpression(pattern: #"^[ \t]*([-*•]|\d{1,4}[.)]) (?!\[[ xX]\])"#, options: .anchorsMatchLines)
-    private static let quote = try! NSRegularExpression(pattern: #"^> ?.*$"#, options: .anchorsMatchLines)
-    private static let code = try! NSRegularExpression(pattern: #"`[^`\n]+`"#)
-    private static let bold = try! NSRegularExpression(pattern: #"\*\*[^*\n]+\*\*"#)
-    private static let italic = try! NSRegularExpression(pattern: #"(?<![\w*])_[^_\n]+_(?!\w)"#)
-    private static let links = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    /// What `restyle` found that is drawn rather than typed: rules, quote bars, code blocks, table lines, images.
+    var decor = NoteDecor()
+    /// The lines the cursor is on, shown with their Markdown marks; elsewhere the marks are hidden.
+    var activeLines: NSRange?
+    /// Set while `restyle` runs, so the selection changes it causes don't start it again.
+    var restyling = false
 
-    /// Re-applies the look from the text; only attributes change, so undo and the cursor are untouched.
-    func restyle() {
-        guard let storage = textStorage else { return }
-        let ns = string as NSString
-        let all = NSRange(location: 0, length: ns.length)
-        let base = Theme.nsFont(size: Theme.noteText)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.paragraphSpacing = Theme.Spacing.xs
-        paragraph.lineSpacing = 2
-        let accent = NSColor(Theme.accent)
-        let baseAttributes: [NSAttributedString.Key: Any] = [.font: base, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph]
-
-        storage.beginEditing()
-        storage.setAttributes(baseAttributes, range: all)
-        for match in Self.heading.matches(in: string, range: all) {
-            let level = match.range(at: 1).length
-            let size = level == 1 ? Theme.noteHeading : level == 2 ? Theme.noteSubheading : Theme.noteText
-            storage.addAttribute(.font, value: Theme.nsFont(size: size, weight: level == 1 ? .bold : .semibold), range: match.range)
-            storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: match.range(at: 1))
-        }
-        for match in Self.checklist.matches(in: string, range: all) {
-            let box = NSRange(location: match.range(at: 2).location - 1, length: 3)
-            let ticked = ns.substring(with: match.range(at: 2)) != " "
-            storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: match.range(at: 1))
-            storage.addAttributes([.foregroundColor: ticked ? accent : NSColor.secondaryLabelColor,
-                                   .font: Theme.nsFont(size: Theme.noteText, weight: .semibold),
-                                   .cursor: NSCursor.pointingHand], range: box)
-            if ticked, match.range(at: 3).length > 1 {
-                // From the first letter, not the space after the box.
-                let item = NSRange(location: match.range(at: 3).location + 1, length: match.range(at: 3).length - 1)
-                storage.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                                       .foregroundColor: NSColor.secondaryLabelColor], range: item)
-            }
-        }
-        for match in Self.bullet.matches(in: string, range: all) {
-            storage.addAttribute(.foregroundColor, value: accent, range: match.range(at: 1))
-        }
-        for match in Self.quote.matches(in: string, range: all) {
-            storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: match.range)
-        }
-        for match in Self.bold.matches(in: string, range: all) {
-            storage.addAttribute(.font, value: Theme.nsFont(size: Theme.noteText, weight: .bold), range: match.range)
-            dim(storage, NSRange(location: match.range.location, length: 2))
-            dim(storage, NSRange(location: NSMaxRange(match.range) - 2, length: 2))
-        }
-        for match in Self.italic.matches(in: string, range: all) {
-            storage.addAttribute(.font, value: NSFontManager.shared.convert(base, toHaveTrait: .italicFontMask), range: match.range)
-        }
-        for match in Self.code.matches(in: string, range: all) {
-            storage.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: Theme.noteText - 1, weight: .regular),
-                                   .backgroundColor: NSColor.quaternaryLabelColor], range: match.range)
-        }
-        for match in Self.links?.matches(in: string, range: all) ?? [] {
-            if let url = match.url { storage.addAttributes([.link: url, .cursor: NSCursor.pointingHand], range: match.range) }
-        }
-        storage.endEditing()
-        typingAttributes = baseAttributes
-        linkTextAttributes = [.foregroundColor: accent, .underlineStyle: NSUnderlineStyle.single.rawValue]
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        drawDecor()
     }
 
-    private func dim(_ storage: NSTextStorage, _ range: NSRange) {
-        storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: range)
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { restyle() }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { DispatchQueue.main.async { [weak self] in self?.restyle() } }
+        return resigned
+    }
+
+    /// The cursor moved: the marks follow it when it changes line.
+    func selectionMoved() {
+        let ns = string as NSString
+        let lines: NSRange? = window?.firstResponder === self ? ns.lineRange(for: selectedRange()) : nil
+        guard lines != activeLines, !restyling else { return }
+        restyle()
+    }
+
+    // MARK: Images
+
+    override func paste(_ sender: Any?) {
+        if pasteImages(from: .general, at: selectedRange()) { return }
+        super.paste(sender)
+    }
+
+    override func pasteAsPlainText(_ sender: Any?) {
+        if pasteImages(from: .general, at: selectedRange()) { return }
+        super.pasteAsPlainText(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let index = characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil))
+        if pasteImages(from: sender.draggingPasteboard, at: NSRange(location: index, length: 0)) { return true }
+        return super.performDragOperation(sender)
     }
 }
 

@@ -434,6 +434,8 @@ struct AIProgress: Sendable, Equatable {
     var searching = false
     /// The search is one of Nabız's read-only tools instead (with "Let the AI read this Mac").
     var readingMac = false
+    /// Which of Nabız's tools ("companies"), when it says.
+    var tool: String?
     /// The plan's limit, when the CLI reports it during the answer (Claude does).
     var limit: AILiveLimit?
 }
@@ -523,6 +525,50 @@ enum AIRunner {
         return url
     }()
 
+    /// Grok reads your own setup wherever it runs: its MCP servers and plugins, and Claude's too (~/.claude.json,
+    /// skills, plugins with hooks). In a chat that would hand it tools that act (and an urge to use them, which ends
+    /// its one turn before it answers). So it runs in a home of its own, empty but for a config that keeps it quiet,
+    /// signed in with your own sign-in file.
+    static let grokHome: URL = {
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Nabiz").appendingPathComponent("grok-home")
+        let grok = url.appendingPathComponent("grok")
+        try? FileManager.default.createDirectory(at: url.appendingPathComponent("home"), withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.createDirectory(at: grok, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let config = """
+            [cli]
+            auto_update = false
+
+            [features]
+            telemetry = false
+            feedback = false
+            disable_codebase_upload = true
+            codebase_indexing = false
+
+            [telemetry]
+            mixpanel_enabled = false
+            trace_upload = false
+
+            [marketplace]
+            default_skills_installs_purged = true
+            official_marketplace_auto_installed = true
+
+            """
+        let file = grok.appendingPathComponent("config.toml")
+        if (try? String(contentsOf: file, encoding: .utf8)) != config {
+            try? Data(config.utf8).write(to: file, options: .atomic)
+        }
+        return url
+    }()
+
+    /// Grok's built-in tools, all taken away in a chat: it only writes.
+    static let grokTools = ["run_terminal_command", "read_file", "search_replace", "list_dir", "grep", "kill_command_or_subagent",
+                            "todo_write", "get_command_or_subagent_output", "scheduler_create", "scheduler_delete", "scheduler_list",
+                            "monitor", "search_tool", "use_tool", "workflow", "enter_plan_mode", "exit_plan_mode",
+                            "ask_user_question", "send_feedback", "image_gen", "image_edit", "image_to_video",
+                            "reference_to_video", "write"]
+
     /// Where Claude Code keeps its own copy of the chats Nabız runs in `workFolder`: it names the folder after the
     /// path, every character that isn't a letter or digit turned into "-".
     static var claudeSessionFolder: URL {
@@ -600,9 +646,14 @@ enum AIRunner {
             if !request.effort.isEmpty { list += ["-c", "model_reasoning_effort=\"\(request.effort)\""] }
             list.append("-")
         case .grok:
-            // One turn, read-only, no web or helpers: it only writes. The prompt comes from a file (Grok has no stdin).
-            list = ["--prompt-file", grokPromptFile(request).path, "--output-format", "streaming-json", "--max-turns", "1",
-                    "--permission-mode", "plan"] + (request.web ? [] : ["--disable-web-search"])
+            // One turn, read-only, no tools, memory, web or helpers: it only writes. The prompt comes from a file (Grok
+            // has no stdin).
+            // With the web on, searching and reading pages are its only tools: it may take a few turns to look and
+            // then answer, and reading a page is allowed up front (a run with no one to ask would stop there).
+            list = ["--prompt-file", grokPromptFile(request).path, "--output-format", "streaming-json",
+                    "--max-turns", request.web ? "12" : "1",
+                    "--permission-mode", "plan", "--disallowed-tools", grokTools.joined(separator: ","), "--no-memory"]
+                + (request.web ? ["--allow", "web_fetch"] : ["--disable-web-search"])
                 + ["--no-subagents", "--system-prompt-override", request.system]
             if !request.model.isEmpty { list += ["-m", request.model] }
             if !request.effort.isEmpty { list += ["--reasoning-effort", request.effort] }
@@ -640,7 +691,8 @@ enum AIRunner {
         case .claude: ["--tools", "--allowedTools", "--safe-mode", "--no-session-persistence", "--setting-sources",
                        "--strict-mcp-config", "--mcp-config", "--permission-mode"]
         case .codex: ["--sandbox", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--disable"]
-        case .grok: ["--permission-mode", "--max-turns", "--no-subagents", "--disable-web-search", "--system-prompt-override"]
+        case .grok: ["--permission-mode", "--max-turns", "--disallowed-tools", "--no-memory", "--no-subagents", "--disable-web-search",
+                     "--system-prompt-override"]
         case .gemini: ["--approval-mode"]
         case .auto, .onDevice: []
         }
@@ -741,10 +793,19 @@ enum AIRunner {
         if !shellPath.isEmpty { environment["PATH"] = shellPath }
         environment["NO_COLOR"] = "1"
         environment["GEMINI_CLI_TRUST_WORKSPACE"] = "true"
+        if request.engine == .grok {
+            // In a home of its own (see `grokHome`), signed in with yours; a key you export still works.
+            let home = NSHomeDirectory()
+            environment["GROK_AUTH_PATH"] = environment["GROK_AUTH_PATH"] ?? (home as NSString).appendingPathComponent(".grok/auth.json")
+            environment["HOME"] = grokHome.appendingPathComponent("home").path
+            environment["GROK_HOME"] = grokHome.appendingPathComponent("grok").path
+        }
         if request.macTools {
             // Without safe mode (see `arguments`): none of your CLAUDE.md files or Claude's memory either.
             environment["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1"
             environment["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+            // Nabız's tools are listed up front: with every built-in tool off, Claude couldn't search for deferred ones.
+            environment["ENABLE_TOOL_SEARCH"] = "false"
         }
         process.environment = environment
         let input = Pipe(), output = Pipe(), errors = Pipe()
@@ -868,6 +929,10 @@ enum AIRunner {
             || text.contains("exceeded your") || Self.hasStatus(text, 429) {
             return L("\(engine.title) limiti doldu, biraz sonra dene", "\(engine.title) limit reached, try again later")
         }
+        if text.contains("max turn") {
+            return L("\(engine.title) cevap yerine bir şeye bakmaya kalktı; tekrar dene",
+                     "\(engine.title) went to look something up instead of answering; try again")
+        }
         if text.contains("model") && (text.contains("not found") || text.contains("not available") || text.contains("invalid") || text.contains("not supported")) {
             return L("Bu model hesabında yok; başka bir model seç", "This model isn't available on your plan; pick another one")
         }
@@ -964,6 +1029,20 @@ final class StreamParser: @unchecked Sendable {
     private var _failure: String?
     /// Codex items by id, in the order they came: its messages and its reasoning summaries.
     private var items: [(id: String, kind: String, text: String)] = []
+    /// Grok's text in pieces, split where it looked something up.
+    private var grokPieces: [String] = [""]
+
+    /// A line or two written before looking something up ("Checking today's rates.") isn't part of the answer once the
+    /// answer comes after it; anything longer is kept, as it may be part of it.
+    static let preambleLimit = 300
+
+    /// The pieces as the answer: a short piece before a lookup goes once something is written after it.
+    static func answer(_ pieces: [String]) -> String {
+        pieces.enumerated().filter { index, piece in
+            let later = pieces[(index + 1)...].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            return !piece.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !(later && piece.count < preambleLimit)
+        }.map { $0.element.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: "\n\n")
+    }
 
     init(engine: AIEngine) { self.engine = engine }
 
@@ -1019,7 +1098,9 @@ final class StreamParser: @unchecked Sendable {
             if event["type"] as? String == "content_block_start", let block = event["content_block"] as? [String: Any],
                let kind = block["type"] as? String, kind == "server_tool_use" || kind == "tool_use" {
                 _progress.searching = true
-                _progress.readingMac = (block["name"] as? String)?.hasPrefix("mcp__nabiz__") == true
+                let name = block["name"] as? String ?? ""
+                _progress.readingMac = name.hasPrefix("mcp__nabiz__")
+                _progress.tool = _progress.readingMac ? String(name.dropFirst("mcp__nabiz__".count)) : nil
                 return true
             }
             if event["type"] as? String == "content_block_start", let block = event["content_block"] as? [String: Any],
@@ -1085,12 +1166,17 @@ final class StreamParser: @unchecked Sendable {
         let data = object["data"] as? String ?? object["text"] as? String ?? ""
         switch object["type"] as? String {
         case "text":
-            _progress.text += data
+            grokPieces[grokPieces.count - 1] += data
+            _progress.text = Self.answer(grokPieces)
             return !data.isEmpty
+        case "tool_call":
+            if !grokPieces[grokPieces.count - 1].isEmpty { grokPieces.append("") }
         case "thinking", "reasoning", "thought":
             _progress.thinking += data
             return !data.isEmpty
         case "error":
+            // Out of turns after it has written: what it wrote is the answer.
+            if (object["message"] as? String)?.localizedCaseInsensitiveContains("max turns") == true, !_progress.text.isEmpty { break }
             _failure = object["message"] as? String ?? (object["error"] as? [String: Any])?["message"] as? String ?? (data.isEmpty ? "error" : data)
         case "end":
             if let reason = object["stopReason"] as? String, reason != "end_turn", reason != "max_turns", _progress.text.isEmpty {
@@ -1107,15 +1193,26 @@ final class StreamParser: @unchecked Sendable {
         case "item.started", "item.updated", "item.completed":
             guard let item = object["item"] as? [String: Any], let kind = item["type"] as? String else { return false }
             if kind == "web_search" || kind == "mcp_tool_call" {
+                if let id = item["id"] as? String, !items.contains(where: { $0.id == id }) { items.append((id, "tool", "")) }
                 _progress.searching = object["type"] as? String != "item.completed"
                 _progress.readingMac = kind == "mcp_tool_call" && item["server"] as? String == "nabiz"
+                _progress.tool = _progress.readingMac ? item["tool"] as? String : nil
                 return true
             }
             guard kind == "agent_message" || kind == "reasoning" else { return false }
             let id = item["id"] as? String ?? UUID().uuidString
             let text = item["text"] as? String ?? ""
             if let index = items.firstIndex(where: { $0.id == id }) { items[index].text = text } else { items.append((id, kind, text)) }
-            _progress.text = items.filter { $0.kind == "agent_message" && !$0.text.isEmpty }.map(\.text).joined(separator: "\n\n")
+            // Messages between lookups, as pieces: a short one before a lookup is a preamble once more is written.
+            var pieces = [""]
+            for item in items {
+                if item.kind == "tool" {
+                    if !pieces[pieces.count - 1].isEmpty { pieces.append("") }
+                } else if item.kind == "agent_message", !item.text.isEmpty {
+                    pieces[pieces.count - 1] += (pieces[pieces.count - 1].isEmpty ? "" : "\n\n") + item.text
+                }
+            }
+            _progress.text = Self.answer(pieces)
             _progress.thinking = items.filter { $0.kind == "reasoning" && !$0.text.isEmpty }.map(\.text).joined(separator: "\n\n")
             return true
         case "turn.completed":

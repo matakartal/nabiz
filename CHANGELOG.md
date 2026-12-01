@@ -1,5 +1,93 @@
 # Changelog
 
+## Unreleased
+
+- **Grok in the chat answers instead of stopping:** it no longer tries to look things up (and stop with "max turns
+  reached"); it runs with no tools and none of your own Grok or Claude setup (MCP servers, plugins, hooks), signed in
+  as you.
+- **Tools in Komuta:** a "Tools" row in the sidebar, under To-dos, opens every tool from the menu bar's grid in groups
+  (focus and time, screen, text, the Mac, developer) with what each does and its choices under it; the sidebar's
+  search finds and runs tools too. The overview has a row of quick tools under the day's brief (Pomodoro, Keep awake,
+  Screenshot, Clipboard, a note, the AI chat, Calculator, Dark mode): one click runs each, and one that is on shows
+  its time left.
+- **Habits move into Health:** Komuta's Health page shows your habits, each with its year of days, beside screen
+  time, sleep, water and weight; the sidebar shows how many are done today beside Health.
+- **Komuta, one window for everything:** your day, your Mac, your companies and the AI chat in one window on the
+  same shell as Settings. The overview opens with four numbers (the Mac, habits, today's calendar, your companies),
+  "Needs you" with its one-tap fixes, and life, companies, the Mac, money, AI and projects side by side — as many
+  columns as the window holds. Open it from the panel's four-squares button, the menu bar icon's right-click menu,
+  "komuta" in the launcher, the Dock icon, or on its own each morning (Settings → Komuta).
+- **Habits, reading, history and the AI chat move into Komuta:** each is a page now instead of a window of its own.
+  Reading and the chat keep their list (chapters, chats) in a column beside the page; the panel, the launcher, the
+  chat shortcut and notifications open the right page.
+- **Reading remembers where you were:** each book and today's reading open on the verse you left off at, and
+  "Where you left off" in the reading column goes back to it; a larger text size or the Arabic keeps you on the same
+  verse, and the open chapter stays in sight in the list.
+- **Mark what you read:** select a verse (click its number, ⇧ for a range) or any words and paint them in one of four
+  colours, underline them, add a note or a bookmark from the bar under the page, the right-click menu, ⌘Y, ⌘U or ⌘D.
+  The bar says what is selected and shows what it already has; pressing a lit button takes it off. Notes sit under
+  their verse, and "My notes" gathers every mark, note and bookmark (searchable, copied as Markdown, sent to Nabız
+  Notes, kept in backups). Type "2:255", "Bakara 255" or "Matta 5:9" in the search to go straight to a verse.
+- **Talk it over with the AI:** the AI chat opens on the right of the page to explain a passage, give its context, go
+  through it word by word, find related verses or answer your own question; at the end of today's reading it can sum
+  it up or ask you three questions to think about. Your words and notes go with the passage; it answers even-handedly
+  and gives no religious rulings.
+- **Reading, more comfortable:** a book typeface and roomier lines in the Aa menu, a focus mode with just the page,
+  and how far you are in a chapter.
+- **AI limits beside the chat:** a gauge at the chat's top right shows your fullest limit (orange from 80%); a click
+  or ⌥⌘U opens every account's limits and Claude Code's day over the chat, so they no longer need a page of their own.
+- **The AI chat can read everything in Nabız:** turn on the "Nabız" button beside the model in the message box (or Settings
+  → AI → Chat) and Claude or Codex looks up what you keep in Nabız whenever a question needs it: your companies and
+  products (work, people, legal, tax and bank details, decisions, notebooks, documents and meetings), notes and to-dos,
+  the calendar back and ahead, habits, reading, goals, coming-up dates, the journal, the budget, your past chats, the
+  weekly report, snippets and quicklinks, the clipboard history, screenshots, focus, timers and schedules, the weather,
+  positions and price alerts and Nabız's settings, besides the Mac itself. Ask "how's my day?", "what did we decide with
+  Acme?" or "what did I spend on food this month?"; one search covers all of it. It only reads, never changes anything,
+  and what looks like a password or key stays out. While it looks, the chat says where ("Looking at your companies…").
+  Other AI apps connected over MCP don't get any of this.
+- **Notes and to-dos in Komuta:** Notes is a page with your notes in a column beside the open note (search, a new
+  note with ⌘N, ⌥⌘L hides the column), and To-dos gathers every checklist line of every note in one place: tick one
+  there and it's ticked in its note, add one and it goes to a "To-dos" note, clear the done ones in one click. The
+  panel, the menu, the launcher ("to-dos" is a command of its own) and "Save as note" open them in Komuta; ⌃⌥M still
+  floats a note over any app, and any note opens in that floating window from its menu.
+- **To-dos with days, times and priority:** type "pay the bill tomorrow 10:00 !" (or "faturayı öde yarın 10:00 !")
+  and the day, time and priority are understood — today, tomorrow, weekdays, "5 dec", 5.12, 15:00, ! and !! — and
+  shown before you press ↩. The page has Today, Upcoming, All and Done (⌘1–4), groups by late, today, tomorrow, this
+  week and later (or by note), ticks with a click or Space and lets the line go a moment later, edits with ↩ or a double
+  click, sets a day or priority from the row, deletes with ⌫ and undoes with ⌘Z, and adds to any note you pick. A
+  reminder comes on the day (at its time, or 9 in the morning) with Done and "In an hour" on it; late and today's
+  to-dos join "Needs you" and the day's brief. Dates are written into the note Obsidian-style (📅 2026-12-01 ⏫), shown
+  small and quiet. "todo …" or "yapılacak …" in the launcher adds one.
+- **Notes, smoother:** pin notes to the top, the list grouped by day and sortable (last edited, created, title) with
+  folding sections, search that marks the words and shows the line they were found in, an Aa menu for headings,
+  bold, italic, code, lists and quotes (⇧⌘H, ⌘B, ⌘I, ⌘E, ⌘L, ⇧⌘L, ⌘'), find in the note with ⌘F, duplicate, and
+  word and character counts.
+- **Notes read like Markdown:** away from the cursor the marks step aside (`**`, `#`, `>`, links' brackets and
+  addresses, fences) and come back on the line you're editing, Bear-style. Tables line up in columns with a bold
+  header, `---` draws a rule, ``` blocks sit on a tinted panel, quotes get a bar, `[text](link)` links open,
+  `~~strikethrough~~`, `==highlight==` and headings down to `######` show as they read, and `![](…)` shows its
+  picture under the line — paste or drop a picture into a note and it is kept with Nabız and shown there.
+- **Companies:** add your companies with their products under them. A company page holds its work with due dates,
+  meetings from your calendar and decisions, documents from its own Finder folder (with expiry dates), details like
+  the tax number and IBAN copied with one click, links, people and notes; a product page its code folders, links and
+  notes. Work due soon and documents running out join "Needs you". Everything stays on the Mac, encrypted.
+- **Goals, dates, a journal and a budget:** goals show how far you've got (a number you move, or the days of a
+  habit) and whether you're on track. Coming up lists subscriptions, bills, taxes, domains and birthdays by how
+  many days are left, monthly or yearly, with a reminder days before. The journal is a line a day and how it felt,
+  coloured into a year of days. The budget adds up the month's income and spending by category, with limits and
+  the fixed costs from your dates. What comes up soon or runs over joins "Needs you"; all on the Mac, encrypted.
+- **A brief, a weekly report and search that finds everything:** the overview opens with the day in two or three
+  sentences — meetings, what's due, habits, reading and the Mac — written up by Apple's on-device model when it's
+  there (never any other). Reports → Weekly report shows a week at a glance: habits day by day, the journal,
+  meetings, spending by category against the week before, companies' finished work and decisions, and the Mac; an
+  optional note on Sunday evening says it's ready. Komuta's search now finds what's inside the pages too: company
+  work, people, decisions and details, notes, chats, the next two months of the calendar, goals, dates, the journal
+  and Settings, grouped by where they are; ↑↓ and ↩ open one.
+- **A real calendar:** day and week on an hour grid (overlapping events side by side, a line at the present moment),
+  a month of day squares and a five-week list. Each event opens a card with when, where, notes and Join; beside it a
+  small month, the day's free time between 9 and 6 and the hours in meetings. Add an event with ⌘N or a double
+  click, pick which calendars show, and add a Google, Outlook or Exchange account through the Mac's Internet Accounts.
+
 ## 1.15.1
 
 - The launcher's section titles fold their section shut with a click and open it again with another: a chevron

@@ -113,8 +113,16 @@ final class Monitor {
 
     /// Faster refresh while the menu is open.
     var panelVisible = false {
-        didSet { if panelVisible && !oldValue { Task { await refreshForPanel() } } }
+        didSet { if panelVisible && !oldValue && !komutaVisible { Task { await refreshForPanel() } } }
     }
+
+    /// Komuta is on screen: it shows the same readings, so it gets the panel's pace too.
+    var komutaVisible = false {
+        didSet { if komutaVisible && !oldValue && !panelVisible { Task { await refreshForPanel() } } }
+    }
+
+    /// Someone is looking: the panel or Komuta.
+    var watching: Bool { panelVisible || komutaVisible }
 
     @ObservationIgnored private let systemSampler = SystemSampler()
     @ObservationIgnored private let processSampler = ProcessSampler()
@@ -139,7 +147,7 @@ final class Monitor {
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.tick()
-                let seconds = self.panelVisible ? 2 : max(Prefs.int(Prefs.refreshSeconds), 1)
+                let seconds = self.watching ? 2 : max(Prefs.int(Prefs.refreshSeconds), 1)
                 try? await Task.sleep(for: .seconds(seconds))
             }
         }
@@ -154,8 +162,9 @@ final class Monitor {
         tightSince = snapshot.pressure != .normal ? (tightSince ?? Date()) : nil
         UsageHistory.shared.record(cpu: snapshot.cpu, memory: snapshot.memoryFraction, gpu: snapshot.gpu,
                                    ai: AILimitsStore.shared.featured?.limit.used)
+        ScreenTime.shared.record()
         // With the panel closed, the per-app scan (the heaviest part) runs every sixth tick: enough for suggestions.
-        if panelVisible || groups.isEmpty || ticks % 6 == 0 {
+        if watching || groups.isEmpty || ticks % 6 == 0 {
             groups = await processSampler.sample()
             ActivityTracker.shared.record(groups)
             // What apps are doing, read only while a suggestion may offer to quit one, so it never offers to quit
@@ -168,13 +177,13 @@ final class Monitor {
             }
         }
         network = await networkSampler.sample()
-        if panelVisible {
+        if watching {
             diskIO = await diskSampler.sample()
             let link = await Task.detached(priority: .utility) { NetworkLink.current() }.value
             if link != networkLink { networkLink = link }
         }
         battery = Battery.read()
-        if panelVisible || batteryHealth == nil || ticks % 60 == 0 {
+        if watching || batteryHealth == nil || ticks % 60 == 0 {
             batteryHealth = battery == nil ? nil : BatteryHealthReader.read()
         }
         // Docker's VM holds its memory even with nothing running: count containers once a minute while it's up.
@@ -194,25 +203,25 @@ final class Monitor {
             Task { security = await SecurityChecker.run() }
         }
         let simulatorsRunning = groups.contains { $0.kind == .simulators }
-        if forceSimulators || (panelVisible && ticks % 3 == 0) || (!simulatorsRunning && !simulators.isEmpty) {
+        if forceSimulators || (watching && ticks % 3 == 0) || (!simulatorsRunning && !simulators.isEmpty) {
             await refreshSimulators()
         }
         // Listening ports: a few milliseconds through libproc, so every tick while the panel is open.
-        if panelVisible || forceSimulators { await refreshDevServers() }
+        if watching || forceSimulators { await refreshDevServers() }
         // Claude Code sessions: a few tiny files, so every tick while the panel shows them, and in the background only
         // to tell when one starts waiting for permission.
-        if forceSimulators || ClaudeSessionStore.shouldRefresh(panelVisible: panelVisible) { ClaudeSessionStore.shared.refresh() }
+        if forceSimulators || ClaudeSessionStore.shouldRefresh(panelVisible: watching) { ClaudeSessionStore.shared.refresh() }
         // Claude Code's token use: only what the transcripts gained since the last look, at most every 30 seconds
         // while the panel shows it, once a minute for the menu bar value or the status line.
-        if panelVisible && ClaudeUsageStore.wanted {
+        if watching && ClaudeUsageStore.wanted {
             ClaudeUsageStore.shared.refresh()
         } else if ClaudeUsageStore.wantedInBackground {
             ClaudeUsageStore.shared.refresh(maxAge: 60)
         }
         // Projects (git status) every 5 minutes in the background, for the "not pushed" suggestion; at most once a
         // minute while the panel is open.
-        if ticks % 60 == 0 || panelVisible { ProjectStore.shared.refresh() }
-        if panelVisible && ticks % 5 == 0 { DockerStore.shared.refresh() }
+        if ticks % 60 == 0 || watching { ProjectStore.shared.refresh() }
+        if watching && ticks % 5 == 0 { DockerStore.shared.refresh() }
         if ticks % 3 == 0 { NotaryWatch.shared.check() }
         // The developer leftovers' size, for the suggestion: in the background twice a day.
         if ticks % 120 == 0 && AdviceKind.devCleanup.isOn { DevCleanupStore.shared.scanIfStale() }

@@ -163,8 +163,8 @@ struct HelpView: View {
                     LauncherPanel.shared.show(.clipboard)
                 }
                 FeatureCard(symbol: "note.text", title: L("Notlar", "Notes"), keys: HotKey.label(.note),
-                            text: L("Her uygulamanın üstünde duran notlar ve yapılacaklar.", "Notes and checklists that float over every app.")) {
-                    NoteWindow.toggle()
+                            text: L("Komuta'da notlar ve yapılacaklar; kısayolla her uygulamanın üstünde de durur.", "Notes and to-dos in Komuta; the shortcut floats them over any app.")) {
+                    NoteWindow.open()
                 }
                 FeatureCard(symbol: "menubar.rectangle", title: L("Panel", "Panel"), keys: HotKey.label(.panel),
                             text: L("İşlemci, bellek, AI limitleri, piyasalar, döviz ve araçlar.", "CPU, memory, AI limits, markets, rates and tools.")) {
@@ -185,8 +185,8 @@ struct HelpView: View {
                                                  "Type a question in the launcher, or start with ?: AI answers. \(HotKey.label(.ai)) takes the selected text too."))
                     tip("mic", L("Dikte: kısayola bas, konuş, yine bas; söylediklerin imlecin olduğu yere yazılır (Ayarlar → AI).",
                                  "Dictation: press the shortcut, speak, press again; your words are typed at the cursor (Settings → AI)."))
-                    tip("text.magnifyingglass", L("AI sohbetinde: ⌘F sohbette ara, ⌥⌘↑/↓ sorular arasında gez, ⇧⌘C son cevabı kopyala, ⇧⌘⌫ sohbeti sil, ⌘1…9 sohbetler arasında geç. Cevap yazılırken yazdığın mesaj sıraya girer; bir cevabın altındaki dal simgesi oradan yeni sohbet açar. ⌘K sohbetlerde arar, ⌥⌘S yan sohbet açar, ⇧⌘' seçtiğin kısmı alıntılar, ⇥ gri öneriyi alır; uzun sohbeti ⋯ → Özetle ve sürdür ile hafiflet. Görsel ve PDF de ekleyebilirsin.",
-                                                 "In AI chat: ⌘F find in chat, ⌥⌘↑/↓ move between questions, ⇧⌘C copy the last answer, ⇧⌘⌫ delete the chat, ⌘1…9 switch chats. What you send while it writes waits in a queue; the branch icon under an answer starts a new chat from there. ⌘K searches chats, ⌥⌘S opens a side chat, ⇧⌘' quotes what you selected, ⇥ takes the grey suggestion; lighten a long chat with ⋯ → Summarize and continue. Images and PDFs can be attached too."))
+                    tip("text.magnifyingglass", L("AI sohbetinde: ⌘F sohbette ara, ⌥⌘↑/↓ sorular arasında gez, ⇧⌘C son cevabı kopyala, ⇧⌘⌫ sohbeti sil, ⌘1…9 sohbetler arasında geç. Cevap yazılırken yazdığın mesaj sıraya girer; bir cevabın altındaki dal simgesi oradan yeni sohbet açar. ⌘K sohbetlerde arar, ⌥⌘S yan sohbet açar, ⌥⌘U yapay zekâ limitlerini gösterir, ⇧⌘' seçtiğin kısmı alıntılar, ⇥ gri öneriyi alır; uzun sohbeti ⋯ → Özetle ve sürdür ile hafiflet. Görsel ve PDF de ekleyebilirsin.",
+                                                 "In AI chat: ⌘F find in chat, ⌥⌘↑/↓ move between questions, ⇧⌘C copy the last answer, ⇧⌘⌫ delete the chat, ⌘1…9 switch chats. What you send while it writes waits in a queue; the branch icon under an answer starts a new chat from there. ⌘K searches chats, ⌥⌘S opens a side chat, ⌥⌘U shows your AI limits, ⇧⌘' quotes what you selected, ⇥ takes the grey suggestion; lighten a long chat with ⋯ → Summarize and continue. Images and PDFs can be attached too."))
                     tip("cloud.sun", L("Hava durumu panelde: şehrini Ayarlar → Hava durumu'ndan seç, sıcaklığı menü çubuğuna da koy; başlatıcıda \"hava\" yaz.",
                                        "Weather in the panel: pick your city in Settings → Weather, put the temperature in the menu bar too; type \"weather\" in the launcher."))
                     tip("quote.opening", L("Günün sözü: panelin en üstünde her gün bir söz; ünlülerden ve seçtiğin dinlerden (Ayarlar → Günün sözü).",

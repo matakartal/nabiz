@@ -2,37 +2,25 @@
 import AppKit
 import SwiftUI
 
-/// The reading window, built like the AI chat: a sidebar (search, today's reading, the quote of the day, then the
-/// book's chapters) and the page on the right in the chat's column, type and spacing. A verse of the day opens with
-/// the verses around it; a chapter at its highlighted verses; today's reading ends with Done.
+/// Reading, a page of Komuta: a column of its own (search, today's reading, the quote of the day, then the book's
+/// chapters) and the page beside it in the chat's column, type and spacing. A verse of the day opens with the verses
+/// around it; a chapter at its highlighted verses; today's reading ends with Done.
 @MainActor
 enum ReaderWindow {
     enum Content: Equatable {
         case quote(Quote)
         case chapter(BookID.Family, Int, highlight: ClosedRange<Int>?)
         case today(BookID.Family)
+        /// Everything you marked and noted in a book.
+        case notes(BookID.Family)
     }
 
-    private static var window: NSWindow?
     static let state = ReaderState()
 
+    /// Opens Komuta on its reading page, at `content`.
     static func show(_ content: Content) {
         state.go(content)
-        if window == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: ReaderView(state: state)))
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            // The same window shell as the chat and Settings: one bar, the window buttons centred in it.
-            WindowChrome.apply(window)
-            window.isReleasedWhenClosed = false
-            window.minSize = NSSize(width: 720, height: 480)
-            window.setContentSize(NSSize(width: 980, height: 720))
-            window.setFrameAutosaveName("NabizReader")
-            if window.frame.origin == .zero { window.center() }
-            self.window = window
-        }
-        window?.title = L("Nabız · Okuma", "Nabız · Reading")
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        KomutaWindow.show(.reading)
     }
 }
 
@@ -44,15 +32,30 @@ final class ReaderState {
     private var back: [ReaderWindow.Content] = []
     private var forward: [ReaderWindow.Content] = []
     var query = ""
-
+    /// Something was opened on purpose; until then Komuta starts on today's reading of the plan you have.
+    private(set) var visited = false
+    /// Goes up each time the place you left off moves, so the sidebar's row follows your reading.
+    private(set) var placeRevision = 0
+    /// What is selected on the page, for the bar under it.
+    var selection: ReaderSelection?
+    /// A note being written or edited.
+    var editing: ReaderNoteEdit?
     var canGoBack: Bool { !back.isEmpty }
     var canGoForward: Bool { !forward.isEmpty }
 
     func go(_ next: ReaderWindow.Content) {
+        visited = true
         guard next != content else { return }
+        selection = nil
         back.append(content)
         forward = []
         content = next
+    }
+
+    /// Remembers where you are in a book as you read it.
+    func remember(_ family: BookID.Family, chapter: Int, verse: Int, in book: Book) {
+        ReaderPlace.remember(family, chapter: chapter, verse: verse, in: book)
+        placeRevision += 1
     }
 
     func goBack() {
@@ -68,39 +71,51 @@ final class ReaderState {
     }
 }
 
-struct ReaderView: View {
+/// The reading page inside Komuta: the reader's own column, a hairline, and the page. Komuta's sidebar and bar stay
+/// around it; the bar shows `ReaderBar`.
+struct ReaderContent: View {
     let state: ReaderState
-    @AppStorage("readerSidebarVisible") private var sidebarVisible = true
-    @AppStorage("readerSidebarWidth") private var sidebarWidth = 260.0
     @AppStorage(Prefs.readingOriginal) private var showOriginal = false
     @AppStorage(Prefs.readingTextSize) private var textSize = 2
     @AppStorage(Prefs.language) private var language = "system"
+    @AppStorage("panelStyle") private var style = "material"
+    @AppStorage(Prefs.readingFocus) private var focus = false
     private let books = BookStore.shared
     private let reading = ReadingStore.shared
+    private let chat = ReaderChat.shared
 
     var body: some View {
-        UnifiedSplitView(sidebarVisible: $sidebarVisible, sidebarWidth: $sidebarWidth) {
-            ReaderSidebar(state: state, family: family)
-        } detail: {
-            ReaderPage(state: state, family: family)
-        } sidebarBar: {
-            BarButton(symbol: "sidebar.left", help: L("Kenar çubuğu (⌃⌘S)", "Sidebar (⌃⌘S)")) { toggleSidebar() }
-            BarButton(symbol: "chevron.left", help: L("Geri (⌘[)", "Back (⌘[)")) { state.goBack() }
-                .disabled(!state.canGoBack).opacity(state.canGoBack ? 1 : 0.35)
-            BarButton(symbol: "chevron.right", help: L("İleri (⌘])", "Forward (⌘])")) { state.goForward() }
-                .disabled(!state.canGoForward).opacity(state.canGoForward ? 1 : 0.35)
-        } detailBar: {
-            ReaderTitleBar(state: state, family: family, textSize: $textSize, showOriginal: $showOriginal)
+        let family = Self.family(state)
+        GeometryReader { geometry in
+            // The AI takes a third of the room; with little room the reader's own column steps aside for it, so the
+            // page never gets too narrow to read and nothing is pushed out of the window.
+            let chatWidth = min(560, max(420, geometry.size.width * 0.4))
+            let column = !focus && geometry.size.width - (chat.open ? chatWidth : 0) - Theme.readerColumn >= 420
+            HStack(spacing: 0) {
+                if column {
+                    ReaderSidebar(state: state, family: family)
+                        .frame(width: Theme.readerColumn)
+                        .background(style == "opaque" ? Theme.track : Theme.track.opacity(0.6))
+                    Rectangle().fill(Theme.hairline).frame(width: 1)
+                }
+                ReaderPage(state: state, family: family)
+                    .frame(minWidth: 0, maxWidth: .infinity)
+                if chat.open {
+                    // The AI on the right, beside the page and never over it.
+                    Rectangle().fill(Theme.hairline).frame(width: 1)
+                    ReaderChatPanel(chat: chat).frame(width: chatWidth).clipped()
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
         }
-        .frame(minWidth: 720, minHeight: 480)
-        .background(MenuMaterial().ignoresSafeArea())
-        .appearanceRoot(opaqueFill: Theme.surface, backgroundKey: Prefs.chatBackground)
+        .animation(.easeOut(duration: 0.2), value: chat.open)
+        .sheet(item: Binding(get: { state.editing }, set: { state.editing = $0 })) { edit in
+            ReaderNoteSheet(edit: edit) { state.editing = nil }
+        }
         .task(id: loadKey) { await load() }
         .background {
             Group {
-                Button("") { toggleSidebar() }.keyboardShortcut("s", modifiers: [.command, .control])
-                Button("") { state.goBack() }.keyboardShortcut("[", modifiers: .command)
-                Button("") { state.goForward() }.keyboardShortcut("]", modifiers: .command)
                 Button("") { textSize = min(textSize + 1, 5) }.keyboardShortcut("+", modifiers: .command)
                 Button("") { textSize = min(textSize + 1, 5) }.keyboardShortcut("=", modifiers: .command)
                 Button("") { textSize = max(textSize - 1, 0) }.keyboardShortcut("-", modifiers: .command)
@@ -112,20 +127,22 @@ struct ReaderView: View {
     }
 
     /// The book this content reads from (the Quran, the Tevrat or the İncil); otherwise the plan's.
-    private var family: BookID.Family? {
+    static func family(_ state: ReaderState) -> BookID.Family? {
         switch state.content {
-        case .quote(let quote): quote.ref?.family ?? reading.plan?.book
+        case .quote(let quote): quote.ref?.family ?? ReadingStore.shared.plan?.book
         case .chapter(let family, _, _): family
         case .today(let family): family
+        case .notes(let family): family
         }
     }
 
     private var loadKey: String {
-        "\(family?.rawValue ?? "")|\(family?.reading.rawValue ?? "")|\(books.states.description)|\(showOriginal)|\(language)|\(reading.plans.map(\.done))"
+        let family = Self.family(state)
+        return "\(family?.rawValue ?? "")|\(family?.reading.rawValue ?? "")|\(books.states.description)|\(showOriginal)|\(language)|\(reading.plans.map(\.done))"
     }
 
     private func load() async {
-        if let family {
+        if let family = Self.family(state) {
             _ = await books.load(family)
             if showOriginal, let source = family.original, books.isInstalled(source) { _ = await books.load(source) }
         }
@@ -137,9 +154,16 @@ struct ReaderView: View {
               book.chapters.indices.contains(index + offset) else { return }
         state.go(.chapter(id, index + offset, highlight: nil))
     }
+}
 
-    private func toggleSidebar() {
-        withAnimation(.easeInOut(duration: 0.22)) { sidebarVisible.toggle() }
+/// Komuta's bar on the reading page: where you are, and the Arabic, the text size and more.
+struct ReaderBar: View {
+    let state: ReaderState
+    @AppStorage(Prefs.readingOriginal) private var showOriginal = false
+    @AppStorage(Prefs.readingTextSize) private var textSize = 2
+
+    var body: some View {
+        ReaderTitleBar(state: state, family: ReaderContent.family(state), textSize: $textSize, showOriginal: $showOriginal)
     }
 }
 
@@ -151,6 +175,10 @@ private struct ReaderTitleBar: View {
     let family: BookID.Family?
     @Binding var textSize: Int
     @Binding var showOriginal: Bool
+    @AppStorage(Prefs.readingFont) private var font = "system"
+    @AppStorage(Prefs.readingRoomy) private var roomy = false
+    @AppStorage(Prefs.readingFocus) private var focus = false
+    @AppStorage("komutaSidebarVisible") private var komutaSidebar = true
     private let books = BookStore.shared
     private let reading = ReadingStore.shared
 
@@ -163,6 +191,10 @@ private struct ReaderTitleBar: View {
                         .font(Theme.body).foregroundStyle(Theme.textMuted).lineLimit(1)
                     Text(verbatim: "/").font(Theme.body).foregroundStyle(Theme.textMuted.opacity(0.6))
                     Text(verbatim: book.chapters[index].name).font(Theme.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
+                    if let percent = progress(book, index) {
+                        Text(verbatim: "%\(percent)").font(Theme.small).monospacedDigit().foregroundStyle(Theme.textMuted)
+                            .help(L("Bu bölümde ne kadar ilerledin", "How far you are in this chapter"))
+                    }
                 }
             case .today(let family):
                 Label(L("Bugünkü okuma", "Today's reading"), systemImage: "book.pages")
@@ -171,9 +203,23 @@ private struct ReaderTitleBar: View {
                 Text(verbatim: family.title).font(Theme.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
             case .quote:
                 Text(L("Günün sözü", "Quote of the day")).font(Theme.bodyStrong).foregroundStyle(Theme.text)
+            case .notes(let family):
+                Label(L("Notlarım", "My notes"), systemImage: "highlighter")
+                    .font(Theme.body).foregroundStyle(Theme.textMuted).lineLimit(1)
+                Text(verbatim: "/").font(Theme.body).foregroundStyle(Theme.textMuted.opacity(0.6))
+                Text(verbatim: family.title).font(Theme.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
             }
             Spacer(minLength: 0)
             HStack(spacing: BarButton.spacing) {
+                BarButton(symbol: focus ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                          help: focus ? L("Odaktan çık", "Leave focus") : L("Odak: yalnız sayfa", "Focus: just the page"), active: focus) {
+                    // At once: sliding the columns away would rewrap the whole page on every frame.
+                    focus.toggle()
+                    komutaSidebar = !focus
+                }
+                BarButton(symbol: "sparkles", help: L("AI ile konuş", "Talk with AI"), active: ReaderChat.shared.open) {
+                    ReaderChat.shared.toggle()
+                }
                 if let original = family?.original, books.isInstalled(original) {
                     BarButton(symbol: "character.book.closed.ar", help: L("Arapça aslı", "The Arabic"), active: showOriginal) {
                         showOriginal.toggle()
@@ -188,6 +234,12 @@ private struct ReaderTitleBar: View {
                         .disabled(textSize <= 0)
                     Button(L("Normal boyut", "Actual size"), systemImage: "textformat.size") { textSize = 2 }
                         .disabled(textSize == 2)
+                    Divider()
+                    Picker(L("Yazı tipi", "Typeface"), selection: $font) {
+                        Text(L("Uygulamanınki", "The app's")).tag("system")
+                        Text(L("Kitap (serif)", "Book (serif)")).tag("serif")
+                    }
+                    Toggle(L("Geniş satır aralığı", "Roomy lines"), isOn: $roomy)
                 }
                 BarMenu(symbol: "ellipsis", help: L("Daha fazla", "More")) {
                     if case .quote(let quote) = state.content, let link = quote.link {
@@ -211,11 +263,21 @@ private struct ReaderTitleBar: View {
                         Divider()
                     }
                     Button(L("Kitaplar ve okuma planı…", "Books and reading plan…"), systemImage: "books.vertical") {
-                        SettingsWindow.show(.quote, anchor: "quote.books")
+                        KomutaSheets.shared.books = true
                     }
                 }
             }
         }
+    }
+}
+
+extension ReaderTitleBar {
+    /// How far into a chapter you are, from where you left off in it.
+    fileprivate func progress(_ book: Book, _ index: Int) -> Int? {
+        _ = state.placeRevision
+        guard let family, let place = ReaderPlace.place(family, in: book), place.chapter == index,
+              let last = book.chapters[index].verses.last?.n, last > 1 else { return nil }
+        return min(100, max(0, Int((Double(place.verse - 1) / Double(last - 1) * 100).rounded())))
     }
 }
 
@@ -234,7 +296,7 @@ private struct ReaderSidebar: View {
 
     /// What a sidebar row opens.
     enum Row: Hashable {
-        case today(BookID.Family), quote, chapter(Int), verse(Int, Int)
+        case today(BookID.Family), quote, place, notes, mark(UUID), bookmark(UUID), goTo(Int, Int), chapter(Int), verse(Int, Int)
     }
 
     /// Verses matching the search in the open book, found off the main thread a moment after typing stops.
@@ -243,7 +305,11 @@ private struct ReaderSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SidebarSearchField(text: Binding(get: { state.query }, set: { state.query = $0 })) {
-                if let first = matches.first, let family { state.go(.chapter(family, first, highlight: nil)) }
+                if let family, let book, let place = ReaderGoTo.find(state.query, in: book) {
+                    state.go(.chapter(family, place.chapter, highlight: place.verse...place.verse))
+                } else if let first = matches.first, let family {
+                    state.go(.chapter(family, first, highlight: nil))
+                }
             }
             .padding(.horizontal, Theme.sidebarInset)
             .padding(.top, Theme.Spacing.s)
@@ -272,6 +338,7 @@ private struct ReaderSidebar: View {
         switch state.content {
         case .today(let family): .today(family)
         case .quote: .quote
+        case .notes: .notes
         case .chapter(let id, let index, _): id == family ? .chapter(index) : nil
         }
     }
@@ -280,6 +347,17 @@ private struct ReaderSidebar: View {
         switch row {
         case .today(let family): state.go(.today(family))
         case .quote: if let quote = DailyQuote.today(sources) { state.go(.quote(quote)) }
+        case .place: if let family, let place { state.go(.chapter(family, place.chapter, highlight: nil)) }
+        case .notes: if let family { state.go(.notes(family)) }
+        case .bookmark(let id):
+            if let family, let book, let place = ReadingMarkStore.shared.bookmarks.first(where: { $0.id == id })?.placed(in: book) {
+                state.go(.chapter(family, place.chapter, highlight: place.verse...place.verse))
+            }
+        case .goTo(let chapter, let verse): if let family { state.go(.chapter(family, chapter, highlight: verse...verse)) }
+        case .mark(let id):
+            if let family, let book, let placed = ReadingMarkStore.shared.mark(id)?.placed(in: book, reading: family.reading) {
+                state.go(.chapter(family, placed.start.chapter, highlight: placed.start.verse...max(placed.start.verse, placed.start.chapter == placed.end.chapter ? placed.end.verse : placed.start.verse)))
+            }
         case .chapter(let index): if let family { state.go(.chapter(family, index, highlight: nil)) }
         case .verse(let chapter, let verse): if let family { state.go(.chapter(family, chapter, highlight: verse...verse)) }
         case nil: break
@@ -287,9 +365,27 @@ private struct ReaderSidebar: View {
     }
 
     private var list: some View {
+        // The open chapter stays in sight in the list, so the ones around it are a click away.
+        ScrollViewReader { proxy in
+            chapterList
+                .onAppear { if let currentChapter { proxy.scrollTo(Row.chapter(currentChapter), anchor: .center) } }
+                .onChange(of: currentChapter) { _, index in
+                    if let index { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Row.chapter(index)) } }
+                }
+        }
+    }
+
+    private var chapterList: some View {
         List(selection: Binding(get: { selected }, set: { open($0) })) {
             if searching {
                 if let book {
+                    if let place = ReaderGoTo.find(state.query, in: book) {
+                        Section {
+                            ReaderSidebarRow(symbol: "arrow.turn.down.right", title: Self.placeName(book.chapters[place.chapter], verse: place.verse),
+                                             trailing: L("git ↩", "go ↩"))
+                                .tag(Row.goTo(place.chapter, place.verse))
+                        } header: { header(L("Ayete git", "Go to the verse")) }
+                    }
                     if !matches.isEmpty {
                         Section {
                             ForEach(matches, id: \.self) { chapterRow(book, $0) }
@@ -305,9 +401,26 @@ private struct ReaderSidebar: View {
                     } header: {
                         header(verseHits.count >= 60 ? L("Ayetler · ilk 60", "Verses · first 60") : L("Ayetler · \(verseHits.count)", "Verses · \(verseHits.count)"))
                     }
+                    let found = markHits
+                    if !found.isEmpty {
+                        Section {
+                            ForEach(found) { mark in
+                                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+                                    Image(systemName: "highlighter").font(Theme.small).foregroundStyle(Theme.textMuted)
+                                        .frame(width: Theme.settingsIcon)
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        Text(verbatim: mark.label(in: book)).font(Theme.body).lineLimit(1)
+                                        Text(verbatim: mark.hasNote ? mark.note : mark.quote).font(Theme.small).foregroundStyle(Theme.textMuted)
+                                            .lineLimit(2) // nabiz-ui: ignore a search result's snippet in the window sidebar, not a panel row
+                                    }
+                                }
+                                .tag(Row.mark(mark.id))
+                            }
+                        } header: { header(L("Notlarım · \(found.count)", "My notes · \(found.count)")) }
+                    }
                 }
             } else {
-                if !reading.plans.isEmpty || DailyQuote.today(sources) != nil {
+                if !reading.plans.isEmpty || DailyQuote.today(sources) != nil || place != nil || !familyMarks.isEmpty || !familyBookmarks.isEmpty {
                     Section {
                         // One row per book you're reading, its day on the right.
                         ForEach(reading.plans.compactMap(\.book)) { book in
@@ -319,7 +432,31 @@ private struct ReaderSidebar: View {
                             ReaderSidebarRow(symbol: "quote.opening", title: L("Günün sözü", "Quote of the day"), trailing: nil)
                                 .tag(Row.quote)
                         }
+                        if let book, let place {
+                            ReaderSidebarRow(symbol: "bookmark", title: L("Kaldığın yer", "Where you left off"),
+                                             trailing: Self.placeName(book.chapters[place.chapter], verse: place.verse))
+                                .tag(Row.place)
+                        }
+                        if !familyMarks.isEmpty || !familyBookmarks.isEmpty {
+                            ReaderSidebarRow(symbol: "highlighter", title: L("Notlarım", "My notes"),
+                                             trailing: "\(familyMarks.count + familyBookmarks.count)")
+                                .tag(Row.notes)
+                        }
                     } header: { header(L("Bugün", "Today")) }
+                }
+                if let book, !familyBookmarks.isEmpty {
+                    Section(isExpanded: expanded("bookmarks")) {
+                        ForEach(ReadingMarkStore.ordered(familyBookmarks, in: book)) { bookmark in
+                            ReaderSidebarRow(symbol: "bookmark.fill", title: bookmark.label(in: book), trailing: nil)
+                                .help(snippet(bookmark, book))
+                                .tag(Row.bookmark(bookmark.id))
+                                .contextMenu {
+                                    Button(L("Yer imini kaldır", "Remove the bookmark"), systemImage: "bookmark.slash") {
+                                        ReadingMarkStore.shared.deleteBookmark(bookmark.id)
+                                    }
+                                }
+                        }
+                    } header: { header(L("Yer imleri · \(familyBookmarks.count)", "Bookmarks · \(familyBookmarks.count)")) }
                 }
                 if let book, let id = family {
                     if book.chapters.first?.ref == nil {
@@ -343,7 +480,7 @@ private struct ReaderSidebar: View {
             }
         }
         .listStyle(.sidebar)
-        .scrollIndicators(.never)
+        .scrollIndicators(.automatic)
         .scrollContentBackground(.hidden)
         .task(id: "\(state.query)|\(family?.rawValue ?? "")|\(book != nil)") {
             let query = state.query
@@ -357,8 +494,7 @@ private struct ReaderSidebar: View {
 
     /// A verse found by search: where it is, and the start of its text.
     private func verseRow(_ book: Book, _ hit: VerseHit) -> some View {
-        let chapter = book.chapters[hit.chapter]
-        let place = chapter.ref == nil ? "\(chapter.name) \(hit.verse)" : "\(chapter.name):\(hit.verse)"
+        let place = Self.placeName(book.chapters[hit.chapter], verse: hit.verse)
         return HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
             Image(systemName: "text.quote").font(Theme.small).foregroundStyle(Theme.textMuted)
                 .frame(width: Theme.settingsIcon)
@@ -376,6 +512,41 @@ private struct ReaderSidebar: View {
         return nil
     }
 
+    /// Your marks in the open book.
+    private var familyMarks: [ReadingMark] { family.map { ReadingMarkStore.shared.marks($0) } ?? [] }
+    private var familyBookmarks: [ReadingBookmark] { family.map { ReadingMarkStore.shared.bookmarks($0) } ?? [] }
+
+    /// The start of a bookmarked verse, for its row's tooltip.
+    private func snippet(_ bookmark: ReadingBookmark, _ book: Book) -> String {
+        guard let place = bookmark.placed(in: book),
+              let verse = book.chapters[place.chapter].verses.first(where: { $0.n == place.verse }) else { return "" }
+        return String(ReaderComposer.words(verse).prefix(160))
+    }
+
+    /// Marks whose words or note hold every word typed.
+    private var markHits: [ReadingMark] {
+        let words = Fuzzy.fold(state.query).split(separator: " ").map(String.init).filter { $0.count >= 2 }
+        guard !words.isEmpty, let book else { return [] }
+        let hits = familyMarks.filter { mark in
+            let text = Fuzzy.fold(mark.quote + " " + mark.note)
+            return words.allSatisfy { text.contains($0) }
+        }
+        return ReadingMarkStore.ordered(hits, in: book)
+    }
+
+    /// Where you left off in the open book, once you're past its first verse.
+    private var place: (chapter: Int, verse: Int)? {
+        _ = state.placeRevision
+        guard let book, let family, let place = ReaderPlace.place(family, in: book),
+              place.chapter > 0 || place.verse != book.chapters.first?.verses.first?.n else { return nil }
+        return place
+    }
+
+    /// "Bakara 255", "Matta 5:9".
+    static func placeName(_ chapter: Book.Chapter, verse: Int) -> String {
+        chapter.ref == nil ? "\(chapter.name) \(verse)" : "\(chapter.name):\(verse)"
+    }
+
     /// A chapter on the same grid: its number where a page's icon sits, its name after it, the verse count at the end.
     private func chapterRow(_ book: Book, _ index: Int) -> some View {
         let chapter = book.chapters[index]
@@ -390,6 +561,7 @@ private struct ReaderSidebar: View {
                 .help(L("\(chapter.verses.count) ayet", "\(chapter.verses.count) verses"))
         }
         .tag(Row.chapter(index))
+        .id(Row.chapter(index))
     }
 
     private func header(_ title: String) -> some View {
@@ -421,18 +593,24 @@ private struct ReaderSidebar: View {
         return result
     }
 
-    /// Which book: every downloaded one, and the way to Settings for more; the chat's footer line.
+    /// Which book: every downloaded one, and the books sheet for more; the chat's footer line.
     private var footer: some View {
         VStack(spacing: 0) {
             Rectangle().fill(Theme.hairline).frame(height: 1)
             HStack(spacing: Theme.Spacing.xs) {
                 Menu {
                     ForEach(BookID.Family.allCases.filter { books.isInstalled($0.reading) }) { book in
-                        Button(book.title) { state.go(.chapter(book, ReaderPlace.chapter(book), highlight: nil)) }
+                        Button(book.title) {
+                            // The book opens where you left it, which needs it loaded to find that chapter.
+                            Task {
+                                let loaded = await books.load(book)
+                                state.go(.chapter(book, loaded.flatMap { ReaderPlace.place(book, in: $0)?.chapter } ?? 0, highlight: nil))
+                            }
+                        }
                     }
                     Divider()
                     Button(L("Kitapları yönet…", "Manage books…"), systemImage: "books.vertical") {
-                        SettingsWindow.show(.quote, anchor: "quote.books")
+                        KomutaSheets.shared.books = true
                     }
                 } label: {
                     HStack(spacing: Theme.Spacing.s) {
@@ -450,7 +628,7 @@ private struct ReaderSidebar: View {
                 Spacer()
             }
             .padding(.horizontal, Theme.sidebarInset + Theme.Spacing.s)
-            .frame(height: 38)
+            .frame(height: Theme.sidebarFooter)
         }
     }
 }
@@ -502,8 +680,9 @@ private struct ReaderPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     switch state.content {
                     case .quote(let quote): quotePage(quote)
-                    case .chapter(let id, let index, let highlight): chapterPage(id, index, highlight: highlight, proxy: proxy)
+                    case .chapter(let id, let index, let highlight): chapterPage(id, index, highlight: highlight)
                     case .today(let family): todayPage(family)
+                    case .notes(let family): notesPage(family)
                     }
                 }
                 // Left-aligned on Settings' grid: the text starts where a settings page's text does, 30 pt in.
@@ -514,8 +693,35 @@ private struct ReaderPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id(pageKey)
             }
-            .scrollIndicators(.never)
-            .onChange(of: pageKey) { proxy.scrollTo(pageKey, anchor: .top) }
+            .scrollIndicators(.automatic)
+            .onChange(of: pageKey) {
+                // A page opening at a verse scrolls there itself; SwiftUI going to the top as well would undo it.
+                if !opensAtVerse { proxy.scrollTo(pageKey, anchor: .top) }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let selection = state.selection, family != nil, book != nil {
+                let touched = touchedMarks(selection)
+                ReaderSelectionBar(label: book.map { ReadingMark.label(from: (selection.start.chapter, selection.start.verse),
+                                                                       to: (selection.end.chapter, selection.end.verse), in: $0) } ?? "",
+                                   colour: touched.first { $0.style == .highlight }.map { $0.color ?? .yellow },
+                                   underlined: touched.contains { $0.style == .underline },
+                                   bookmarked: bookmarkVerses.contains(ReaderVerse(chapter: selection.start.chapter, verse: selection.start.verse)),
+                                   noted: touched.contains(where: \.hasNote)) { perform($0) }
+                    .padding(.bottom, Theme.Spacing.l)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: state.selection)
+    }
+
+    /// Whether the page opens at a verse: a quote's in its chapter, or where you left off.
+    private var opensAtVerse: Bool {
+        guard let book else { return false }
+        switch state.content {
+        case .quote, .notes: return false
+        case .chapter(let id, let index, let highlight): return highlight != nil || resume(id, chapter: index, in: book) != nil
+        case .today(let family): return todayResume(family, in: book) != nil
         }
     }
 
@@ -531,6 +737,7 @@ private struct ReaderPage: View {
         case .quote(let quote): "q:\(quote.id)"
         case .chapter(let id, let index, _): "c:\(id.rawValue):\(index)"
         case .today(let family): "t:\(family.rawValue):\(reading.plan(family)?.done ?? -1)"
+        case .notes(let family): "n:\(family.rawValue)"
         }
     }
 
@@ -567,10 +774,11 @@ private struct ReaderPage: View {
         if let book, let index = book.chapterIndex(ref) {
             let chapter = book.chapters[index]
             let from = max(1, ref.verses.lowerBound - 3), to = ref.verses.upperBound + 3
-            VStack(alignment: .leading, spacing: 0) {
-                subheading(chapter.name, detail: L("bağlamıyla", "in context"))
-                verses(chapter.verses.filter { (from...to).contains($0.n) }, chapter: index, highlight: ref.verses)
-            }
+            ReaderTextView(sections: [ReaderSection(chapter: index, title: chapter.name, detail: L("bağlamıyla", "in context"),
+                                                    verses: chapter.verses.filter { (from...to).contains($0.n) })],
+                           highlight: ReaderHighlight(chapter: index, verses: ref.verses), original: original, size: size,
+                           marks: placedMarks, onSelect: { state.selection = $0 }, onAction: { perform($0) }, onNote: { editNote($0) },
+                           bookmarks: bookmarkVerses, selected: state.selection != nil)
         } else if books.isInstalled(id.reading) {
             ProgressView().controlSize(.small)
         } else {
@@ -580,15 +788,24 @@ private struct ReaderPage: View {
     }
 
     @ViewBuilder
-    private func chapterPage(_ id: BookID.Family, _ index: Int, highlight: ClosedRange<Int>?, proxy: ScrollViewProxy) -> some View {
+    private func chapterPage(_ id: BookID.Family, _ index: Int, highlight: ClosedRange<Int>?) -> some View {
         if let book, book.chapters.indices.contains(index) {
             let chapter = book.chapters[index]
             heading(chapter.name, detail: chapterDetail(book, chapter))
-            verses(chapter.verses, chapter: index, highlight: highlight)
+            ReaderTextView(sections: [ReaderSection(chapter: index, verses: chapter.verses)],
+                           highlight: highlight.map { ReaderHighlight(chapter: index, verses: $0) }, original: original, size: size,
+                           jump: highlight.map { ReaderScrollTarget(chapter: index, verse: $0.lowerBound, anchor: 0.2) },
+                           resume: resume(id, chapter: index, in: book),
+                           onTopVerse: {
+                               state.remember(id, chapter: $0.chapter, verse: $0.verse, in: book)
+                           },
+                           marks: placedMarks, onSelect: { state.selection = $0 }, onAction: { perform($0) }, onNote: { editNote($0) },
+                           bookmarks: bookmarkVerses, selected: state.selection != nil)
                 .onAppear {
-                    ReaderPlace.remember(id, index)
-                    guard let first = highlight?.lowerBound else { return }
-                    Task { @MainActor in proxy.scrollTo("v\(index):\(first)", anchor: UnitPoint(x: 0.5, y: 0.2)) }
+                    // Opening a chapter makes it the place to come back to, unless you were further on in it already.
+                    if ReaderPlace.place(id, in: book)?.chapter != index {
+                        state.remember(id, chapter: index, verse: chapter.verses.first?.n ?? 1, in: book)
+                    }
                 }
             HStack {
                 if index > 0 {
@@ -649,12 +866,20 @@ private struct ReaderPage: View {
                     Text(L("Bugünkünü okudun; bu, yarınki. İstersen şimdi oku.", "You've read today's; this is tomorrow's, if you'd like to go on."))
                         .font(Theme.body).foregroundStyle(Theme.textMuted).padding(.top, Theme.Spacing.m)
                 }
-                ForEach(ReaderPage.byChapter(items), id: \.chapter) { group in
-                    let chapter = book.chapters[group.chapter]
-                    subheading(chapter.name, detail: group.verses.first?.n == 1 ? chapterDetail(book, chapter) : nil)
-                        .padding(.top, Theme.Spacing.xl + 4)
-                    verses(group.verses, chapter: group.chapter, highlight: nil)
-                }
+                let day = plan.done
+                ReaderTextView(sections: ReaderPage.byChapter(items).map { group in
+                                   let chapter = book.chapters[group.chapter]
+                                   return ReaderSection(chapter: group.chapter, title: chapter.name,
+                                                        detail: group.verses.first?.n == 1 ? chapterDetail(book, chapter) : nil,
+                                                        verses: group.verses)
+                               },
+                               original: original, size: size, resume: todayResume(current, in: book),
+                               onTopVerse: {
+                                   ReaderPlace.rememberToday(current, day: day, chapter: $0.chapter, verse: $0.verse, in: book)
+                               },
+                               marks: placedMarks, onSelect: { state.selection = $0 }, onAction: { perform($0) }, onNote: { editNote($0) },
+                           bookmarks: bookmarkVerses, selected: state.selection != nil)
+                    .padding(.top, Theme.Spacing.xl + 4)
                 ChipButton(chip: StarterChip(title: reading.readToday(current) ? L("Bunu da okudum", "Done with this one too")
                                                                               : L("Bugünkünü okudum", "I've read today's"),
                                              symbol: "checkmark") {
@@ -662,6 +887,19 @@ private struct ReaderPage: View {
                     reading.markRead(current)
                 })
                     .padding(.top, Theme.Spacing.xl + 4)
+                // Talking it over: a summary, questions to think about, or your own; one under another when narrow.
+                let talk = ForEach(ReaderAITask.forReading, id: \.self) { task in
+                    ChipButton(chip: StarterChip(title: task.title, symbol: task.symbol) {
+                        let verses = items.map { (chapter: $0.chapter, verse: $0.verse.n) }
+                        ReaderChat.shared.ask(task, passage: ReaderAI.passage(current, book: book, original: original, verses: verses,
+                                                                              notes: marks(on: verses)), family: current)
+                    })
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Spacing.s) { talk }
+                    VStack(alignment: .leading, spacing: Theme.Spacing.s) { talk }
+                }
+                .padding(.top, Theme.Spacing.m)
             } else {
                 ProgressView().controlSize(.small)
             }
@@ -701,110 +939,156 @@ private struct ReaderPage: View {
         .padding(.bottom, Theme.Spacing.l)
     }
 
-    private func subheading(_ title: String, detail: String?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-            Text(verbatim: title).font(Theme.scaled(Theme.chatText * 1.2, weight: .semibold)).foregroundStyle(Theme.text)
-            if let detail { Text(verbatim: detail).font(Theme.body).foregroundStyle(Theme.textMuted) }
-        }
-        .padding(.bottom, Theme.Spacing.m)
-    }
-
     private func chapterDetail(_ book: Book, _ chapter: Book.Chapter) -> String {
         book.chapters.first?.ref == nil
             ? L("\(chapter.n). sure · \(chapter.verses.count) ayet", "Sura \(chapter.n) · \(chapter.verses.count) verses")
             : L("\(chapter.verses.count) ayet", "\(chapter.verses.count) verses")
     }
 
-    /// Flowing paragraphs with small numbers; with the Arabic shown, each verse its own block, the Arabic first.
+    // MARK: Marks and notes
+
+    /// Bookmarked verses of this book, placed in it.
+    private var bookmarkVerses: Set<ReaderVerse> {
+        guard let family, let book else { return [] }
+        return Set(ReadingMarkStore.shared.bookmarks(family).compactMap { $0.placed(in: book) })
+    }
+
+    /// Your marks in this book, placed in it.
+    private var placedMarks: [PlacedMark] {
+        guard let family, let book else { return [] }
+        return ReadingMarkStore.shared.marks(family).compactMap { $0.placed(in: book, reading: family.reading) }
+    }
+
+    /// Your marks over any of these verses.
+    private func marks(on verses: [(chapter: Int, verse: Int)]) -> [ReadingMark] {
+        guard let family, let book else { return [] }
+        return ReadingMarkStore.shared.marks(family).filter { mark in
+            guard let placed = mark.placed(in: book, reading: family.reading) else { return false }
+            return verses.contains { placed.contains(chapter: $0.chapter, verse: $0.verse) }
+        }
+    }
+
+    private func touchedMarks(_ selection: ReaderSelection) -> [ReadingMark] { marks(on: selection.verses) }
+
+    /// What the bar, the right-click menu and the shortcuts do with the selection.
+    private func perform(_ action: ReaderAction) {
+        guard let selection = state.selection, let family, let book else { return }
+        let store = ReadingMarkStore.shared
+        switch action {
+        case .highlight(let colour):
+            MarkerColor.last = colour
+            if let mark = selection.mark(family, in: book, style: .highlight, color: colour == .yellow ? nil : colour) { store.add(mark) }
+            state.selection = nil
+        case .underline:
+            if let mark = selection.mark(family, in: book, style: .underline) { store.add(mark) }
+            state.selection = nil
+        case .bookmark:
+            guard book.chapters.indices.contains(selection.start.chapter) else { return }
+            let added = store.toggleBookmark(family, chapter: book.chapters[selection.start.chapter].key, verse: selection.start.verse)
+            let label = ReadingMark.label(from: (selection.start.chapter, selection.start.verse), to: (selection.start.chapter, selection.start.verse), in: book)
+            Monitor.panelActions.flash(added ? L("Yer imi: \(label)", "Bookmarked: \(label)") : L("Yer imi kaldırıldı", "Bookmark removed"))
+            state.selection = nil
+        case .clear:
+            store.clearStyle(Set(touchedMarks(selection).filter { $0.style != nil }.map(\.id)))
+            state.selection = nil
+        case .unmark(let underline):
+            let style: ReadingMark.Style = underline ? .underline : .highlight
+            store.clearStyle(Set(touchedMarks(selection).filter { $0.style == style }.map(\.id)))
+            state.selection = nil
+        case .deselect:
+            state.selection = nil
+        case .note:
+            let label = ReadingMark.label(from: (selection.start.chapter, selection.start.verse), to: (selection.end.chapter, selection.end.verse), in: book)
+            if let existing = touchedMarks(selection).first(where: \.hasNote) {
+                editNote(existing.id)
+            } else {
+                state.editing = ReaderNoteEdit(markID: nil, newMark: selection.mark(family, in: book, style: nil), label: label,
+                                               quote: selection.quote, text: "")
+            }
+        case .copy:
+            let label = ReadingMark.label(from: (selection.start.chapter, selection.start.verse), to: (selection.end.chapter, selection.end.verse), in: book)
+            Monitor.panelActions.copy("«\(selection.quote)»\n— \(family.title), \(label)")
+        case .ask(let task):
+            let passage = ReaderAI.passage(family, book: book, original: original, verses: selection.verses, quote: selection.quote,
+                                           notes: touchedMarks(selection))
+            ReaderChat.shared.ask(task, passage: passage, family: family)
+        }
+    }
+
+    private func editNote(_ id: UUID) {
+        guard let mark = ReadingMarkStore.shared.mark(id), let book else { return }
+        state.editing = ReaderNoteEdit(markID: id, newMark: nil, label: mark.label(in: book), quote: mark.quote, text: mark.note)
+    }
+
     @ViewBuilder
-    private func verses(_ list: [Book.Verse], chapter: Int, highlight: ClosedRange<Int>?) -> some View {
-        if let original, original.chapters.indices.contains(chapter) {
-            let arabic = original.chapters[chapter].verses
-            VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                ForEach(list, id: \.n) { verse in
-                    VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                        if let text = arabic.first(where: { $0.n == verse.n })?.t {
-                            Text(verbatim: "\(text) \(ReaderPage.arabicNumber(verse.n))")
-                                .font(Theme.scaled(size + 8)).foregroundStyle(Theme.text)
-                                .lineSpacing(size * 0.5)
-                                .multilineTextAlignment(.trailing)
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                                .environment(\.layoutDirection, .rightToLeft)
+    private func notesPage(_ family: BookID.Family) -> some View {
+        let marks = ReadingMarkStore.shared.marks(family)
+        let bookmarks = ReadingMarkStore.shared.bookmarks(family)
+        heading(L("Notlarım", "My notes"), detail: "\(family.title) · " + L("\(marks.count) işaret · \(bookmarks.count) yer imi",
+                                                                            "\(marks.count) marks · \(bookmarks.count) bookmarks"))
+        if let book {
+            if !bookmarks.isEmpty {
+                Text(L("Yer imleri", "Bookmarks")).font(Theme.bodyStrong).foregroundStyle(Theme.textMuted)
+                    .padding(.bottom, Theme.Spacing.s)
+                ForEach(ReadingMarkStore.ordered(bookmarks, in: book)) { bookmark in
+                    ReaderBookmarkRow(label: bookmark.label(in: book), text: bookmark.placed(in: book).flatMap { place in
+                        book.chapters[place.chapter].verses.first { $0.n == place.verse }.map(ReaderComposer.words)
+                    } ?? "") {
+                        if let place = bookmark.placed(in: book) { state.go(.chapter(family, place.chapter, highlight: place.verse...place.verse)) }
+                    } remove: { ReadingMarkStore.shared.deleteBookmark(bookmark.id) }
+                }
+                .padding(.bottom, Theme.Spacing.xs)
+                Spacer().frame(height: Theme.Spacing.l)
+            }
+            if marks.isEmpty && bookmarks.isEmpty {
+                Prompt(symbol: "highlighter", title: L("Henüz bir şey işaretlemedin", "Nothing marked yet"),
+                       detail: L("Okurken bir ayetin numarasına tıkla ya da kelimeleri seç: renkle işaretle, altını çiz, not ekle ya da yer imi koy (⌘D). Hepsi burada toplanır.",
+                                 "While reading, click a verse's number or select some words: highlight them, underline them, add a note or bookmark the verse (⌘D). They all gather here."))
+            } else if !marks.isEmpty || !bookmarks.isEmpty {
+                let actions = Group {
+                    ChipButton(chip: StarterChip(title: L("Notlarımla AI'ya sor", "Ask AI with my notes"), symbol: "sparkles") {
+                        ReaderChat.shared.compose((L("\(family.title) notlarım", "My notes on \(family.title)"),
+                                                   ReadingMarkStore.markdown(marks, family: family, book: book, bookmarks: bookmarks)), family: family)
+                    })
+                    ChipButton(chip: StarterChip(title: L("Nabız Notlarına aktar", "Send to Nabız Notes"), symbol: "note.text") {
+                        NoteWindow.show(NoteStore.shared.create(ReadingMarkStore.markdown(marks, family: family, book: book, bookmarks: bookmarks)))
+                    })
+                    ChipButton(chip: StarterChip(title: L("Markdown olarak kopyala", "Copy as Markdown"), symbol: "doc.on.doc") {
+                        Monitor.panelActions.copy(ReadingMarkStore.markdown(marks, family: family, book: book, bookmarks: bookmarks))
+                    })
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Spacing.s) { actions }
+                    VStack(alignment: .leading, spacing: Theme.Spacing.s) { actions }
+                }
+                .padding(.bottom, Theme.Spacing.l)
+                ForEach(ReadingMarkStore.ordered(marks, in: book)) { mark in
+                    ReaderMarkRow(mark: mark, label: mark.label(in: book)) {
+                        if let placed = mark.placed(in: book, reading: family.reading) {
+                            let last = placed.start.chapter == placed.end.chapter ? placed.end.verse : placed.start.verse
+                            state.go(.chapter(family, placed.start.chapter, highlight: placed.start.verse...max(placed.start.verse, last)))
                         }
-                        Text(ReaderPage.paragraph([verse], size: size, highlight: nil)).lineSpacing(size * 0.3)
-                        footnotes([verse])
-                    }
-                    .padding(Theme.Spacing.m)
-                    .background(highlight?.contains(verse.n) == true ? Theme.accent.opacity(0.10) : .clear,
-                                in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-                    .padding(.horizontal, -Theme.Spacing.m)
-                    .id("v\(chapter):\(verse.n)")
+                    } edit: { editNote(mark.id) }
                 }
             }
-            .textSelection(.enabled)
         } else {
-            VStack(alignment: .leading, spacing: size * 0.8) {
-                ForEach(ReaderPage.paragraphs(list), id: \.first?.n) { group in
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        Text(ReaderPage.paragraph(group, size: size, highlight: highlight))
-                            .lineSpacing(size * 0.3)
-                            .fixedSize(horizontal: false, vertical: true)
-                        footnotes(group)
-                    }
-                    .id("v\(chapter):\(group.first?.n ?? 0)")
-                    .background(alignment: .topLeading) {
-                        ForEach(group.dropFirst(), id: \.n) { Color.clear.frame(width: 1, height: 1).id("v\(chapter):\($0.n)") }
-                    }
-                }
-            }
-            .textSelection(.enabled)
+            ProgressView().controlSize(.small)
         }
     }
 
-    @ViewBuilder
-    private func footnotes(_ list: [Book.Verse]) -> some View {
-        let notes = list.compactMap { verse in verse.f.flatMap { $0.isEmpty ? nil : "\(verse.n). \($0)" } }
-        if !notes.isEmpty {
-            Text(verbatim: notes.joined(separator: "\n")).font(Theme.small).foregroundStyle(Theme.textMuted)
-                .padding(.leading, Theme.Spacing.m)
-                .overlay(alignment: .leading) { Rectangle().fill(Theme.hairline).frame(width: 2) }
-        }
+    /// Where you left off in this chapter, if past its first verse.
+    private func resume(_ id: BookID.Family, chapter index: Int, in book: Book) -> ReaderScrollTarget? {
+        guard let place = ReaderPlace.place(id, in: book), place.chapter == index,
+              place.verse != book.chapters[index].verses.first?.n else { return nil }
+        return ReaderScrollTarget(chapter: index, verse: place.verse, anchor: 0)
     }
 
-    /// A paragraph of verses: each number small and raised before its verse, a highlighted verse tinted.
-    static func paragraph(_ verses: [Book.Verse], size: CGFloat, highlight: ClosedRange<Int>?) -> AttributedString {
-        var text = AttributedString()
-        for (index, verse) in verses.enumerated() {
-            var number = AttributedString((index == 0 ? "" : "  ") + "\(verse.n)\u{2009}")
-            number.font = Theme.scaled(size * 0.66, weight: .semibold)
-            number.foregroundColor = Theme.textMuted
-            number.baselineOffset = size * 0.3
-            // Some published texts carry double spaces; one is enough on the page.
-            var body = AttributedString(verse.t.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " "))
-            body.font = Theme.scaled(size)
-            body.foregroundColor = Theme.text
-            if highlight?.contains(verse.n) == true { body.backgroundColor = Theme.accent.opacity(0.16) }
-            text += number + body
-        }
-        return text
-    }
-
-    /// Verses grouped into paragraphs of about 700 characters, never splitting a verse.
-    static func paragraphs(_ verses: [Book.Verse]) -> [[Book.Verse]] {
-        var result: [[Book.Verse]] = []
-        var current: [Book.Verse] = []
-        var length = 0
-        for verse in verses {
-            current.append(verse)
-            length += verse.t.count
-            if length >= 700 || current.count >= 6 {
-                result.append(current)
-                current = []
-                length = 0
-            }
-        }
-        if !current.isEmpty { result.append(current) }
-        return result
+    /// Where you left off in today's reading, if past its first verse.
+    private func todayResume(_ family: BookID.Family, in book: Book) -> ReaderScrollTarget? {
+        guard let plan = reading.plan(family), let portion = reading.portion(family),
+              let place = ReaderPlace.today(family, day: plan.done, in: book),
+              let first = portion.verses(in: book).first, (place.chapter, place.verse) != (first.chapter, first.verse.n) else { return nil }
+        return ReaderScrollTarget(chapter: place.chapter, verse: place.verse, anchor: 0)
     }
 
     static func byChapter(_ items: [(chapter: Int, verse: Book.Verse)]) -> [(chapter: Int, verses: [Book.Verse])] {
@@ -819,15 +1103,6 @@ private struct ReaderPage: View {
     static func minutes(_ verses: [Book.Verse]) -> Int {
         let words = verses.reduce(0) { $0 + $1.t.split(whereSeparator: \.isWhitespace).count }
         return max(1, Int((Double(words) / 180).rounded()))
-    }
-
-    /// The verse number in Arabic digits inside the end-of-verse marks, as printed in a mushaf: ﴿٢٥٥﴾.
-    static func arabicNumber(_ number: Int) -> String {
-        let digits = String(number).compactMap { digit -> Character? in
-            guard let value = digit.wholeNumberValue, let arabic = UnicodeScalar(0x0660 + value) else { return nil }
-            return Character(arabic)
-        }
-        return "\u{FD3F}\(String(digits))\u{FD3E}"
     }
 }
 

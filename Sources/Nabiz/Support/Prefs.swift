@@ -103,8 +103,18 @@ enum Prefs {
     static let readingOriginal = "readingOriginal"
     /// The reading window's text size, 0 (smallest) to 5.
     static let readingTextSize = "readingTextSize"
-    /// The chapter last open in each book ("quran:1,incil:4"), so switching books goes back to where you were.
+    /// The chapter last open in each book ("quran:1,incil:4") as kept before `readerPlace`; only read now.
     static let readerLastChapter = "readerLastChapter"
+    /// Where you were in each book and in today's reading, down to the verse (JSON, see `ReaderPlace`).
+    static let readerPlace = "readerPlace"
+    /// The highlighter colour used last while reading (`MarkerColor`).
+    static let readerMarker = "readerMarker"
+    /// The reading page's typeface: "system" or "serif".
+    static let readingFont = "readingFont"
+    /// More room between lines on the reading page.
+    static let readingRoomy = "readingRoomy"
+    /// The reading page alone: Komuta's and the reader's sidebars out of the way.
+    static let readingFocus = "readingFocus"
     /// The weather's city (JSON of `WeatherStore.Place`); empty: found from the time zone.
     static let weatherPlace = "weatherPlace"
     /// "system", "c" or "f".
@@ -245,6 +255,13 @@ enum Prefs {
     static let calendarEnabled = "calendarEnabled"
     static let calendarHidden = "calendarHidden"
     static let calendarAlert = "calendarAlert"
+    /// Komuta: the Dock icon opens it, and it opens on its own once each morning.
+    static let komutaDock = "komutaDock"
+    static let komutaMorning = "komutaMorning"
+    static let komutaMorningDay = "komutaMorningDay"
+    /// Komuta's brief under the overview's greeting, and the Sunday report note.
+    static let komutaBrief = "komutaBrief"
+    static let komutaWeekly = "komutaWeekly"
     // Dictation: ⌃⌥D (off until turned on), and its language ("system", "tr", "en").
     static let dictationHotkey = "dictationHotkey"
     /// ⌃⌥S: select an area, copy it, show the thumbnail.
@@ -393,7 +410,7 @@ enum Prefs {
             showAdvice: true, showSimulators: true, showPorts: true, showProjects: true, projectCount: 5, showDocker: true,
             devEditor: "", devAgent: "claude", notaryWatch: true, notaryProfile: "", devStaleDays: 30,
             "expanded.projects": true, "expanded.docker": true, showDisplays: true, brightnessKeys: false,
-            menuBarHider: false, menuBarHiderDelay: 10, showApps: true, showCurrency: true, showWeather: true, showQuote: false, quoteSources: "world", footerOff: "", footerRotate: true, footerSeconds: 6, footerCities: "", readingRemind: false, readingRemindHour: 20, showHabits: true, habitRemind: false, habitRemindHour: 21, readingOriginal: false, readingTextSize: 2, barWeather: false, weatherUnit: "system", weatherDetails: false, "expanded.weather": false, showTools: true, showAI: true,
+            menuBarHider: false, menuBarHiderDelay: 10, showApps: true, showCurrency: true, showWeather: true, showQuote: false, quoteSources: "world", footerOff: "", footerRotate: true, footerSeconds: 6, footerCities: "", readingRemind: false, readingRemindHour: 20, showHabits: true, habitRemind: false, habitRemindHour: 21, readingOriginal: false, readingTextSize: 2, readingFont: "system", readingRoomy: false, readingFocus: false, barWeather: false, weatherUnit: "system", weatherDetails: false, "expanded.weather": false, showTools: true, showAI: true,
             "ai.claude": false, "ai.codex": false, "ai.gemini": false, "ai.grok": false,
             memoryAppCount: 5, cpuAppCount: 3,
             baseCurrency: defaultBaseCurrency, watchedCurrencies: "USD,EUR,GBP", aiBarAccount: AIFeatured.tightest,
@@ -414,6 +431,7 @@ enum Prefs {
             aiAsk: true, aiEngine: "onDevice", aiHistory: true, aiHotkey: true, aiChatHotkey: true, aiClaudeSessions: true, aiAutoArchiveDays: 7, aiNotify: true, aiSuggest: true, aiWebSearch: true, aiReadsMac: false, aiInstructions: "", showInDock: false, seenVersion: "",
         ])
         defaults.register(defaults: [showClaudeSessions: true, claudeSessionNotify: true, claudeUsage: true, "expanded.claudeCode": true, barClaudeCost: false])
+        defaults.register(defaults: [komutaDock: true, komutaMorning: false, komutaBrief: true, komutaWeekly: false])
         defaults.register(defaults: [showPositions: true, "expanded.positions": true, hyperliquidAddress: "", liquidationAlerts: true])
         AdviceKind.registerDefaults()
     }

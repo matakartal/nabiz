@@ -58,8 +58,17 @@ final class AINotifications: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         let identifier = response.notification.request.identifier
+        let action = response.actionIdentifier
+        let info = response.notification.request.content.userInfo
+        let todo = info["note"] as? String, raw = info["raw"] as? String
         completionHandler()
         Task { @MainActor in
+            if identifier.hasPrefix(TodoReminders.prefix) {
+                var userInfo: [AnyHashable: Any] = [:]
+                if let todo, let raw { userInfo = ["note": todo, "raw": raw] }
+                TodoReminders.handle(action: action, userInfo: userInfo)
+                return
+            }
             if identifier.hasPrefix(Self.prefix), let id = UUID(uuidString: String(identifier.dropFirst(Self.prefix.count))),
                let chat = AIChatStore.shared.conversation(id) {
                 AIChatWindow.show()

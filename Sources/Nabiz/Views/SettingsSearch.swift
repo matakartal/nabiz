@@ -262,7 +262,8 @@ enum SettingsIndex {
         .init(.aiChat, "aiChat.answers", "Cevap gelince bildir", "Notify when an answer arrives", "bildirim notification"),
         .init(.aiChat, "aiChat.answers", "Sonraki mesajı öner", "Suggest the next message", "öneri suggestion tab"),
         .init(.aiChat, "aiChat.answers", "Claude sohbeti kendisi hatırlasın", "Let Claude remember the chat itself", "oturum session hızlı faster limit"),
-        .init(.aiChat, "aiChat.mac", "AI bu Mac'i okuyabilsin", "Let the AI read this Mac", "araç tools mcp sistem system takvim calendar notlar notes proje project"),
+        .init(.aiChat, "aiChat.mac", "AI, Nabız'daki bilgilerimi ve bu Mac'i okuyabilsin", "Let the AI read my Nabız data and this Mac",
+              "araç tools mcp sistem system takvim calendar notlar notes proje project şirket company yapılacak todo alışkanlık habit bütçe budget günlük journal sohbet chat veri data"),
         .init(.aiChat, "aiChat.instructions","Hakkında ve nasıl cevap versin", "About you and how to answer", "talimat instructions özel custom prompt sistem system"),
         .init(.aiChat, "aiChat.history", "Bugün kullanılan", "Used today", "token maliyet cost fiyat price dolar dollar toplam total"),
         .init(.aiChat, "aiChat.history", "Sohbetleri sakla","Keep chats", "geçmiş history şifreli encrypted"),
@@ -364,6 +365,10 @@ enum SettingsIndex {
         .init(.habits, "habits.list", "Alışkanlık ekle", "Add a habit", "yeni new spor exercise su water yürüyüş walk meditasyon meditate kitap book günde a day hedef goal sil delete"),
         .init(.habits, "habits.remind", "Alışkanlık hatırlatması", "Habit reminder", "hatırlat remind bildirim notification saat time"),
         .init(.calendar, "calendar.main", "Toplantıdan önce bildir", "Notify before a meeting", "hatırlatma reminder zoom meet teams"),
+        .init(.komuta, "komuta.main", "Komuta'yı aç", "Open Komuta", "komuta yönetim merkez pano dashboard hub genel bakış overview"),
+        .init(.komuta, "komuta.open", "Dock ve sabah açılışı", "Dock and morning opening", "dock simge icon sabah morning kendiliğinden automatically açılış"),
+        .init(.komuta, "komuta.companies", "Şirketler", "Companies", "şirket company ürün product künye belge document şifreli encrypted"),
+        .init(.komuta, "komuta.brief", "Günün özeti ve haftalık rapor", "Daily brief and weekly report", "özet brief günün daily selam greeting haftalık weekly rapor report pazar sunday"),
         .init(.calendar, "calendar.calendars", "Gösterilen takvimler", "Calendars shown", "gizle hide"),
         // Markets
         .init(.markets, "markets.panel", "Paneldeki piyasalar", "Markets in the panel", "btc eth kripto hisse"),
@@ -383,6 +388,7 @@ extension SettingsPage {
     var keywords: String {
         switch self {
         case .general: "dil language giriş login açılış startup yenile refresh not notes bildirim notification"
+        case .komuta: "komuta yönetim merkez pano dashboard hub dock sabah morning şirket company genel bakış overview"
         case .appearance: "renk color colour tema theme karanlık dark açık light yazı font typeface boyut size sıklık density vurgu accent opak opaque"
         case .shortcuts: "kısayol shortcut hotkey tuş key klavye keyboard"
         case .maintenance: "yedek backup icloud geri yükle restore rust temizlik clean sıfırla reset"

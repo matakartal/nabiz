@@ -322,6 +322,44 @@ struct AIAssistantTests {
         #expect(off.contains("--disable-web-search"))
     }
 
+    @Test func grokGetsNoToolsInAChat() {
+        let list = AIRunner.arguments(AIRequest(engine: .grok, system: "s", prompt: "p"), compatible: false)
+        guard let index = list.firstIndex(of: "--disallowed-tools"), index + 1 < list.count else {
+            Issue.record("no --disallowed-tools")
+            return
+        }
+        let off = Set(list[index + 1].split(separator: ",").map(String.init))
+        #expect(off.isSuperset(of: ["run_terminal_command", "read_file", "search_tool", "use_tool", "write"]))
+        #expect(list.contains("--no-memory") && list.contains("plan"))
+        #expect(AIRunner.explain("Error: max turns reached", engine: .grok).contains("Grok"))
+        // With the web on it may read pages and take a few turns; off, one turn and no web.
+        let web = AIRunner.arguments(AIRequest(engine: .grok, system: "s", prompt: "p", web: true), compatible: false)
+        #expect(web.contains("web_fetch") && web.contains("12") && !web.contains("--disable-web-search"))
+        #expect(list.contains("--disable-web-search") && !list.contains("web_fetch"))
+    }
+
+    @Test func aShortLineBeforeALookupIsDroppedOnceTheAnswerComes() {
+        func line(_ object: [String: Any]) -> Data {
+            (try? JSONSerialization.data(withJSONObject: object)).map { $0 + Data("\n".utf8) } ?? Data()
+        }
+        let parser = StreamParser(engine: .grok)
+        parser.feed(line(["type": "text", "data": "Bakıyorum."]) + line(["type": "tool_call", "title": "Web search"])
+            + line(["type": "text", "data": "Rapor"]) + line(["type": "end", "stopReason": "end_turn"]))
+        #expect(parser.progress.text == "Rapor")
+        // Something long before a lookup may be part of the answer: it stays, a paragraph apart.
+        let long = String(repeating: "a", count: StreamParser.preambleLimit)
+        #expect(StreamParser.answer([long, "Rapor"]) == long + "\n\nRapor")
+        // While it is still looking, the line shows.
+        #expect(StreamParser.answer(["Bakıyorum.", ""]) == "Bakıyorum.")
+
+        let codex = StreamParser(engine: .codex)
+        codex.feed(line(["type": "item.completed", "item": ["id": "1", "type": "agent_message", "text": "Takvimine bakıyorum."]])
+            + line(["type": "item.started", "item": ["id": "2", "type": "mcp_tool_call", "server": "nabiz", "tool": "calendar"]])
+            + line(["type": "item.completed", "item": ["id": "2", "type": "mcp_tool_call", "server": "nabiz", "tool": "calendar"]])
+            + line(["type": "item.completed", "item": ["id": "3", "type": "agent_message", "text": "Bugün etkinlik yok."]]))
+        #expect(codex.progress.text == "Bugün etkinlik yok.")
+    }
+
     @Test func codexGetsNoShellAndNoSearchWhileReadingTheMac() {
         func disabled(_ list: [String]) -> Set<String> {
             Set(list.indices.dropLast().filter { list[$0] == "--disable" }.map { list[$0 + 1] })

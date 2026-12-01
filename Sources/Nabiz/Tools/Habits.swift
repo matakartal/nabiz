@@ -78,6 +78,29 @@ enum HabitDays {
     /// Days on which the goal was reached.
     static func total(_ habit: Habit) -> Int { habit.days.values.filter { $0 >= max(habit.goal, 1) }.count }
 
+    /// How often the goal was reached over the last `days` days, in percent: counted from the day the habit started
+    /// (or the first day filled in, if earlier), and today only once it's done, since the day isn't over.
+    /// Nil while there's no day to count yet.
+    static func rate(_ habit: Habit, days: Int = 30, today: Date = Date(), calendar: Calendar = .current) -> Int? {
+        let today = calendar.startOfDay(for: today)
+        let firstFilled = habit.days.keys.compactMap { date(from: $0, calendar: calendar) }.min()
+        let started = calendar.startOfDay(for: min(habit.created, firstFilled ?? habit.created))
+        guard days > 0, let windowStart = calendar.date(byAdding: .day, value: -(days - 1), to: today) else { return nil }
+        var day = max(windowStart, started)
+        var counted = 0, done = 0
+        while day <= today {
+            let isDone = habit.done(on: day, calendar: calendar)
+            if day < today || isDone {
+                counted += 1
+                if isDone { done += 1 }
+            }
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        guard counted > 0 else { return nil }
+        return Int((Double(done) / Double(counted) * 100).rounded())
+    }
+
     static func date(from key: String, calendar: Calendar = .current) -> Date? {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }

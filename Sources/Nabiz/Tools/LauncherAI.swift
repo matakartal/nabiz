@@ -251,7 +251,7 @@ extension LauncherModel {
         if !answer.isEmpty {
             list.append(LauncherAction(id: "aiNote", title: L("Not olarak kaydet", "Save as note"), symbol: "note.text.badge.plus", group: main) { [weak self] in
                 self?.close()
-                if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create(answer) } else { NoteWindow.show(NoteStore.shared.create(answer)) }
+                if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create(answer) } else { NoteWindow.open(NoteStore.shared.create(answer)) }
             })
         }
         list.append(LauncherAction(id: "aiNew", title: L("Yeni sohbet", "New chat"), symbol: "square.and.pencil", shortcut: "⌘N", group: main) { [weak self] in

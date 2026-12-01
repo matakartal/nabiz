@@ -8,6 +8,8 @@ import SwiftUI
 /// Every Hyperliquid market — the main crypto dex and every HIP-3 dex (stocks, indices, commodities) — searchable,
 /// busiest first, with live price and 24-hour change. Ticking a market adds it to the panel.
 struct MarketsPage: View {
+    /// The page's title: off when Komuta shows the page in a sheet with its own.
+    var header = true
     @AppStorage(Prefs.watchedMarkets) private var watched = ""
     @AppStorage(Prefs.meterMarket) private var meterOn = true
     @AppStorage(Prefs.meterMarketID) private var meterID = "BTC"
@@ -26,7 +28,7 @@ struct MarketsPage: View {
     var body: some View {
         let results = filtered
         Form {
-            Section {} header: { PageHeader(page: .markets) }
+            if header { Section {} header: { PageHeader(page: .markets) } }
             SettingsSection("markets.panel") {
                 if watchedIDs.isEmpty {
                     Text(L("Henüz piyasa seçilmedi.", "No markets picked yet.")).foregroundStyle(Theme.textMuted)

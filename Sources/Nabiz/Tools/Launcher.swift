@@ -561,8 +561,10 @@ final class LauncherModel {
         }
 
         // "note buy milk", "not süt al": saved as a note right away, without opening an empty one.
-        let note = Self.quickNote(query)
-        if let note {
+        let note = Self.quickNote(query) ?? Self.quickTodo(query)
+        if let todo = Self.quickTodo(query) {
+            sections.append(LauncherSection(id: "quicktodo", title: L("Yapılacak", "To-do"), items: [quickTodoItem(todo)]))
+        } else if let note {
             sections.append(LauncherSection(id: "quicknote", title: L("Not", "Note"), items: [quickNoteItem(note)]))
         }
 
@@ -1013,7 +1015,7 @@ final class LauncherModel {
                      primaryTitle: L("Aç", "Open"),
                      primary: { [weak self] in
                          self?.close()
-                         NoteWindow.show(note.id)
+                         NoteWindow.open(note.id)
                      },
                      secondaryTitle: L("Kopyala", "Copy"),
                      secondary: { [weak self] in
@@ -1040,6 +1042,39 @@ final class LauncherModel {
         guard let word = ["note ", "not "].first(where: { lower.hasPrefix($0) }) else { return nil }
         let rest = query.dropFirst(word.count).trimmingCharacters(in: .whitespaces)
         return rest.isEmpty ? nil : rest
+    }
+
+    /// "todo call Ali tomorrow 3pm", "yapılacak faturayı öde yarın 10:00 !" → the to-do; the bare word stays the command.
+    static func quickTodo(_ query: String) -> String? {
+        let lower = query.lowercased(with: Locale(identifier: "tr"))
+        guard let word = ["todo ", "to-do ", "yapılacak ", "görev "].first(where: { lower.hasPrefix($0) }) else { return nil }
+        let rest = query.dropFirst(word.count).trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? nil : rest
+    }
+
+    /// The to-do with what was understood of its day and priority; ↩ adds it to the "To-dos" note, ⌘↩ adds it and
+    /// opens the to-do page.
+    private func quickTodoItem(_ typed: String) -> LauncherItem {
+        let meta = TodoQuick.parse(typed)
+        let title = meta.title.isEmpty ? typed : meta.title
+        let detail = [TodoDates.text(meta), meta.priority == .none ? nil : meta.priority.title].compactMap { $0 }.joined(separator: " · ")
+        let add = { NoteStore.shared.addTodo((meta.title.isEmpty ? TodoMeta(title: typed) : meta).body()); NoteStore.shared.saveNow() }
+        var item = LauncherItem(id: "quicktodo", icon: .symbol("checklist"), title: title,
+                                subtitle: detail.isEmpty ? L("yeni yapılacak", "new to-do") : detail, accessory: L("Yapılacak", "To-do"),
+                                primaryTitle: L("Yapılacaklara ekle", "Add to To-dos"),
+                                primary: { [weak self] in
+                                    self?.close()
+                                    add()
+                                    Monitor.panelActions.flash(L("Yapılacak eklendi", "To-do added"))
+                                },
+                                remember: false)
+        item.secondaryTitle = L("Ekle ve Yapılacaklar'ı aç", "Add and open To-dos")
+        item.secondary = { [weak self] in
+            self?.close()
+            add()
+            KomutaWindow.show(.todos)
+        }
+        return item
     }
 
     private func quickNoteItem(_ body: String) -> LauncherItem {
@@ -1237,8 +1272,9 @@ final class LauncherModel {
     private static let keywords: [String: String] = [
         "cmd:panel": "panel nabız nabiz menu", "cmd:boost": "hızlandır hizlandir speed up boost hızlı yavaş slow ram bellek temizle free", "cmd:settings": "settings ayarlar preferences",
         "cmd:history": "history geçmiş grafik chart",
+        "cmd:komuta": "komuta yönetim merkez pano dashboard hub genel bakış overview şirket company",
         "cmd:ai-chat": "ai chat sohbet claude codex gemini apple yapay zeka gpt", "cmd:ai-ask": "ai ask sor soru claude codex gemini yapay zeka", "cmd:clipboard": "clipboard pano history geçmiş kopyala",
-        "cmd:note": "note not notes notlar yüzen floating", "cmd:note-new": "note not new yeni", "cmd:schedules": "schedule görev zamanla tasks",
+        "cmd:note": "note not notes notlar yüzen floating", "cmd:note-new": "note not new yeni", "cmd:todos": "todo todos yapılacak yapılacaklar görev liste checklist tasks", "cmd:schedules": "schedule görev zamanla tasks",
         "cmd:dictation": "dikte dictate dictation ses voice konuş speak yaz type", "cmd:calendar-join": "join katıl toplantı meeting zoom meet teams call", "cmd:calendar": "calendar takvim ajanda agenda toplantı meeting",
         "cmd:volume-mute": "ses sound mute sustur kapat aç volume", "cmd:volume-up": "ses artır yükselt volume up louder",
         "cmd:volume-down": "ses azalt kıs volume down quieter",
@@ -1317,9 +1353,9 @@ final class LauncherModel {
                 self?.cameFromLauncher = true
                 self?.reset(mode: .clipboard)
             },
-            command("note", "note.text", L("Notlar", "Notes"), accessory: HotKey.label(.note)) { NoteWindow.show() },
+            command("note", "note.text", L("Notlar", "Notes"), accessory: HotKey.label(.note)) { NoteWindow.open() },
             command("note-new", "square.and.pencil", L("Yeni not", "New note")) {
-                if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create("") } else { NoteWindow.show(NoteStore.shared.create()) }
+                if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create("") } else { NoteWindow.open(NoteStore.shared.create()) }
             },
             command("panel", "menubar.rectangle", L("Paneli aç", "Open the panel"), accessory: HotKey.label(.panel)) { HotKey.togglePanel() },
             command("boost", "bolt", L("Hızlandır", "Speed up"), subtitle: L("boşta kalanları kapatır", "closes what sits idle")) {
@@ -1327,6 +1363,8 @@ final class LauncherModel {
                 if !monitor.panelVisible { HotKey.togglePanel() }
                 BoostStore.shared.scan(monitor)
             },
+            command("komuta", "square.grid.2x2", "Komuta") { KomutaWindow.show(.overview) },
+            command("todos", "checklist", L("Yapılacaklar", "To-dos")) { KomutaWindow.show(.todos) },
             command("history", "chart.xyaxis.line", L("Geçmiş grafikleri", "History charts")) { HistoryWindow.show() },
             command("settings", "gearshape", L("Nabız ayarları", "Nabız settings"), accessory: "⌘,") { SettingsWindow.show(nil) },
             command("schedules", "calendar.badge.clock", L("Zamanlanmış görevler", "Scheduled tasks")) { SettingsWindow.show(.schedules) },
@@ -1925,7 +1963,7 @@ extension LauncherModel {
                 }
                 list.append(LauncherAction(id: "toNote", title: L("Not olarak kaydet", "Save as note"), symbol: "note.text.badge.plus", group: main) { [weak self] in
                     self?.close()
-                    if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create(text) } else { NoteWindow.show(NoteStore.shared.create(text)) }
+                    if Prefs.string(Prefs.notesApp) == "apple" { AppleNotes.create(text) } else { NoteWindow.open(NoteStore.shared.create(text)) }
                 })
                 list.append(LauncherAction(id: "toSnippet", title: L("Parçacık olarak kaydet", "Save as snippet"), symbol: "text.quote", group: main) { [weak self] in
                     self?.close()

@@ -290,21 +290,6 @@ struct UserBubble: View {
     var body: some View {
         HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
             Spacer(minLength: size * 4)
-            if hovering {
-                HStack(spacing: 2) {
-                    AICopyButton(text: message.text, size: size * 0.8, label: false)
-                        .frame(width: 24, height: 24)
-                    if let edit {
-                        Button(action: edit) {
-                            Image(systemName: "pencil").font(Theme.scaled(size * 0.8)).foregroundStyle(Theme.textMuted)
-                                .frame(width: 24, height: 24).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(L("Düzenle ve yeniden gönder", "Edit and send again"))
-                    }
-                }
-                .transition(.opacity)
-            }
             VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
                 if let images = message.images, !images.isEmpty {
                     HStack(spacing: Theme.Spacing.xs) {
@@ -316,20 +301,39 @@ struct UserBubble: View {
                     AttachmentChip(text: attachment, name: message.attachmentName, size: size)
                 }
                 if !message.text.isEmpty {
-                    Text(verbatim: message.text)
-                        .font(Theme.scaled(size))
-                        .foregroundStyle(Theme.text)
-                        .lineSpacing(size * 0.2)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, size)
-                        .padding(.vertical, size * 0.62)
-                        .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-                        .help(message.date.formatted(date: .abbreviated, time: .shortened))
+                    // Copy and edit sit right beside the message they act on, not out at the side of an attachment.
+                    HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
+                        if hovering { actions.transition(.opacity) }
+                        Text(verbatim: message.text)
+                            .font(Theme.scaled(size))
+                            .foregroundStyle(Theme.text)
+                            .lineSpacing(size * 0.2)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, size)
+                            .padding(.vertical, size * 0.62)
+                            .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                            .help(message.date.formatted(date: .abbreviated, time: .shortened))
+                    }
                 }
             }
         }
         .onHover { over in withAnimation(.easeOut(duration: 0.12)) { hovering = over } }
+    }
+
+    private var actions: some View {
+        HStack(spacing: Theme.Spacing.xs / 2) {
+            AICopyButton(text: message.text, size: size * 0.8, label: false)
+                .frame(width: 24, height: 24)
+            if let edit {
+                Button(action: edit) {
+                    Image(systemName: "pencil").font(Theme.scaled(size * 0.8)).foregroundStyle(Theme.textMuted)
+                        .frame(width: 24, height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L("Düzenle ve yeniden gönder", "Edit and send again"))
+            }
+        }
     }
 }
 
@@ -418,7 +422,7 @@ struct AIAnswer: View {
                 ThinkingDisclosure(message: message, engine: engine, size: size)
             }
             if message.streaming && message.searching {
-                AIThinkingLabel(engine: engine, text: message.readingMac == true ? L("Mac'ine bakıyor…", "Looking at your Mac…")
+                AIThinkingLabel(engine: engine, text: message.readingMac == true ? MCPTools.readingLabel(message.readingTool)
                                     : L("Web'de arıyor…", "Searching the web…"), size: size)
             }
             if message.text.isEmpty && message.streaming {
