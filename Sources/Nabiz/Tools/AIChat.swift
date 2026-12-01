@@ -555,8 +555,8 @@ enum AIAssistant {
                 + " Most questions are general: answer them as you would anywhere, without bringing Nabız into it. You can't see "
                 + "what the user keeps in Nabız (notes, to-dos, companies, calendar, habits, budget, past chats…) in this chat; "
                 + "only if they ask about exactly that, say so in one line, and that "
-                + (engine.readsMac ? "turning on \"\(L("Nabız'daki bilgilerim", "My Nabız data"))\" in the + menu of the message box lets you read it."
-                                   : "Claude or Codex can read it once \"\(L("Nabız'daki bilgilerim", "My Nabız data"))\" is on in the + menu of the message box.")
+                + (engine.readsMac ? "turning on the \"Nabız\" button beside the model in the message box lets you read it."
+                                   : "Claude or Codex can read it with the \"Nabız\" button beside the model in the message box.")
         }
         return """
             You are a helpful, knowledgeable assistant chatting with the user, the way you would in your own app (this chat runs \

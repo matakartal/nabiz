@@ -96,6 +96,7 @@ struct AIComposer: View {
                     }), model: Binding(get: { conversation?.model ?? state.model }, set: { model in
                         if let conversation { conversation.use(conversation.engine, model: model) } else { state.model = model }
                     }), pill: true)
+                    NabizDataToggle(engine: engine)
                     if let conversation, let usage = conversation.usage, usage.fraction != nil {
                         ContextMeter(usage: usage, engine: engine, conversation: conversation)
                     }
@@ -511,25 +512,54 @@ struct LimitBanner: View {
     }
 }
 
-/// "+": web search, reading what's in Nabız, a text file, or what you copied.
+/// Whether the AI may read what you keep in Nabız, on or off in one click beside the model. Off, it answers like
+/// anywhere else; on, it looks (and only reads) when a question is about your own things. Claude and Codex can be held to
+/// reading alone, so only they get it; with another AI it says so.
+struct NabizDataToggle: View {
+    let engine: AIEngine
+    @AppStorage(Prefs.aiReadsMac) private var on = false
+    @State private var hovering = false
+
+    var body: some View {
+        let can = engine.readsMac
+        let lit = on && can
+        Button { on.toggle() } label: {
+            HStack(spacing: Theme.Spacing.xs) {
+                Image(systemName: lit ? "tray.full.fill" : "tray.full")
+                Text(L("Nabız", "Nabız"))
+            }
+            .font(Theme.small.weight(.medium))
+            .foregroundStyle(lit ? Theme.accent : Theme.textMuted)
+            .padding(.horizontal, Theme.Spacing.m - 2)
+            .frame(height: 28)
+            .background(lit ? Theme.accent.opacity(0.15) : hovering ? Theme.hover : Theme.track, in: Capsule())
+            .overlay { Capsule().strokeBorder(lit ? Theme.accent.opacity(0.5) : Theme.hairline) }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!can)
+        .opacity(can ? 1 : 0.5)
+        .onHover { hovering = $0 }
+        .help(!can ? L("Nabız'daki bilgilerini yalnız Claude ve Codex okuyabilir", "Only Claude and Codex can read your Nabız data")
+              : lit ? L("Nabız'daki bilgilerin açık: şirketlerin, notların, takvimin ve diğerleri; sorduğunda bakar, yalnızca okur. Kapatmak için tıkla.",
+                        "Your Nabız data is on: companies, notes, calendar and the rest; it looks when you ask, and only reads. Click to turn off.")
+              : L("Nabız'daki bilgilerin kapalı: genel bir AI gibi cevap verir. Açmak için tıkla.",
+                  "Your Nabız data is off: it answers like any AI. Click to turn on."))
+        .accessibilityLabel(L("Nabız'daki bilgilerim", "My Nabız data"))
+        .accessibilityValue(lit ? L("Açık", "On") : L("Kapalı", "Off"))
+    }
+}
+
+/// "+": web search, a text file, or what you copied.
 struct AddMenu: View {
     let state: AIChatState
     @AppStorage(Prefs.aiWebSearch) private var web = true
-    @AppStorage(Prefs.aiReadsMac) private var readsNabiz = false
 
     var body: some View {
         let engine = state.conversation?.engine ?? state.engine
         Menu {
-            if engine.searchesWeb || engine.readsMac {
-                if engine.searchesWeb {
-                    Toggle(isOn: $web) { Label(L("Web araması", "Web search"), systemImage: "globe") }
-                }
-                // Claude and Codex can be held to reading alone; the others never get Nabız's tools.
-                if engine.readsMac {
-                    Toggle(isOn: $readsNabiz) { Label(L("Nabız'daki bilgilerim", "My Nabız data"), systemImage: "tray.full") }
-                        .help(L("Şirketlerin, notların, yapılacakların, takvimin, alışkanlıkların, bütçen, eski sohbetlerin ve bu Mac: AI sorunca bakar, yalnızca okur.",
-                                "Your companies, notes, to-dos, calendar, habits, budget, past chats and this Mac: the AI looks when you ask, and only reads."))
-                }
+            if engine.searchesWeb {
+                Toggle(isOn: $web) { Label(L("Web araması", "Web search"), systemImage: "globe") }
                 Divider()
             }
             Button(L("Dosya ekle…", "Add a file…"), systemImage: "doc.badge.plus") { pickFile() }

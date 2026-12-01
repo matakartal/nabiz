@@ -36,7 +36,7 @@
   and how far you are in a chapter.
 - **AI limits beside the chat:** a gauge at the chat's top right shows your fullest limit (orange from 80%); a click
   or ⌥⌘U opens every account's limits and Claude Code's day over the chat, so they no longer need a page of their own.
-- **The AI chat can read everything in Nabız:** turn on "My Nabız data" in the + menu of the message box (or Settings
+- **The AI chat can read everything in Nabız:** turn on the "Nabız" button beside the model in the message box (or Settings
   → AI → Chat) and Claude or Codex looks up what you keep in Nabız whenever a question needs it: your companies and
   products (work, people, legal, tax and bank details, decisions, notebooks, documents and meetings), notes and to-dos,
   the calendar back and ahead, habits, reading, goals, coming-up dates, the journal, the budget, your past chats, the
