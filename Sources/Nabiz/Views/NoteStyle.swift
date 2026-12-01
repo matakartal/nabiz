@@ -18,21 +18,21 @@ struct NoteDecor {
 /// a tinted panel, and `![](…)` lines show their picture under them.
 extension NoteTextView {
     private enum Pattern {
-        static let heading = try! NSRegularExpression(pattern: #"^(#{1,6})( +)\S.*$"#, options: .anchorsMatchLines)
-        static let checklist = try! NSRegularExpression(pattern: #"^([ \t]*[-*•] )\[([ xX])\]( .*)?$"#, options: .anchorsMatchLines)
-        static let bullet = try! NSRegularExpression(pattern: #"^[ \t]*([-*•+]|\d{1,4}[.)]) (?!\[[ xX]\])"#, options: .anchorsMatchLines)
-        static let quote = try! NSRegularExpression(pattern: #"^(> ?)(.*)$"#, options: .anchorsMatchLines)
-        static let rule = try! NSRegularExpression(pattern: #"^ {0,3}([-*_])(?: *\1){2,} *$"#, options: .anchorsMatchLines)
-        static let fence = try! NSRegularExpression(pattern: #"^ {0,3}(```|~~~).*$"#, options: .anchorsMatchLines)
-        static let image = try! NSRegularExpression(pattern: #"^[ \t]*!\[([^\]\n]*)\]\(([^)\s]+)(?:\s+"[^"\n]*")?\)[ \t]*$"#, options: .anchorsMatchLines)
-        static let link = try! NSRegularExpression(pattern: #"(?<!!)\[([^\]\n]+)\]\(([^)\s]+)(?:\s+"[^"\n]*")?\)"#)
-        static let code = try! NSRegularExpression(pattern: #"`[^`\n]+`"#)
-        static let bold = try! NSRegularExpression(pattern: #"(\*\*|__)(?=\S)(.+?)(?<=\S)\1"#)
-        static let italic = try! NSRegularExpression(pattern: #"(?<![\w*_])([*_])(?=[^\s*_])([^*_\n]+?)(?<=\S)\1(?![\w*_])"#)
-        static let strike = try! NSRegularExpression(pattern: #"~~(?=\S)(.+?)(?<=\S)~~"#)
-        static let highlight = try! NSRegularExpression(pattern: #"==(?=\S)(.+?)(?<=\S)=="#)
-        static let todoMeta = try! NSRegularExpression(pattern: #"📅\s*\d{4}-\d{2}-\d{2}(?:\s+\d{1,2}:\d{2})?|⏫|🔼"#)
-        static let separator = try! NSRegularExpression(pattern: #"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$"#)
+        static let heading = try? NSRegularExpression(pattern: #"^(#{1,6})( +)\S.*$"#, options: .anchorsMatchLines)
+        static let checklist = try? NSRegularExpression(pattern: #"^([ \t]*[-*•] )\[([ xX])\]( .*)?$"#, options: .anchorsMatchLines)
+        static let bullet = try? NSRegularExpression(pattern: #"^[ \t]*([-*•+]|\d{1,4}[.)]) (?!\[[ xX]\])"#, options: .anchorsMatchLines)
+        static let quote = try? NSRegularExpression(pattern: #"^(> ?)(.*)$"#, options: .anchorsMatchLines)
+        static let rule = try? NSRegularExpression(pattern: #"^ {0,3}([-*_])(?: *\1){2,} *$"#, options: .anchorsMatchLines)
+        static let fence = try? NSRegularExpression(pattern: #"^ {0,3}(```|~~~).*$"#, options: .anchorsMatchLines)
+        static let image = try? NSRegularExpression(pattern: #"^[ \t]*!\[([^\]\n]*)\]\(([^)\s]+)(?:\s+"[^"\n]*")?\)[ \t]*$"#, options: .anchorsMatchLines)
+        static let link = try? NSRegularExpression(pattern: #"(?<!!)\[([^\]\n]+)\]\(([^)\s]+)(?:\s+"[^"\n]*")?\)"#)
+        static let code = try? NSRegularExpression(pattern: #"`[^`\n]+`"#)
+        static let bold = try? NSRegularExpression(pattern: #"(\*\*|__)(?=\S)(.+?)(?<=\S)\1"#)
+        static let italic = try? NSRegularExpression(pattern: #"(?<![\w*_])([*_])(?=[^\s*_])([^*_\n]+?)(?<=\S)\1(?![\w*_])"#)
+        static let strike = try? NSRegularExpression(pattern: #"~~(?=\S)(.+?)(?<=\S)~~"#)
+        static let highlight = try? NSRegularExpression(pattern: #"==(?=\S)(.+?)(?<=\S)=="#)
+        static let todoMeta = try? NSRegularExpression(pattern: #"📅\s*\d{4}-\d{2}-\d{2}(?:\s+\d{1,2}:\d{2})?|⏫|🔼"#)
+        static let separator = try? NSRegularExpression(pattern: #"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$"#)
         static let links = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
     }
 
@@ -90,7 +90,7 @@ extension NoteTextView {
         // Code blocks first: nothing inside them is Markdown.
         var code: [NSRange] = []
         var open: NSRange?
-        for match in Pattern.fence.matches(in: text, range: all) {
+        for match in Pattern.fence?.matches(in: text, range: all) ?? [] {
             let line = ns.lineRange(for: match.range)
             if let start = open {
                 code.append(NSRange(location: start.location, length: NSMaxRange(line) - start.location))
@@ -105,7 +105,7 @@ extension NoteTextView {
         for block in code {
             storage.addAttribute(.font, value: mono, range: block)
             let blockActive = isActive(block) || (active.map { NSIntersectionRange($0, block).length > 0 } ?? false)
-            for match in Pattern.fence.matches(in: text, range: block) {
+            for match in Pattern.fence?.matches(in: text, range: block) ?? [] {
                 let line = content(ns.lineRange(for: match.range))
                 if blockActive {
                     mark(line, hide: false)
@@ -117,8 +117,8 @@ extension NoteTextView {
             decor.codeBlocks.append(content(block))
         }
 
-        func matches(_ pattern: NSRegularExpression) -> [NSTextCheckingResult] {
-            pattern.matches(in: text, range: all).filter { !inCode($0.range) }
+        func matches(_ pattern: NSRegularExpression?) -> [NSTextCheckingResult] {
+            (pattern?.matches(in: text, range: all) ?? []).filter { !inCode($0.range) }
         }
 
         for match in matches(Pattern.heading) {
@@ -275,7 +275,7 @@ extension NoteTextView {
         while index + 1 < lines.count {
             let head = body(lines[index]), separator = body(lines[index + 1])
             guard head.contains("|"), !inCode(lines[index]),
-                  Pattern.separator.firstMatch(in: separator, range: NSRange(location: 0, length: (separator as NSString).length)) != nil else {
+                  Pattern.separator?.firstMatch(in: separator, range: NSRange(location: 0, length: (separator as NSString).length)) != nil else {
                 index += 1
                 continue
             }

@@ -249,6 +249,8 @@ struct BarButton: View {
     /// Between two bar buttons.
     static let spacing: CGFloat = 4
     static let size = CGSize(width: 28, height: 24)
+    /// A bar's symbols stay one size whatever the text size, so the bar keeps its height.
+    static let symbolFont = Font.system(size: 13, weight: .regular) // nabiz-ui: ignore the bar's fixed symbol size
 
     let symbol: String
     let help: String
@@ -262,7 +264,7 @@ struct BarButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .regular))
+                .font(Self.symbolFont)
                 .rotationEffect(.degrees(reduceMotion ? 0 : Double(turns) * 360))
                 .animation(.easeInOut(duration: 0.6), value: turns)
                 .foregroundStyle(active || hovering ? Theme.text : Theme.textMuted)

@@ -440,7 +440,8 @@ private struct HabitYearCard: View {
                 .padding(.horizontal, Theme.Spacing.m)
                 .padding(.vertical, Theme.Spacing.s)
         }
-        .onGeometryChange(for: Int.self) { HabitGrid.weeks(fitting: $0.size.width) } action: { weeks = $0 }
+        // The width is read off the main thread; the weeks are worked out on it, where the grid's sizes live.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { weeks = HabitGrid.weeks(fitting: $0) }
         .contextMenu { HabitMenu(habit: habit, edit: edit) }
     }
 }

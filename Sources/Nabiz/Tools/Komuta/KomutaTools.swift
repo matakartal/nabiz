@@ -128,7 +128,7 @@ private struct KomutaToolRow: View {
                     }
                 }
                 .frame(width: 26, height: 26)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs / 2) {
                     HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
                         Text(verbatim: kind.title).font(Theme.body).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer(minLength: Theme.Spacing.xs)
@@ -143,7 +143,7 @@ private struct KomutaToolRow: View {
                         }
                     }
                     Text(verbatim: kind.help).font(Theme.small).foregroundStyle(Theme.textMuted)
-                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true) // nabiz-ui: ignore what a tool does, on the Tools page, not a panel row
                 }
             }
             .padding(.horizontal, Theme.Spacing.s)

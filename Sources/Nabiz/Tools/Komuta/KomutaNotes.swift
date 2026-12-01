@@ -268,7 +268,7 @@ private struct KomutaNoteList: View {
         Button { toggle(key) } label: {
             HStack(spacing: Theme.Spacing.xs) {
                 Text(verbatim: title).font(Theme.smallStrong).foregroundStyle(Theme.textMuted)
-                Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold)).foregroundStyle(Theme.textMuted)
+                Image(systemName: "chevron.right").font(Theme.small.weight(.semibold)).imageScale(.small).foregroundStyle(Theme.textMuted)
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
                 Spacer(minLength: 0)
             }
@@ -374,13 +374,13 @@ private struct KomutaNoteRow: View {
     private let store = NoteStore.shared
 
     var body: some View {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: Theme.Spacing.s) {
                     Text(AIChatSearch.highlighted(note.title, words, strong: Theme.bodyStrong))
                         .font(Theme.body).foregroundStyle(Theme.text).lineLimit(1)
                     Spacer(minLength: 0)
                     if hovering {
-                        HStack(spacing: 2) {
+                        HStack(spacing: Theme.Spacing.xs / 2) {
                             RowButton(symbol: note.pinned ? "pin.slash" : "pin", help: note.pinned ? L("Sabitlemeyi kaldır", "Unpin") : L("Sabitle", "Pin")) {
                                 withAnimation(.easeOut(duration: 0.2)) { store.setPinned(note.id, !note.pinned) }
                             }
@@ -1014,7 +1014,7 @@ private struct KomutaTodoRow: View {
                     Circle().strokeBorder(ringColor, lineWidth: meta.priority == .none ? 1.2 : 1.8)
                     if done {
                         Circle().fill(Theme.accent)
-                        Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white)
+                        Image(systemName: "checkmark").font(Theme.small.weight(.bold)).imageScale(.small).foregroundStyle(.white)
                     }
                 }
                 .frame(width: 15, height: 15)
@@ -1086,7 +1086,7 @@ private struct KomutaTodoRow: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Theme.Spacing.xs / 2) {
             Menu { dateItems } label: { Image(systemName: "calendar").font(Theme.small.weight(.medium)) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Theme.textMuted).fixedSize()
                 .frame(width: 22, height: 22)

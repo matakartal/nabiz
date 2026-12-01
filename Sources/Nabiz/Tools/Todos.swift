@@ -34,13 +34,13 @@ struct TodoMeta: Equatable, Sendable {
     var timed = false
     var priority = TodoPriority.none
 
-    private static let datePattern = try! NSRegularExpression(pattern: #"\s*📅\s*(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}):(\d{2}))?"#)
+    private static let datePattern = try? NSRegularExpression(pattern: #"\s*📅\s*(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}):(\d{2}))?"#)
 
     static func parse(_ body: String, calendar: Calendar = .current) -> TodoMeta {
         var text = body
         var meta = TodoMeta(title: "")
         let ns = text as NSString
-        if let match = datePattern.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) {
+        if let match = datePattern?.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) {
             let day = ns.substring(with: match.range(at: 1)).split(separator: "-").compactMap { Int($0) }
             var parts = DateComponents(year: day[0], month: day[1], day: day[2])
             if match.range(at: 2).location != NSNotFound {

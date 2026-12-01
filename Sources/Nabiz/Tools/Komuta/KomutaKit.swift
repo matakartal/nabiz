@@ -124,7 +124,7 @@ struct KomutaMasonry<Item: Hashable, Content: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: Int.self) { Int(($0.size.width + Theme.Spacing.s) / (column + Theme.Spacing.s)) } action: { fit = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { fit = Int(($0 + Theme.Spacing.s) / (column + Theme.Spacing.s)) }
     }
 }
 

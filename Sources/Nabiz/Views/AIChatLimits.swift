@@ -12,7 +12,7 @@ struct AILimitsButton: View {
         let lit = hovering || state.limitsOpen
         Button { state.limitsOpen.toggle() } label: {
             HStack(spacing: Theme.Spacing.xs) {
-                Image(systemName: "gauge.with.dots.needle.33percent").font(.system(size: 13, weight: .regular))
+                Image(systemName: "gauge.with.dots.needle.33percent").font(BarButton.symbolFont)
                 if let featured {
                     Text(verbatim: Format.percent(featured.limit.used))
                         .font(Theme.small).monospacedDigit()
@@ -22,7 +22,7 @@ struct AILimitsButton: View {
             .foregroundStyle(lit ? Theme.text : Theme.textMuted)
             .padding(.horizontal, BarButton.inset)
             .frame(minWidth: BarButton.size.width, minHeight: BarButton.size.height)
-            .background(hovering ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(hovering ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

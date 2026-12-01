@@ -322,7 +322,7 @@ struct UserBubble: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Theme.Spacing.xs / 2) {
             AICopyButton(text: message.text, size: size * 0.8, label: false)
                 .frame(width: 24, height: 24)
             if let edit {
