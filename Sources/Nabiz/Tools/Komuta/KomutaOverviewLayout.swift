@@ -4,12 +4,12 @@ import SwiftUI
 /// What the overview shows. The brief, the four numbers and "Needs you" sit across the top; the rest are cards laid
 /// out in columns in the order you choose. Each can be hidden.
 enum OverviewCard: String, CaseIterable, Identifiable, Sendable {
-    case brief, glance, attention, life, companies, mac, money, ai, projects
+    case brief, tools, glance, attention, life, companies, mac, money, ai, projects
 
     var id: String { rawValue }
 
     /// Across the top, in a fixed order, rather than in the columns.
-    var onTop: Bool { [.brief, .glance, .attention].contains(self) }
+    var onTop: Bool { [.brief, .tools, .glance, .attention].contains(self) }
 
     /// The cards that go in the columns, in their first order.
     static let columns: [OverviewCard] = [.life, .companies, .mac, .money, .ai, .projects]
@@ -17,6 +17,7 @@ enum OverviewCard: String, CaseIterable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .brief: L("Günün özeti", "The day's brief")
+        case .tools: L("Hızlı araçlar", "Quick tools")
         case .glance: L("Kısa bakış", "At a glance")
         case .attention: L("Dikkat isteyenler", "Needs you")
         case .life: L("Hayat", "Life")
@@ -31,6 +32,7 @@ enum OverviewCard: String, CaseIterable, Identifiable, Sendable {
     var detail: String {
         switch self {
         case .brief: L("Günün birkaç cümlesi", "Your day in a few sentences")
+        case .tools: L("Sık kullanılan araçlar tek tıkla", "Everyday tools in one click")
         case .glance: L("Mac, alışkanlıklar, bugün ve şirketler dört kutuda", "The Mac, habits, today and companies in four boxes")
         case .attention: L("Yapılacaklar, şirket işleri ve öneriler", "To-dos, company work and suggestions")
         case .life: L("Alışkanlıklar, okuma ve sağlık", "Habits, reading and health")
@@ -45,6 +47,7 @@ enum OverviewCard: String, CaseIterable, Identifiable, Sendable {
     var symbol: String {
         switch self {
         case .brief: "text.quote"
+        case .tools: "bolt"
         case .glance: "square.grid.2x2"
         case .attention: "exclamationmark.circle"
         case .life: "heart"

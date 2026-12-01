@@ -35,6 +35,9 @@ struct KomutaOverview: View {
             if layout.isShown(.brief) {
                 KomutaBriefBox(monitor: monitor).overviewCardMenu(.brief)
             }
+            if layout.isShown(.tools) {
+                KomutaQuickTools(state: state).overviewCardMenu(.tools)
+            }
             if layout.isShown(.glance) {
                 KomutaTiles {
                     macTile(attention)

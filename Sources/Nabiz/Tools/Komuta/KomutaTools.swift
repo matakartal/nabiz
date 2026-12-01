@@ -221,3 +221,68 @@ private struct KomutaToolChoices: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+/// The overview's row of everyday tools: one click runs each, or opens its choices; a tool that is on is lit with its time left.
+struct KomutaQuickTools: View {
+    let state: KomutaState
+    @AppStorage(Prefs.hiddenTools) private var hidden = ""
+    private let toolbox = Toolbox.shared
+
+    static let kinds: [ToolKind] = [.pomodoro, .keepAwake, .screenshot, .clipboard, .note, .aiChat, .calculator, .darkMode]
+
+    var body: some View {
+        let hiddenSet = Set(hidden.split(separator: ",").map(String.init))
+        let kinds = Self.kinds.filter { !hiddenSet.contains($0.rawValue) }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Spacing.s) { buttons(kinds) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: Theme.Spacing.s)], spacing: Theme.Spacing.s) { buttons(kinds) }
+        }
+        .onAppear { toolbox.refresh() }
+    }
+
+    @ViewBuilder private func buttons(_ kinds: [ToolKind]) -> some View {
+        ForEach(kinds, id: \.self) { kind in
+            KomutaQuickToolButton(kind: kind, detail: toolbox.detail(kind), active: toolbox.isActive(kind),
+                                  enabled: toolbox.isEnabled(kind), busy: toolbox.isBusy(kind)) {
+                KomutaTools.open(kind, state: state)
+            }
+        }
+    }
+}
+
+private struct KomutaQuickToolButton: View {
+    let kind: ToolKind
+    let detail: String?
+    let active: Bool
+    let enabled: Bool
+    let busy: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Spacing.xs + 2) {
+                if busy {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: kind.symbol).font(Theme.small.weight(.semibold))
+                }
+                Text(verbatim: active ? (detail ?? kind.title) : kind.title)
+                    .font(Theme.small).monospacedDigit().lineLimit(1)
+            }
+            .foregroundStyle(active ? Color.white : Theme.text)
+            .padding(.horizontal, Theme.Spacing.s + 2)
+            .padding(.vertical, Theme.Spacing.xs + 3)
+            .frame(maxWidth: .infinity)
+            .background(active ? Theme.accent : (hovering && enabled ? Theme.hover : Theme.hover.opacity(0.55)),
+                        in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.45)
+        .onHover { hovering = $0 }
+        .help(kind.help)
+        .accessibilityValue(detail ?? "")
+    }
+}
