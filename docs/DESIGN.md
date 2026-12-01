@@ -80,6 +80,8 @@ The source of truth is the code: tokens in `Sources/Nabiz/DesignSystem/Theme.swi
   resizable sidebar, Settings pages as `Form { … }.formStyle(.grouped)` with a `PageHeader` and `SettingsSection`s,
   each listed in `SettingsSearch.swift` so search can find it.
 - Light and dark, frosted and opaque, compact and roomy, large text: all must stay on the grid.
+- **Columns side by side line up.** Every sidebar column's foot is a hairline over a strip `Theme.sidebarFooter`
+  high, so the hairlines and buttons of neighbouring columns run as one line; never set a footer's height by hand. `python3 scripts/check-columns.py` checks it on every page with two columns.
 - **Komuta** is built from the same pieces: sidebar rows are `KomutaSidebarButton` on Settings' grid with the
   selection in the neutral `hover` fill (never the system accent); a page is `KomutaScroll` with a `ShellPageHeader`;
   rows live in `KomutaCard`s (panel rows in a 10 pt box with a hairline) laid out by `KomutaMasonry`, as many columns

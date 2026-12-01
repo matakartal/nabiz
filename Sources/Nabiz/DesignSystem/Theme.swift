@@ -122,6 +122,9 @@ enum Theme {
     static let settingsIcon: CGFloat = 22
     /// The sidebar list's own row inset, so the search field lines up with the selection highlight.
     static let sidebarInset: CGFloat = 10
+    /// The strip at the foot of every sidebar column, under its hairline: a bar button and 8 pt above and below.
+    /// Columns side by side use this same height so their hairlines meet in one line.
+    static let sidebarFooter: CGFloat = 40
     static let sidebarSearch: CGFloat = 28
     /// The icon tile in a Settings page's header.
     static let settingsHeaderIcon: CGFloat = 40

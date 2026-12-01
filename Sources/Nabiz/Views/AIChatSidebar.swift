@@ -242,7 +242,7 @@ struct AIChatSidebar: View {
                 .help(L("Gruplama ve klasörler", "Grouping and folders"))
             }
             .padding(.horizontal, Theme.sidebarInset + Theme.Spacing.s)
-            .frame(height: 38)
+            .frame(height: Theme.sidebarFooter)
         }
     }
 }

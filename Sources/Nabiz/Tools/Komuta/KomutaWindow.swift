@@ -603,7 +603,7 @@ private struct KomutaSidebarFooter: View {
                 BarButton(symbol: "gearshape", help: L("Ayarlar", "Settings")) { SettingsWindow.show(.komuta) }
             }
             .padding(.horizontal, Theme.sidebarInset)
-            .padding(.vertical, Theme.Spacing.s)
+            .frame(height: Theme.sidebarFooter)
         }
     }
 }

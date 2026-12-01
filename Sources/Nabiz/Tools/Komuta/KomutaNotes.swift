@@ -322,7 +322,7 @@ private struct KomutaNoteList: View {
                 .help(L("Sıralama", "Sorting"))
             }
             .padding(.horizontal, Theme.sidebarInset + Theme.Spacing.s)
-            .frame(height: 38)
+            .frame(height: Theme.sidebarFooter)
         }
     }
 
