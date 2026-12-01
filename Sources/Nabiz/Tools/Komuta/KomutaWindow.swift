@@ -67,7 +67,7 @@ enum KomutaWindow {
 
 /// The sidebar's groups, each under a small heading.
 enum KomutaGroup: String, CaseIterable, Identifiable {
-    case life, companies, mac, money, reports
+    case life, companies, tools, mac, money, reports
 
     var id: String { rawValue }
 
@@ -75,6 +75,7 @@ enum KomutaGroup: String, CaseIterable, Identifiable {
         switch self {
         case .life: L("Hayat", "Life")
         case .companies: L("Şirketler", "Companies")
+        case .tools: L("Araçlar", "Tools")
         case .mac: "Mac"
         case .money: L("Para", "Money")
         case .reports: L("Raporlar", "Reports")
@@ -85,17 +86,17 @@ enum KomutaGroup: String, CaseIterable, Identifiable {
 
     /// The Mac, money and reports aren't listed in the sidebar: the overview carries them, and its rows open their pages
     /// (as does the breadcrumb's group menu).
-    var inSidebar: Bool { self == .life || self == .companies }
+    var inSidebar: Bool { self == .life || self == .companies || self == .tools }
 }
 
 /// One page of Komuta: the fixed ones in the sidebar's order, then each company and product you add.
 enum KomutaPage: Hashable, Identifiable {
-    case overview, chat, notes, todos, habits, wellbeing, reading, calendar, companies, health, apps, developer, history, markets, weekly
+    case overview, chat, notes, todos, habits, wellbeing, reading, calendar, companies, tools, health, apps, developer, history, markets, weekly
     case company(UUID)
     case product(UUID, UUID)
 
     static let fixed: [KomutaPage] = [.overview, .chat, .notes, .todos, .habits, .wellbeing, .reading, .calendar, .companies,
-                                       .health, .apps, .developer, .history, .markets, .weekly]
+                                       .tools, .health, .apps, .developer, .history, .markets, .weekly]
 
     /// The name `--komuta <name>` takes.
     var name: String {
@@ -106,6 +107,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .calendar: "calendar"
         case .wellbeing: "wellbeing"
         case .companies: "companies"
+        case .tools: "tools"
         case .health: "health"
         case .apps: "apps"
         case .developer: "developer"
@@ -139,6 +141,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .overview, .chat, .notes, .todos: nil
         case .habits, .wellbeing, .reading, .calendar: .life
         case .companies, .company, .product: .companies
+        case .tools: .tools
         case .health, .apps, .developer, .history: .mac
         case .markets: .money
         case .weekly: .reports
@@ -153,6 +156,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .calendar: L("Takvim", "Calendar")
         case .wellbeing: L("Sağlık", "Health")
         case .companies: L("Şirketler", "Companies")
+        case .tools: L("Tüm araçlar", "All tools")
         // "Health" is yours now (Life → Health); the Mac's own page says how the Mac is.
         case .health: L("Durum", "Status")
         case .apps: L("Uygulamalar", "Apps")
@@ -182,6 +186,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .calendar: L("Önümüzdeki yedi gün.", "The next seven days.")
         case .wellbeing: L("Ekran başında geçen zaman, uyku, su ve molalar.", "Time at the screen, sleep, water and breaks.")
         case .companies: L("Şirketlerin ve ürünlerin, belgeleriyle.", "Your companies and products, with their documents.")
+        case .tools: L("Menü çubuğundaki araçların hepsi; sağ tıkla kenar çubuğuna sabitle.", "Every tool from the menu bar; right-click one to pin it to the sidebar.")
         case .health: L("İşlemci, bellek, disk, pil ve öneriler.", "Processor, memory, disk, battery and suggestions.")
         case .apps: L("En çok bellek ve işlemci kullananlar.", "What uses the most memory and processor.")
         case .developer: L("Projeler, Docker, simülatörler ve sunucular.", "Projects, Docker, simulators and servers.")
@@ -200,6 +205,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .wellbeing: "heart"
         case .companies, .company: "building.2"
         case .product: "app"
+        case .tools: "wrench.and.screwdriver"
         case .health: "waveform.path.ecg"
         case .apps: "macwindow"
         case .developer: "hammer"
@@ -231,6 +237,7 @@ enum KomutaPage: Hashable, Identifiable {
         case .chat: L("yapay zeka ai sohbet soru claude codex gemini grok apple limit kullanım abonelik",
                       "ai chat question claude codex gemini grok apple limit usage subscription")
         case .weekly: L("rapor hafta özet pazar", "report week summary sunday")
+        case .tools: L("araç zamanlayıcı pomodoro odak ekran görüntüsü kayıt pano şifre uuid ip hız disk renk karanlık", "tool timer pomodoro focus screenshot record clipboard password uuid ip speed disk color dark")
         case .company: L("şirket künye belge kişi karar", "company details document person decision")
         case .product: L("ürün uygulama klasör", "product app folder")
         }
@@ -368,6 +375,7 @@ struct KomutaView: View {
         case .calendar: KomutaCalendarPage(model: state.calendar)
         case .wellbeing: KomutaWellbeingPage()
         case .companies: KomutaCompaniesPage(state: state)
+        case .tools: KomutaToolsPage(state: state)
         case .health: KomutaHealthPage(monitor: monitor)
         case .apps: KomutaAppsPage(monitor: monitor)
         case .developer: KomutaDeveloperPage(monitor: monitor)
@@ -556,7 +564,7 @@ private struct KomutaTitleBar: View {
             Button(L("Kilo gir…", "Log weight…"), systemImage: "scalemass") { KomutaSheets.shared.weight = true }
             Divider()
             WellbeingMenu()
-        case .chat, .notes, .todos, .calendar, .weekly:
+        case .chat, .notes, .todos, .calendar, .weekly, .tools:
             EmptyView()
         }
     }
@@ -643,6 +651,7 @@ private struct KomutaSidebar: View {
     @State private var highlighted = 0
     /// The groups folded shut, by their raw values, kept between launches.
     @AppStorage("komutaCollapsedGroups") private var collapsedRaw = ""
+    @AppStorage(KomutaTools.pinnedKey) private var pinnedTools = KomutaTools.defaultPinned
 
     private var collapsedGroups: Set<String> { Set(collapsedRaw.split(separator: ",").map(String.init)) }
 
@@ -694,6 +703,8 @@ private struct KomutaSidebar: View {
                             if open {
                                 if group == .companies {
                                     companyRows
+                                } else if group == .tools {
+                                    toolRows
                                 } else {
                                     ForEach(group.pages) { row($0) }
                                 }
@@ -722,6 +733,23 @@ private struct KomutaSidebar: View {
         KomutaSidebarButton(symbol: "plus", title: L("Şirket ekle…", "Add a company…"), selected: false, muted: true) {
             state.editing = .newCompany
         }
+    }
+
+    /// The pinned tools, each run with a click and showing its time left while on, then the page with all of them.
+    @ViewBuilder private var toolRows: some View {
+        let toolbox = Toolbox.shared
+        ForEach(KomutaTools.pinned(pinnedTools), id: \.self) { kind in
+            let active = toolbox.isActive(kind)
+            KomutaSidebarButton(symbol: kind.symbol, title: kind.title, selected: false,
+                                trailing: active ? toolbox.detail(kind) ?? L("açık", "on") : nil,
+                                trailingColor: active ? Theme.accent : Theme.textMuted) {
+                KomutaTools.open(kind, state: state)
+            }
+            .contextMenu {
+                Button(L("Kenar çubuğundan kaldır", "Unpin from the sidebar"), systemImage: "pin.slash") { KomutaTools.togglePin(kind) }
+            }
+        }
+        row(.tools)
     }
 
     private var searching: Bool { !state.query.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -808,6 +836,9 @@ private struct KomutaSidebar: View {
         case .notes:
             let count = NoteStore.shared.notes.filter { !$0.isEmpty }.count
             return count > 0 ? ("\(count)", Theme.textMuted) : nil
+        case .tools:
+            let on = ToolKind.allCases.filter { Toolbox.shared.isActive($0) }.count
+            return on > 0 ? ("\(on)", Theme.accent) : nil
         case .companies, .apps, .markets, .product, .history, .weekly:
             return nil
         }

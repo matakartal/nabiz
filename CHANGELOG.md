@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Tools in Komuta:** a "Tools" group in the sidebar holds the tools you pin (Pomodoro, Keep awake, Screenshot and
+  Clipboard at first), each run with one click and showing its time left while on, and "All tools" opens every tool from
+  the menu bar's grid in groups (focus and time, screen, text, the Mac, developer) with what each does; right-click one
+  to pin or unpin it, and the sidebar's search finds and runs tools too.
 - **Komuta, one window for everything:** your day, your Mac, your companies and the AI chat in one window on the
   same shell as Settings. The overview opens with four numbers (the Mac, habits, today's calendar, your companies),
   "Needs you" with its one-tap fixes, and life, companies, the Mac, money, AI and projects side by side — as many

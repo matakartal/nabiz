@@ -13,13 +13,14 @@ struct KomutaHit: Identifiable {
 
 /// Where a result comes from; the sidebar lists them in this order, each under its heading.
 enum KomutaHitSection: Int, CaseIterable, Comparable {
-    case pages, companies, notes, chats, calendar, life, settings
+    case pages, tools, companies, notes, chats, calendar, life, settings
 
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 
     var title: String {
         switch self {
         case .pages: L("Sayfalar", "Pages")
+        case .tools: L("Araçlar", "Tools")
         case .companies: L("Şirketler", "Companies")
         case .notes: L("Notlar", "Notes")
         case .chats: L("Sohbetler", "Chats")
@@ -46,6 +47,12 @@ enum KomutaSearch {
         for page in pages where found(page.title) || found(page.keywords) || found(page.group?.title) {
             list.append(KomutaHit(id: "page:\(page.id)", section: .pages, symbol: page.symbol, title: page.title,
                                   detail: page.parentTitle) { state.go(page) })
+        }
+
+        // Tools, by name or what they do; ↩ runs one (or opens its choices).
+        for kind in ToolKind.allCases where found(kind.title) || found(kind.help) {
+            list.append(KomutaHit(id: "tool:\(kind.rawValue)", section: .tools, symbol: kind.symbol, title: kind.title,
+                                  detail: Toolbox.shared.detail(kind)) { KomutaTools.open(kind, state: state) })
         }
 
         // Inside each company: its work, people, decisions, links and details.
