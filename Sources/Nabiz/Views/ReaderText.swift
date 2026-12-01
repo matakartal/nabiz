@@ -24,6 +24,8 @@ struct ReaderScrollTarget: Equatable {
     var anchor: CGFloat
     /// How far below the verse's first line the window's top was, to put it back exactly.
     var shift: CGFloat = 0
+    /// Told apart from the last time the same verse was asked for, so it is gone to again.
+    var nonce = 0
 }
 
 /// Where one verse sits in a page's text: its number and words (`range`), and the words alone (`words`). An Arabic
@@ -413,6 +415,8 @@ struct ReaderTextView: NSViewRepresentable {
     var resume: ReaderScrollTarget?
     /// The verse at the top of the window, a moment after it changes while scrolling.
     var onTopVerse: (@MainActor (ReaderVerseSpan) -> Void)?
+    /// The verse at the top of the window, as soon as it changes.
+    var onVisible: (@MainActor (ReaderVerse) -> Void)?
     /// Your marks on these verses.
     var marks: [PlacedMark] = []
     /// What is selected, each time it changes (nil when nothing is).
@@ -484,6 +488,7 @@ struct ReaderTextView: NSViewRepresentable {
 
     func updateNSView(_ view: ReaderNSTextView, context: Context) {
         view.onTopVerse = onTopVerse
+        view.onVisible = onVisible
         view.onSelect = onSelect
         view.onAction = onAction
         view.onNote = onNote
@@ -552,6 +557,7 @@ final class ReaderNSTextView: NSTextView {
     /// Makes the text again (when the appearance changes).
     var compose: (@MainActor () -> ReaderPageText)?
     var onTopVerse: (@MainActor (ReaderVerseSpan) -> Void)?
+    var onVisible: (@MainActor (ReaderVerse) -> Void)?
     var onSelect: (@MainActor (ReaderSelection?) -> Void)?
     var onAction: (@MainActor (ReaderAction) -> Void)?
     var onNote: (@MainActor (UUID) -> Void)?
@@ -783,12 +789,23 @@ final class ReaderNSTextView: NSTextView {
         guard pendingTarget == nil, !scrollQueued, let span = topSpan(), span != lastTop else { return }
         lastTop = span
         settled = nil
+        tellVisible(span)
         report?.cancel()
         report = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
             self?.onTopVerse?(span)
         }
+    }
+
+    /// Not while SwiftUI is placing the page: scrolling can happen then.
+    /// At the very end of the page, the last verse, which can never reach the window's top.
+    private func tellVisible(_ span: ReaderVerseSpan) {
+        var span = span
+        if let scroll = enclosingScrollView, let document = scroll.documentView, let last = page.spans.last,
+           scroll.contentView.bounds.maxY >= document.frame.height - 2, scroll.contentView.bounds.minY > 1 { span = last }
+        let verse = ReaderVerse(chapter: span.chapter, verse: span.verse)
+        DispatchQueue.main.async { [weak self] in self?.onVisible?(verse) }
     }
 
     /// Scrolls the window so the pending verse sits at its anchor, once there is a size and a scroll view to move.
@@ -822,6 +839,7 @@ final class ReaderNSTextView: NSTextView {
             _ = self.scrollToVisible(NSRect(x: 0, y: top - height * target.anchor + target.shift, width: 1, height: height))
             self.scrollQueued = false
             self.lastTop = self.topSpan()
+            if let top = self.lastTop { self.tellVisible(top) }
             self.settled = target
         }
     }

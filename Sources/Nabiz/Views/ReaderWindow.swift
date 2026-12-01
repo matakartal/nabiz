@@ -665,6 +665,8 @@ private struct ReaderPage: View {
     private let reading = ReadingStore.shared
     /// Books whose next reading you chose to start right after finishing today's.
     @State private var readingAhead: Set<BookID.Family> = []
+    /// The line of verses down the left edge.
+    @State private var rail = ReaderRailModel()
 
     /// Where a grouped Settings form puts its text: the group's 20 pt inset plus `Theme.formInset` inside it.
     static let inset: CGFloat = 20 + Theme.formInset
@@ -695,8 +697,20 @@ private struct ReaderPage: View {
             }
             .scrollIndicators(.automatic)
             .onChange(of: pageKey) {
+                rail.current = nil
                 // A page opening at a verse scrolls there itself; SwiftUI going to the top as well would undo it.
                 if !opensAtVerse { proxy.scrollTo(pageKey, anchor: .top) }
+            }
+        }
+        .overlay(alignment: .leading) {
+            if let book, railVerses.count > 1 {
+                let marked = bookmarkVerses.union(railVerses.filter { verse in
+                    placedMarks.contains { $0.contains(chapter: verse.chapter, verse: verse.verse) }
+                })
+                ReaderRail(verses: railVerses, marked: marked, model: rail,
+                           label: { ReadingMark.label(from: ($0.chapter, $0.verse), to: ($0.chapter, $0.verse), in: book) },
+                           go: { rail.go($0, page: pageKey) })
+                    .padding(.leading, Theme.Spacing.xs)
             }
         }
         .overlay(alignment: .bottom) {
@@ -726,6 +740,24 @@ private struct ReaderPage: View {
     }
 
     private var book: Book? { family.flatMap { books.cached($0) } }
+
+    /// The page's verses, for the rail: a chapter's, or today's reading.
+    private var railVerses: [ReaderVerse] {
+        guard let book else { return [] }
+        switch state.content {
+        case .chapter(_, let index, _):
+            guard book.chapters.indices.contains(index) else { return [] }
+            return book.chapters[index].verses.map { ReaderVerse(chapter: index, verse: $0.n) }
+        case .today(let family):
+            guard reading.plan(family)?.finished == false, !reading.readToday(family) || readingAhead.contains(family),
+                  let portion = reading.portion(family) else { return [] }
+            return portion.verses(in: book).map { ReaderVerse(chapter: $0.chapter, verse: $0.verse.n) }
+        case .quote, .notes: return []
+        }
+    }
+
+    /// A verse the rail asked for on this page.
+    private var railJump: ReaderScrollTarget? { rail.jump.flatMap { $0.page == pageKey ? $0.target : nil } }
 
     private var original: Book? {
         guard showOriginal, let source = family?.original, books.isInstalled(source) else { return nil }
@@ -794,11 +826,12 @@ private struct ReaderPage: View {
             heading(chapter.name, detail: chapterDetail(book, chapter))
             ReaderTextView(sections: [ReaderSection(chapter: index, verses: chapter.verses)],
                            highlight: highlight.map { ReaderHighlight(chapter: index, verses: $0) }, original: original, size: size,
-                           jump: highlight.map { ReaderScrollTarget(chapter: index, verse: $0.lowerBound, anchor: 0.2) },
+                           jump: railJump ?? highlight.map { ReaderScrollTarget(chapter: index, verse: $0.lowerBound, anchor: 0.2) },
                            resume: resume(id, chapter: index, in: book),
                            onTopVerse: {
                                state.remember(id, chapter: $0.chapter, verse: $0.verse, in: book)
                            },
+                           onVisible: { rail.current = $0 },
                            marks: placedMarks, onSelect: { state.selection = $0 }, onAction: { perform($0) }, onNote: { editNote($0) },
                            bookmarks: bookmarkVerses, selected: state.selection != nil)
                 .onAppear {
@@ -873,10 +906,11 @@ private struct ReaderPage: View {
                                                         detail: group.verses.first?.n == 1 ? chapterDetail(book, chapter) : nil,
                                                         verses: group.verses)
                                },
-                               original: original, size: size, resume: todayResume(current, in: book),
+                               original: original, size: size, jump: railJump, resume: todayResume(current, in: book),
                                onTopVerse: {
                                    ReaderPlace.rememberToday(current, day: day, chapter: $0.chapter, verse: $0.verse, in: book)
                                },
+                               onVisible: { rail.current = $0 },
                                marks: placedMarks, onSelect: { state.selection = $0 }, onAction: { perform($0) }, onNote: { editNote($0) },
                            bookmarks: bookmarkVerses, selected: state.selection != nil)
                     .padding(.top, Theme.Spacing.xl + 4)

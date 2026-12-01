@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A line of verses beside the page:** while reading a chapter or today's reading, a thin line for each verse runs
+  down the page's left edge; the verse you're on is long and bright, marked or bookmarked ones are in the accent.
+  Point at it to see the verse's name, click or drag along it to go there.
+
 ## 1.16.0
 
 - **Grok in the chat answers instead of stopping:** it no longer tries to look things up (and stop with "max turns
