@@ -55,9 +55,10 @@ struct ReaderSelectionBar: View {
         }
         .padding(Theme.Spacing.s)
         .fixedSize()
-        .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.textMuted.opacity(0.35)) }
-        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+        // The window's own material, like a menu over the page, with a hairline edge.
+        .background { MenuMaterial(blending: .withinWindow).clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)) }
+        .overlay { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline) }
+        .shadow(color: .black.opacity(0.2), radius: 10, y: 3)
     }
 
     private var divider: some View { Rectangle().fill(Theme.hairline).frame(width: 1, height: 18) }
@@ -73,7 +74,7 @@ struct ReaderSelectionBar: View {
                                  active: false) {
                     perform(on ? .unmark(underline: false) : .highlight(item))
                 } label: {
-                    Circle().fill(Theme.marker(item))
+                    Circle().fill(Theme.markerSolid(item))
                         .overlay { Circle().strokeBorder(on ? Theme.accent : Theme.textMuted.opacity(0.4), lineWidth: on ? 2 : 1) }
                         .overlay {
                             if on { Image(systemName: "checkmark").font(Theme.smallStrong).imageScale(.small).foregroundStyle(Theme.text) }

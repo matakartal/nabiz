@@ -32,6 +32,8 @@ enum Theme {
         }
     }
     static func marker(_ color: MarkerColor) -> Color { Color(nsColor: markerNS(color)) }
+    /// A highlighter colour at full strength, for its swatch.
+    static func markerSolid(_ color: MarkerColor) -> Color { Color(nsColor: markerNS(color).withAlphaComponent(1)) }
 
     // Two sizes and two weights per screen, at macOS menu scale (iOS 16/13 → macOS 13/11).
     // "Large text" in Settings → Appearance adds one point to each; the typeface can be rounded or monospaced.

@@ -22,6 +22,8 @@ struct ReaderScrollTarget: Equatable {
     var chapter: Int
     var verse: Int
     var anchor: CGFloat
+    /// How far below the verse's first line the window's top was, to put it back exactly.
+    var shift: CGFloat = 0
 }
 
 /// Where one verse sits in a page's text: its number and words (`range`), and the words alone (`words`). An Arabic
@@ -499,10 +501,15 @@ struct ReaderTextView: NSViewRepresentable {
             var before = coordinator.input
             before?.marks = input.marks
             before?.bookmarks = input.bookmarks
-            let paintOnly = before == input && coordinator.input?.marks.map(\.note) == input.marks.map(\.note)
-            let keep = coordinator.input?.sections == input.sections && !paintOnly
-                ? view.settled ?? (view.visibleRect.minY > 1 ? view.topSpan() : nil).map { ReaderScrollTarget(chapter: $0.chapter, verse: $0.verse, anchor: 0) }
-                : nil
+            // Only notes under verses take room; a mark without one, a colour or a bookmark moves nothing.
+            let notes = { (marks: [PlacedMark]) in marks.filter { !$0.note.isEmpty }.map { "\($0.id)\($0.end.chapter):\($0.end.verse)\($0.note)" } }
+            let marksOnly = before == input
+            let paintOnly = marksOnly && notes(coordinator.input?.marks ?? []) == notes(input.marks)
+            let keep: ReaderScrollTarget? = if coordinator.input?.sections == input.sections, !paintOnly {
+                // A note added or taken off: the page stays exactly where it was on the verse at the top.
+                marksOnly ? view.exactTop() : view.settled ?? (view.visibleRect.minY > 1 ? view.topSpan() : nil)
+                    .map { ReaderScrollTarget(chapter: $0.chapter, verse: $0.verse, anchor: 0) }
+            } else { nil }
             let scroll = paintOnly ? view.enclosingScrollView?.contentView.bounds.origin : nil
             coordinator.input = input
             let sections = sections, highlight = highlight, original = original, size = size, marks = marks
@@ -789,6 +796,14 @@ final class ReaderNSTextView: NSTextView {
         return ReaderPageText.top(of: line, in: page.spans)
     }
 
+    /// The verse at the top and how far into it the window is, to come back to the very same spot.
+    func exactTop() -> ReaderScrollTarget? {
+        guard visibleRect.minY > 1, let span = topSpan(), let layoutManager, let textContainer else { return nil }
+        let glyphs = layoutManager.glyphRange(forCharacterRange: NSRange(location: span.range.location, length: 1), actualCharacterRange: nil)
+        let top = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer).minY + textContainerOrigin.y
+        return ReaderScrollTarget(chapter: span.chapter, verse: span.verse, anchor: 0, shift: visibleRect.minY - top)
+    }
+
     /// Where the top line is looked for, a little below the window's edge so a sliver of a line there doesn't count.
     /// A verse scrolled to has its line's top right at the edge, so this always lands in that line.
     static let probe = Theme.Spacing.s
@@ -834,7 +849,7 @@ final class ReaderNSTextView: NSTextView {
             // A rect as tall as the window: the only way to show all of it is to put its top at the window's top.
             // Our own scrolling isn't the reader moving on, so it isn't reported.
             self.scrollQueued = true
-            _ = self.scrollToVisible(NSRect(x: 0, y: top - height * target.anchor, width: 1, height: height))
+            _ = self.scrollToVisible(NSRect(x: 0, y: top - height * target.anchor + target.shift, width: 1, height: height))
             self.scrollQueued = false
             self.lastTop = self.topSpan()
             self.settled = target
