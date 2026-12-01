@@ -4,7 +4,9 @@
 
 - **Tools in Komuta:** a "Tools" row in the sidebar, under To-dos, opens every tool from the menu bar's grid in groups
   (focus and time, screen, text, the Mac, developer) with what each does and its choices under it; the sidebar's
-  search finds and runs tools too.
+  search finds and runs tools too. The overview has a row of quick tools under the day's brief (Pomodoro, Keep awake,
+  Screenshot, Clipboard, a note, the AI chat, Calculator, Dark mode): one click runs each, and one that is on shows
+  its time left.
 - **Habits move into Health:** Komuta's Health page shows your habits, each with its year of days, beside screen
   time, sleep, water and weight; the sidebar shows how many are done today beside Health.
 - **Komuta, one window for everything:** your day, your Mac, your companies and the AI chat in one window on the
