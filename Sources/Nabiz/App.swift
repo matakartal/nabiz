@@ -632,7 +632,10 @@ final class StatusPanel {
         controller.sizingOptions = .preferredContentSize
         window.contentViewController = controller
         window.useMenuMaterial()
-        window.onClose = { [weak self] in self?.monitor.panelVisible = false }
+        window.onClose = { [weak self] in
+            self?.monitor.panelVisible = false
+            HomebrewStore.shared.panelOpen = false
+        }
         // The status item toggles the panel itself; its click must not count as "outside".
         window.keepsOpenOnClick = { [weak self] event in
             guard let button = self?.button, let buttonWindow = button.window else { return false }
@@ -653,6 +656,7 @@ final class StatusPanel {
         guard let buttonWindow = button.window else { return }
         anchor = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         monitor.panelVisible = true
+        HomebrewStore.shared.panelOpen = true
         AILimitsStore.shared.refreshIfNeeded()
         MarketStore.shared.refreshWatched(maxAge: 10)
         // Opening the panel also looks at every dex again, so a position opened on a new one shows up.
@@ -727,6 +731,7 @@ enum Snapshot {
         WeatherStore.shared.refreshIfNeeded()
         ProjectStore.shared.refresh(force: true)
         DockerStore.shared.refresh()
+        HomebrewStore.shared.refresh(force: true)
         _ = await ClaudeUsageStore.shared.current()
         await monitor.tick(forceSimulators: true)
         for _ in 0..<6 {

@@ -458,6 +458,7 @@ struct KomutaView: View {
         MarketStore.shared.refreshWatched(maxAge: 0)
         ProjectStore.shared.refresh(force: true)
         DockerStore.shared.refresh()
+        HomebrewStore.shared.refresh()
         HabitStore.shared.refreshDay()
         Task { await ReadingStore.shared.refresh() }
     }

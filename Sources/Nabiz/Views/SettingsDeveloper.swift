@@ -9,6 +9,8 @@ struct DeveloperPage: View {
     @AppStorage(Prefs.showProjects) private var showProjects = true
     @AppStorage(Prefs.projectCount) private var projectCount = 5
     @AppStorage(Prefs.showDocker) private var showDocker = true
+    @AppStorage(Prefs.showHomebrew) private var showHomebrew = true
+    @AppStorage(Prefs.homebrewDailyCheck) private var homebrewDailyCheck = false
     @AppStorage(Prefs.devStaleDays) private var staleDays = 30
     @AppStorage(Prefs.notaryWatch) private var notaryWatch = true
     @AppStorage(Prefs.notaryProfile) private var notaryProfile = ""
@@ -64,6 +66,29 @@ struct DeveloperPage: View {
             } footer: {
                 Footnote(L("Hepsi sorulup temizlenir. \"Güvenli\" olanlar kendiliğinden geri gelir (önbellekler, eski tarayıcılar, kullanılamayan simülatörler); Görevler'den haftalık da çalıştırılabilir. Değişikliği olan worktree'lere, birleşmemiş dallara ve kodunuza hiç dokunulmaz.",
                            "Each one asks first. The \"safe\" ones come back on their own (caches, old browsers, unavailable simulators) and can also run weekly from Schedules. Worktrees with changes, unmerged branches and your code are never touched."))
+            }
+            if HomebrewStore.shared.installed {
+                SettingsSection("developer.homebrew") {
+                    Toggle(L("Panelde güncellenecek paketleri göster", "Show packages to update in the panel"), isOn: $showHomebrew)
+                    Toggle(L("Yeni sürümlere günde bir kez bak", "Look for new versions once a day"), isOn: $homebrewDailyCheck)
+                        .disabled(!showHomebrew)
+                    HStack {
+                        let brew = HomebrewStore.shared
+                        if brew.checking {
+                            ProgressView().controlSize(.small)
+                            Text(L("Bakılıyor…", "Checking…")).foregroundStyle(.secondary)
+                        } else if brew.checkedAt != nil {
+                            Text(brew.outdated.isEmpty ? L("Hepsi güncel", "All up to date") : brew.summary).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(L("Şimdi bak", "Check now")) { brew.check() }.disabled(brew.busy)
+                    }
+                } header: {
+                    SectionTitle("Homebrew")
+                } footer: {
+                    Footnote(L("Paketler arka planda, Terminal açmadan güncellenir; sabitlenenler ve Nabız'ın kendisi atlanır. Yeni sürümlere bakmak Homebrew'un sunucusuna sorar; günlük bakış kapalıyken yalnızca \"Şimdi bak\" dediğinde ya da brew'u kendin çalıştırdığında sorulur.",
+                               "Packages update in the background without opening Terminal; pinned ones and Nabız itself are skipped. Looking for new versions asks Homebrew's server; with the daily check off, that only happens when you press Check now or run brew yourself."))
+                }
             }
             SettingsSection("developer.notary") {
                 Toggle(L("Notarize bitince haber ver", "Tell me when notarization finishes"), isOn: $notaryWatch)

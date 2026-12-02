@@ -183,6 +183,7 @@ Dock icon — or let it open each morning.
 - **Ports:** `:3000` tells you who holds it and lets you stop or open it.
 - **Dev servers** with their project and uptime — open one on your phone with a QR code.
 - **Projects** with branch, changes and unpushed commits; open in your editor, start Claude Code, run scripts.
+- **Homebrew** updates in one tap, without opening Terminal.
 - **Docker**, **simulator** tools, careful **clean-up** that shows what it frees, and **notarization** in the panel.
 - **MCP server:** Claude Code, Claude Desktop and Cursor read your Mac's status, ports and projects.
 - Launcher answers: JWT, Unix time, hashes, UUIDs, colours, cron, HTTP codes, Base64.
@@ -286,6 +287,7 @@ Everything about your Mac is measured locally. Nabız has no analytics and no ac
 | AI chat | The provider you pick, through its own CLI | When you chat; Apple's on-device model never leaves the Mac |
 | Reading with the AI | The passage, the words you picked and your notes on it go to the AI you chose | Only when you ask about a passage |
 | AI chat reading your Nabız data | What Nabız's read-only tools return (companies, notes, to-dos, calendar, system status, projects…) goes to that provider | Only while the **Nabız** button in the chat is on (Claude and Codex) |
+| Homebrew updates | Homebrew's own servers, through your `brew` | When you press Check now or Update, or once a day if you turn that on |
 | Your requests | Web search, yt-dlp, speed test | Only when you ask |
 
 Nabız reads only your own user's processes and never asks for administrator rights. Some tools ask macOS once for

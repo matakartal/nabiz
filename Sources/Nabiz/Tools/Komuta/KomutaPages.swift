@@ -572,6 +572,7 @@ struct KomutaDeveloperPage: View {
     let monitor: Monitor
     private let projects = ProjectStore.shared
     private let docker = DockerStore.shared
+    private let homebrew = HomebrewStore.shared
 
     var body: some View {
         KomutaScroll {
@@ -580,10 +581,11 @@ struct KomutaDeveloperPage: View {
                 switch card {
                 case "projects": KomutaCard(L("Projeler", "Projects"), summary: unpushed.text, summaryColor: unpushed.color) { ProjectSection() }
                 case "docker": KomutaCard("Docker", summary: docker.summary) { DockerSection() }
+                case "homebrew": KomutaCard("Homebrew", summary: homebrew.summary) { HomebrewSection() }
                 default: KomutaCard("Claude Code") { ClaudeSessionSection() }
                 }
             }
-            if projects.projects.isEmpty && docker.groups.isEmpty && ClaudeSessionStore.shared.sessions.isEmpty {
+            if projects.projects.isEmpty && docker.groups.isEmpty && homebrew.outdated.isEmpty && ClaudeSessionStore.shared.sessions.isEmpty {
                 KomutaEmpty(symbol: "hammer", title: L("Görünecek bir şey yok", "Nothing to show"),
                             text: L("Kod klasörlerin, Docker ve Claude Code oturumları burada görünür.",
                                     "Your code folders, Docker and Claude Code sessions show here."))
@@ -595,6 +597,7 @@ struct KomutaDeveloperPage: View {
         var list: [String] = []
         if !projects.projects.isEmpty { list.append("projects") }
         if !docker.groups.isEmpty { list.append("docker") }
+        if !homebrew.outdated.isEmpty { list.append("homebrew") }
         if !ClaudeSessionStore.shared.sessions.isEmpty { list.append("claude") }
         return list
     }

@@ -57,6 +57,11 @@ enum Prefs {
     static let projectCount = "projectCount"
     /// The panel's Docker containers section.
     static let showDocker = "showDocker"
+    static let showHomebrew = "showHomebrew"
+    /// Ask Homebrew for new versions once a day (network). Off by default.
+    static let homebrewDailyCheck = "homebrewDailyCheck"
+    /// When `brew update` last ran from Nabız.
+    static let homebrewUpdatedAt = "homebrewUpdatedAt"
     /// Bundle id of the editor projects open in ("" = the first one installed).
     static let devEditor = "devEditor"
     /// "claude" or "codex": the coding agent a project's "Agent" button starts in Terminal.
@@ -409,7 +414,7 @@ enum Prefs {
             showSystem: true, showCPUApps: true, collapsible: true, accordion: false,
             "expanded.system": true, "expanded.advice": true, "expanded.simulators": true, "expanded.ports": true, "expanded.displays": true, "expanded.ai": true,
             "expanded.memory": true, "expanded.cpu": true, "expanded.currency": true, "expanded.tools": true,
-            showAdvice: true, showSimulators: true, showPorts: true, showProjects: true, projectCount: 5, showDocker: true,
+            showAdvice: true, showSimulators: true, showPorts: true, showProjects: true, projectCount: 5, showDocker: true, showHomebrew: true, homebrewDailyCheck: false, "expanded.homebrew": true,
             devEditor: "", devAgent: "claude", notaryWatch: true, notaryProfile: "", devStaleDays: 30,
             "expanded.projects": true, "expanded.docker": true, showDisplays: true, brightnessKeys: false,
             menuBarHider: false, menuBarHiderDelay: 10, showApps: true, showCurrency: true, showWeather: true, showQuote: false, quoteSources: "world", footerOff: "", footerRotate: true, footerSeconds: 6, footerCities: "", readingRemind: false, readingRemindHour: 20, showHabits: true, habitRemind: false, habitRemindHour: 21, readingOriginal: false, readingTextSize: 2, readingFont: "system", readingRoomy: false, readingFocus: false, barWeather: false, weatherUnit: "system", weatherDetails: false, "expanded.weather": false, showTools: true, showAI: true,
@@ -471,7 +476,7 @@ enum Prefs {
 
 /// The panel's foldable sections, in the order they appear.
 enum PanelSection: String, CaseIterable, Identifiable {
-    case quote, habits, system, advice, simulators, ports, projects, docker, displays, ai, claudeCode, calendar, weather, memory, cpu, markets, positions, currency, tools
+    case quote, habits, system, advice, simulators, ports, projects, docker, homebrew, displays, ai, claudeCode, calendar, weather, memory, cpu, markets, positions, currency, tools
 
     var id: String { rawValue }
 
@@ -485,6 +490,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
         case .ports: L("Dev sunucuları", "Dev servers")
         case .projects: L("Projeler", "Projects")
         case .docker: "Docker"
+        case .homebrew: "Homebrew"
         case .displays: L("Ekranlar", "Displays")
         case .ai: "AI"
         case .claudeCode: "Claude Code"
@@ -509,6 +515,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
         case .ports: Prefs.showPorts
         case .projects: Prefs.showProjects
         case .docker: Prefs.showDocker
+        case .homebrew: Prefs.showHomebrew
         case .displays: Prefs.showDisplays
         case .ai: Prefs.showAI
         case .claudeCode: Prefs.showClaudeSessions
@@ -533,6 +540,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
         case .ports: "network"
         case .projects: "folder"
         case .docker: "shippingbox"
+        case .homebrew: "mug"
         case .displays: "sun.max"
         case .ai: "sparkles"
         case .claudeCode: "terminal"

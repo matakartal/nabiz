@@ -71,6 +71,7 @@ struct PanelContent: View {
     @AppStorage(Prefs.showPorts) private var showPorts = true
     @AppStorage(Prefs.showProjects) private var showProjects = true
     @AppStorage(Prefs.showDocker) private var showDocker = true
+    @AppStorage(Prefs.showHomebrew) private var showHomebrew = true
     @AppStorage(Prefs.showDisplays) private var showDisplays = true
     @AppStorage(Prefs.showApps) private var showMemory = true
     @AppStorage(Prefs.showCPUApps) private var showCPU = true
@@ -167,6 +168,10 @@ struct PanelContent: View {
         case .docker:
             if showDocker && !DockerStore.shared.containers.isEmpty {
                 CollapsibleSection(.docker, summary: DockerStore.shared.summary) { DockerSection() }
+            }
+        case .homebrew:
+            if showHomebrew && !HomebrewStore.shared.outdated.isEmpty {
+                CollapsibleSection(.homebrew, summary: HomebrewStore.shared.summary) { HomebrewSection() }
             }
         case .displays:
             if showDisplays && !Brightness.shared.displays.isEmpty {

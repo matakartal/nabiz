@@ -252,6 +252,53 @@ struct DockerSection: View {
     }
 }
 
+/// Homebrew packages with a newer version: the version change normally; Update while hovered; Update all at the end.
+struct HomebrewSection: View {
+    /// The rest are covered by "Update all", so a long list doesn't fill the panel.
+    private static let shown = 6
+
+    var body: some View {
+        let store = HomebrewStore.shared
+        ForEach(store.outdated.prefix(Self.shown)) { package in
+            let busy = store.upgrading.contains(package.id)
+            PanelRow(icon: .symbol(package.cask ? "macwindow" : "terminal"), title: package.name,
+                     subtitle: Homebrew.versions(package), hoverable: !busy) { hovering in
+                if busy {
+                    ProgressView().controlSize(.mini)
+                } else if hovering {
+                    HStack(spacing: Theme.Spacing.m) {
+                        InlineButton(L("Güncelle", "Update")) { store.upgrade([package]) }
+                        Menu {
+                            Button(L("Terminal'de güncelle", "Update in Terminal")) { store.openInTerminal([package]) }
+                        } label: {
+                            Image(systemName: "ellipsis").font(Theme.body).foregroundStyle(Palette.green.mark)
+                        }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .accessibilityLabel(L("Diğer", "More"))
+                    }
+                } else {
+                    Value(package.cask ? L("uygulama", "app") : "")
+                }
+            }
+            .help(L("\(package.name): \(Homebrew.versions(package))", "\(package.name): \(Homebrew.versions(package))"))
+        }
+        // "Do it to all" only when there's more than one; a single package has its own Update.
+        if store.outdated.count > 1 {
+            let all = store.outdated.allSatisfy { store.upgrading.contains($0.id) }
+            PanelRow(icon: .symbol("arrow.down.circle"), title: L("Hepsini güncelle", "Update all"),
+                     action: all || store.checking ? nil : { store.upgradeAll() }) { _ in
+                if all {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Value("\(store.outdated.count)")
+                }
+            }
+            .help(L("Arka planda güncellenir; bitince haber verir. Şifre isteyenler için Terminal'de açma seçeneği çıkar.",
+                    "Updates in the background and tells you when it's done. Any that need a password can be opened in Terminal."))
+        }
+    }
+}
+
 /// "⋯" on a booted iOS simulator: status bar, appearance, links, screenshots, recording and its apps.
 struct SimulatorMenu: View {
     let simulator: Simulator

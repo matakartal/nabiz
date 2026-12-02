@@ -312,6 +312,8 @@ enum SettingsIndex {
         .init(.developer, "developer.projects", "Kodlama ajanı", "Coding agent", "claude code codex ai"),
         .init(.developer, "developer.projects", "Docker konteynerleri", "Docker containers", "docker container compose supabase"),
         .init(.developer, "developer.cleanup", "Geliştirici temizliği", "Developer clean-up", "disk yer space simülatör simulator worktree node_modules deriveddata pnpm npm brew playwright docker volume dal branch"),
+        .init(.developer, "developer.homebrew", "Panelde güncellenecek paketleri göster", "Show packages to update in the panel", "homebrew brew paket package güncelle update upgrade outdated eski"),
+        .init(.developer, "developer.homebrew", "Yeni sürümlere günde bir kez bak", "Look for new versions once a day", "homebrew brew update günlük daily kontrol check"),
         .init(.developer, "developer.notary", "Notarize bitince haber ver", "Tell me when notarization finishes", "notarytool apple imza sign release"),
         .init(.developer, "developer.launcher", "Launcher'da geliştirici araçları", "Developer tools in the launcher", "port jwt unix epoch zaman timestamp hash sha md5 uuid ulid case camel snake renk color hex cron http base64"),
         .init(.extensions, "extensions.files", "Aramada dosyaları göster", "Show files in searches", "spotlight dosya file"),
@@ -402,7 +404,7 @@ extension SettingsPage {
         case .mcp: "mcp claude code desktop cursor ai yapay zeka bağla connect server sunucu araç tool"
         case .launcher: "arama search uygulama app hesap calculator maths web bağlantı link"
         case .extensions: "uzantı extension dosya file kestirme shortcuts betik script video indir download youtube"
-        case .developer: "geliştirici developer dev proje project git repo port docker konteyner container temizlik cleanup simülatör simulator worktree node_modules deriveddata xcode notarize jwt cron hash uuid"
+        case .developer: "geliştirici developer dev proje project git repo port docker konteyner container homebrew brew paket package temizlik cleanup simülatör simulator worktree node_modules deriveddata xcode notarize jwt cron hash uuid"
         case .clipboard: "pano clipboard geçmiş history kopyala copy yapıştır paste şifreli encrypted"
         case .snippets: "parçacık snippet metin text kelime keyword"
         case .windows: "pencere window yerleştir place layout yarım half"

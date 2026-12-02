@@ -68,7 +68,7 @@ Sen yazıyorsun, ajanlar kuruyor, Mac'in sessizce doluyor. Nabız bu çalışma 
 - **Başlatıcı (⌃⌥Boşluk):** uygulama, dosya, komut, hesap ve çeviri (`100 usd`, `5 bin tl`), parçacıklar, pano
   geçmişi (⌃⌥V), ses ve Bluetooth, her satıra kendi kısayolun.
 - **Geliştiriciler için:** portlar (`:3000`), çalışan sunucular (telefonda QR ile aç), projeler ve gönderilmemiş
-  commit'ler, Docker, simülatörler, sorarak yapılan temizlik, notarize takibi ve MCP sunucusu. Çalışan bütün Claude Code
+  commit'ler, Homebrew paketlerini Terminal açmadan tek tıkla güncelleme, Docker, simülatörler, sorarak yapılan temizlik, notarize takibi ve MCP sunucusu. Çalışan bütün Claude Code
   oturumları izin bekleyenler önde listelenir; bugün ve bu hafta kaç token kullandığın ve API fiyatıyla ne tuttuğu
   oturum, proje ve modele göre görünür; bir hesap dolarken diğer hesapla tek tıkla yeni CLI oturumu açılır.
 - **Günlük araçlar:** Pomodoro ve odak modu, uyanık kal, zamanlayıcı, notlar (⌃⌥M), pencere düzenleri (klavyeden yarım, çeyrek, üçte bir ya da bütün pencereleri dizme), Hyper tuşu (Caps Lock), seçili metnin üstünde eylem çubuğu, sürüklerken sallayınca açılan dosya rafı, renk al,
@@ -103,7 +103,7 @@ macOS 14 veya üstü gerekir; Apple Silicon ve Intel'de çalışır.
 
 Mac'inle ilgili her şey Mac'in içinde ölçülür; analitik ve hesap yoktur. İnternete yalnızca şunlar için çıkar:
 döviz kurları, Hyperliquid fiyatları (adres girersen yalnızca o adresle pozisyonların), hava durumu (yalnızca şehrin koordinatları), güncelleme kontrolü, okuma için indirdiğin kitaplar (Nabız'ın kendi GitHub sayfasından, yalnızca İndir'e basınca), açtığın AI sağlayıcılarının kendi sunucuları (sohbetteki **Nabız** düğmesi açıksa, Nabız'ın salt okunur araçlarıyla
-okuduğunu da oraya gönderir; okumada sorduğun ayet, seçtiğin sözler ve notların da gider) ve senin
+okuduğunu da oraya gönderir; okumada sorduğun ayet, seçtiğin sözler ve notların da gider) Homebrew'un kendi sunucuları (yalnızca Şimdi bak'a ya da Güncelle'ye basınca, ya da açarsan günde bir kez) ve senin
 istediğin işler (web araması, video indirme, hız testi). Apple'ın cihaz içi modeli Mac'ten hiç çıkmaz. Pano geçmişi
 ve AI sohbetleri diskte şifrelidir.
 

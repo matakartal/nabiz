@@ -237,6 +237,7 @@ final class Monitor {
         Brightness.shared.refresh()
         ProjectStore.shared.refresh()
         DockerStore.shared.refresh()
+        if Prefs.bool(Prefs.showHomebrew) { HomebrewStore.shared.refresh() }
         await tick(forceSimulators: true)
         try? await Task.sleep(for: .milliseconds(600))
         await tick()
