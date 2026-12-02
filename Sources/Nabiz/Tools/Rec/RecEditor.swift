@@ -680,7 +680,7 @@ final class RecEditorModel {
         saveTask = Task {
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
-            await Task.detached(priority: .utility) { RecStore.save(meta) }.value
+            RecStore.saveLater(meta)
         }
     }
 

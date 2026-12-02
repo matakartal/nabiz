@@ -168,7 +168,21 @@ final class Notifier {
 
     /// Shows it, first asking macOS for permission if it was never asked: asking and posting at once used to lose
     /// the very first notification while the question was still on screen.
+    /// The main switch moved: off clears what is waiting, on sets the reminders again.
+    static func applyMainSwitch() {
+        let center = UNUserNotificationCenter.current()
+        guard Prefs.bool(Prefs.notificationsAll) else {
+            center.removeAllPendingNotificationRequests()
+            return
+        }
+        KomutaWeeklyReminder.update()
+        ReadingStore.shared.scheduleReminder()
+        HabitStore.shared.scheduleReminder()
+        TodoReminders.resync()
+    }
+
     nonisolated static func deliver(_ request: UNNotificationRequest) {
+        guard Prefs.bool(Prefs.notificationsAll) else { return }
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
             guard settings.authorizationStatus == .notDetermined else {

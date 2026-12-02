@@ -184,4 +184,11 @@ struct CalendarQuickAddTests {
         let start = quick.interval(base: base, calendar: berlin).start
         #expect(berlin.component(.hour, from: start) == 10 && berlin.component(.day, from: start) == 28)
     }
+
+    @Test func aTimeAlreadyOverMeansTomorrow() {
+        // It is 10:03: 8:00 is over, so tomorrow; 10:00–13:00 is still on, so today.
+        #expect(when("8:00 koşu").start == date(12, 1, 8))
+        #expect(when("10-13 öğle").start == date(11, 30, 10))
+        #expect(when("gece 2'de yedek").start == date(12, 1, 2))
+    }
 }

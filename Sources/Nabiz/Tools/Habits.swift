@@ -315,7 +315,7 @@ final class HabitStore {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [Self.reminderID])
         // Whether habits show in the panel has nothing to do with it: Komuta's Health page keeps them too.
-        guard Prefs.bool(Prefs.habitRemind), !habits.isEmpty else { return }
+        guard Prefs.bool(Prefs.habitRemind), Prefs.bool(Prefs.notificationsAll), !habits.isEmpty else { return }
         // The reading habit has its own reminder when that one is on; naming it here as well would remind twice.
         let reminded = habits.filter { !($0.kind == .reading && Prefs.bool(Prefs.readingRemind)) }
         guard !reminded.isEmpty else { return }

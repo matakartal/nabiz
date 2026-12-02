@@ -218,7 +218,9 @@ struct CalculatorFixTests {
 
     @Test("Different units aren't added as plain numbers")
     func mixedUnits() {
-        #expect(Calculator.evaluate("5 km + 3 mi") == nil)
+        #expect(Calculator.evaluate("5 km + 3 mi")?.text.hasPrefix("9.828 km") == true)
+        #expect(Calculator.evaluate("5 km + 3 kg") == nil)
+        #expect(Calculator.evaluate("12 in cm")?.copy == "30.48")
         #expect(Calculator.evaluate("5 km to mi") != nil)
     }
 

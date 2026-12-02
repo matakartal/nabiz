@@ -65,8 +65,8 @@ final class LauncherModel {
             clearSelection()
             // Typing goes back to the list from a script's output.
             scriptOutput = nil
-            // "?" at the start switches to asking AI.
-            if mode == .all, text.hasPrefix("?"), Prefs.bool(Prefs.aiAsk) {
+            // "?" at the start switches to asking AI; not inside a value being filled in, where "?" is just text.
+            if mode == .all, argument == nil, text.hasPrefix("?"), Prefs.bool(Prefs.aiAsk) {
                 mode = .ai
                 ai = nil
                 text = String(text.dropFirst()).trimmingCharacters(in: .whitespaces)
@@ -122,8 +122,9 @@ final class LauncherModel {
     var ai: AIConversation?
     /// What was typed before asking, so Escape can go back to it.
     var aiReturnText = ""
-    /// A follow-up typed while the answer is still being written; it is sent when that answer ends.
-    var queuedFollowUp: String?
+    /// Follow-ups typed while an answer is still being written, by chat; each is sent to its own chat when that
+    /// answer ends, so ⌘N or reopening the launcher neither drops it nor carries it to another chat.
+    var queuedFollowUps: [UUID: String] = [:]
     /// A quicklink or script waiting for its query or values (Tab, or Space after a keyword).
     var argument: LauncherArgument?
     /// Which kind of copies the clipboard list shows.
@@ -330,15 +331,24 @@ final class LauncherModel {
         return commandItems().first { $0.id == id }
     }
 
-    var items: [LauncherItem] { sections.filter { !collapsed.contains($0.id) }.flatMap(\.items) }
+    var items: [LauncherItem] { sections.filter { !isFolded($0.id) }.flatMap(\.items) }
 
     /// The sections folded shut by clicking their title; their rows stay out of the list and the arrow keys.
     var collapsed = Set(UserDefaults.standard.stringArray(forKey: Prefs.launcherCollapsed) ?? []) {
         didSet { UserDefaults.standard.set(Array(collapsed).sorted(), forKey: Prefs.launcherCollapsed) }
     }
 
+    /// Folds are kept per list: "clips" and "ai" are different sections in the search, the clipboard and the AI
+    /// lists, and folding one mustn't hide the other (↩ would then run a row from the next section).
+    func foldKey(_ id: String) -> String { mode == .all ? id : "\(mode):\(id)" }
+
+    /// A value being filled in is never folded: its row is the only one ↩ can run.
+    func isFolded(_ id: String) -> Bool { id != "argument" && collapsed.contains(foldKey(id)) }
+
     func toggleSection(_ id: String) {
-        if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
+        guard id != "argument" else { return }
+        let key = foldKey(id)
+        if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) }
     }
 
     var selected: LauncherItem? {
@@ -519,7 +529,7 @@ final class LauncherModel {
             // ">" alone: every command, under a heading for what kind it is.
             if rest.isEmpty { return Self.grouped(commands) }
             let list = commands.compactMap { item -> (Int, LauncherItem)? in
-                let best = [Fuzzy.score(rest, item.title), Fuzzy.keyword(rest, Self.keywords[item.id] ?? item.id)].compactMap { $0 }.max()
+                let best = [Fuzzy.score(rest, item.title), Fuzzy.keyword(rest, Self.commandKeywords(item))].compactMap { $0 }.max()
                 return best.map { ($0, item) }
             }.sorted { $0.0 > $1.0 }.map(\.1)
             return [LauncherSection(id: "commands", title: L("Komutlar", "Commands"), items: list)].filter { !$0.items.isEmpty }
@@ -547,8 +557,10 @@ final class LauncherModel {
             let suggestions = suggested.compactMap { id in commands.first { $0.id == id } }
                 .filter { item in !recents.contains { $0.id == item.id } && !favorites.contains { $0.id == item.id } }
             sections.append(LauncherSection(id: "suggestions", title: L("Öneriler", "Suggestions"), items: suggestions))
+            // Help already starred or used lately isn't listed twice: two rows with one id confuse the arrow keys.
+            let shown = Set((favorites + recents).map(\.id))
             sections.append(LauncherSection(id: "howto", title: L("Nasıl kullanılır", "How to use it"),
-                                            items: howToItems(commands: commands)))
+                                            items: howToItems(commands: commands).filter { !shown.contains($0.id) }))
             return sections.filter { !$0.items.isEmpty }
         }
 
@@ -691,7 +703,8 @@ final class LauncherModel {
 
         // "gh nabiz": a quicklink keyword followed by a search.
         let words = query.split(separator: " ", maxSplits: 1).map(String.init)
-        if words.count == 2, let link = LauncherStore.shared.quicklinks.first(where: { $0.keyword.lowercased() == words[0].lowercased() }) {
+        // Only a link with a place for the search; İ/ı fold like i so a Turkish keyboard finds the keyword.
+        if words.count == 2, let link = LauncherStore.shared.quicklinks.first(where: { Fuzzy.fold($0.keyword) == Fuzzy.fold(words[0]) && $0.takesQuery }) {
             sections.append(LauncherSection(id: "search", title: L("Ara", "Search"), items: [searchItem(link, words[1])]))
         }
 
@@ -722,18 +735,7 @@ final class LauncherModel {
         sections.append(LauncherSection(id: "apps", title: L("Uygulamalar", "Apps"),
                                         items: ranked(apps, keywords: { $0.subtitle ?? "" }, limit: 6)))
         sections.append(LauncherSection(id: "commands", title: L("Komutlar", "Commands"),
-                                        items: ranked(commands + timerItems(query) + soundItems(query), keywords: { item in
-                                            if item.id.hasPrefix("shortcut:") { return "shortcut kestirme" }
-                                            if item.id.hasPrefix("aicmd:") { return "ai yapay zeka komut command prompt" }
-                                            if item.id.hasPrefix("layout") { return "pencere window layout yerleşim düzen set" }
-                                            if item.id.hasPrefix("kbd:") { return "klavye keyboard dil language giriş input kaynak source \(item.accessory ?? "")" }
-                                            if item.id.hasPrefix("win:") { return WindowAction(rawValue: String(item.id.dropFirst(4)))?.keywords ?? "" }
-                                            if item.id.hasPrefix("audio:") { return "ses çıkış output sound speaker hoparlör kulaklık headphones" }
-                                            if item.id.hasPrefix("bt:") { return "bluetooth bt bağlan connect disconnect kes kulaklık" }
-                                            if item.id.hasPrefix("script:") { return "script betik" }
-                                            if item.id.hasPrefix("cmd:port-") { return "port dev server sunucu durdur stop kill \(item.subtitle ?? "")" }
-                                            return Self.keywords[item.id] ?? item.id.split(separator: ":").last.map(String.init) ?? ""
-                                        }, limit: 8)))
+                                        items: ranked(commands + timerItems(query) + soundItems(query), keywords: Self.commandKeywords, limit: 8)))
         // Another app's window, by its title: a document, a browser tab, a chat. Only close matches, from two letters.
         if query.count >= 2, !Self.asksForWindows(query) {
             let matched = windows.compactMap { window -> (match: Int, window: WindowSwitcher.Window)? in
@@ -767,7 +769,7 @@ final class LauncherModel {
         }
 
         let snippets = LauncherStore.shared.snippets.compactMap { snippet -> (match: Int, snippet: Snippet)? in
-            let keyword = snippet.keyword.lowercased(), typed = query.lowercased()
+            let keyword = Fuzzy.fold(snippet.keyword), typed = Fuzzy.fold(query)
             // The keyword typed in full is as sure as a name typed in full.
             let byKeyword: Int? = keyword.isEmpty ? nil : keyword == typed ? 1000 : keyword.hasPrefix(typed) ? 900 - keyword.count : nil
             return [byKeyword, Fuzzy.score(query, snippet.name)].compactMap { $0 }.max().map { ($0, snippet) }
@@ -778,7 +780,7 @@ final class LauncherModel {
 
         let links = LauncherStore.shared.quicklinks.compactMap { link -> (match: Int, link: Quicklink)? in
             guard words.count == 1 else { return nil }
-            let match = link.keyword.lowercased() == query.lowercased() ? 1000 : Fuzzy.score(query, link.name)
+            let match = Fuzzy.fold(link.keyword) == Fuzzy.fold(query) ? 1000 : Fuzzy.score(query, link.name)
             return match.map { ($0, link) }
         }
         candidates += links.map { TopHitCandidate(id: "link:\($0.link.keyword)", score: $0.match + lift("link:\($0.link.keyword)"), match: $0.match) }
@@ -1267,6 +1269,20 @@ final class LauncherModel {
     }
 
     // MARK: Commands
+
+    /// The words a command row answers to besides its title: the same for the normal search and for "> …".
+    static func commandKeywords(_ item: LauncherItem) -> String {
+        if item.id.hasPrefix("shortcut:") { return "shortcut kestirme" }
+        if item.id.hasPrefix("aicmd:") { return "ai yapay zeka komut command prompt" }
+        if item.id.hasPrefix("layout") { return "pencere window layout yerleşim düzen set" }
+        if item.id.hasPrefix("kbd:") { return "klavye keyboard dil language giriş input kaynak source \(item.accessory ?? "")" }
+        if item.id.hasPrefix("win:") { return WindowAction(rawValue: String(item.id.dropFirst(4)))?.keywords ?? "" }
+        if item.id.hasPrefix("audio:") { return "ses çıkış output sound speaker hoparlör kulaklık headphones" }
+        if item.id.hasPrefix("bt:") { return "bluetooth bt bağlan connect disconnect kes kulaklık" }
+        if item.id.hasPrefix("script:") { return "script betik" }
+        if item.id.hasPrefix("cmd:port-") { return "port dev server sunucu durdur stop kill \(item.subtitle ?? "")" }
+        return keywords[item.id] ?? item.id.split(separator: ":").last.map(String.init) ?? ""
+    }
 
     /// Extra words each command answers to, in both languages, so "kilit" and "lock" both find "Lock screen".
     private static let keywords: [String: String] = [
@@ -2090,7 +2106,7 @@ extension LauncherModel {
             let typed = text.trimmingCharacters(in: .whitespaces)
             var pair: (Quicklink, String)? = item.id.hasPrefix("link:")
                 ? links.first { "link:\($0.keyword)" == item.id }.map { ($0, "") }
-                : words.count == 2 ? links.first { $0.keyword.lowercased() == words[0].lowercased() }.map { ($0, words[1]) }
+                : words.count == 2 ? links.first { Fuzzy.fold($0.keyword) == Fuzzy.fold(words[0]) && $0.takesQuery }.map { ($0, words[1]) }
                     ?? LauncherStore.shared.webSearch.map { ($0, typed) }
                 : LauncherStore.shared.webSearch.map { ($0, typed) }
             if let argument, case .quicklink(let link) = argument.target { pair = (link, typed) }

@@ -44,6 +44,8 @@ final class FileSearch {
     private func start(_ text: String) {
         stop()
         term = text
+        // The last search's files belong to other letters: showing them under this term would let ↩ open one.
+        results = []
         searching = true
         let query = NSMetadataQuery()
         query.searchScopes = [NSMetadataQueryUserHomeScope]

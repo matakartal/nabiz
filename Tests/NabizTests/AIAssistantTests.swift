@@ -595,6 +595,73 @@ struct AIAssistantTests {
         #expect(AIConversation.title("Hello there\nsecond line", attachment: nil) == "Hello there")
         #expect(AIConversation.title("Summarise", attachment: "Quarterly report\nmore") == "Summarise: Quarterly report")
     }
+
+    @Test func aTooLongLastMessageKeepsItsEnd() {
+        let long = String(repeating: "a", count: 6_000) + "THE END"
+        let messages = [AIMessage(role: .user, text: "THE START" + long), AIMessage(role: .assistant, text: "ok"),
+                        AIMessage(role: .user, text: "next")]
+        // The newest earlier message ("ok") fits; the long one before it doesn't, and is left out.
+        #expect(!AIAssistant.prompt(for: messages, engine: .onDevice).contains("THE START"))
+        let alone = [AIMessage(role: .user, text: "hi"), AIMessage(role: .assistant, text: "THE START" + long),
+                     AIMessage(role: .user, text: "next")]
+        let prompt = AIAssistant.prompt(for: alone, engine: .onDevice)
+        #expect(prompt.contains("THE END\n</assistant>"))
+        #expect(!prompt.contains("THE START"))
+        #expect(prompt.hasSuffix("next"))
+    }
+
+    @Test func onDevicePromptsLoseTheirMiddle() {
+        let prompt = "Summarise this:" + String(repeating: "x", count: 20_000) + "last words"
+        let fitted = OnDeviceAI.fitted(prompt, limit: 900)
+        #expect(fitted.count == 900)
+        #expect(fitted.hasPrefix("Summarise this:"))
+        #expect(fitted.hasSuffix("last words"))
+        #expect(OnDeviceAI.fitted("short", limit: 900) == "short")
+    }
+
+    @Test func codexModelIsTheTopLevelOne() {
+        #expect(AIEngines.codexModel(config: "model = \"gpt-5.5\" # the default\n") == "gpt-5.5")
+        #expect(AIEngines.codexModel(config: "model = gpt-5 # note") == "gpt-5")
+        #expect(AIEngines.codexModel(config: "model_provider = \"x\"\n[profiles.fast]\nmodel = \"o4-mini\"") == "")
+        #expect(AIEngines.codexModel(config: "[profiles.fast]\nmodel = \"o4-mini\"\n") == "")
+        #expect(AIEngines.codexModel(config: "  model='gpt-5'\n[tools]\nmodel = \"other\"") == "gpt-5")
+    }
+
+    @Test func statusesAreWholeNumbers() {
+        #expect(AIRunner.hasStatus("http 429 too many requests", 429))
+        #expect(AIRunner.hasStatus("status:401", 401))
+        #expect(!AIRunner.hasStatus("took 14290 ms", 429))
+        #expect(!AIRunner.hasStatus("request id req_401ab", 401))
+        #expect(!AIRunner.hasStatus("msg-x429y", 429))
+    }
+
+    @MainActor @Test func anEditKeepsItsMessagesUntilItEnds() {
+        AIChatStore.persists = false
+        let question = AIMessage(role: .user, text: "q"), answer = AIMessage(role: .assistant, text: "a")
+        let edited = AIMessage(role: .user, text: "q2"), second = AIMessage(role: .assistant, text: "a2")
+        let record = AIConversation.Record(id: UUID(), title: "t", messages: [question, answer, edited, second],
+                                           engine: .claude, model: "", created: Date(), updated: Date())
+        let chat = AIConversation(record: record)
+        let removed = chat.takeBack(edited.id)
+        #expect(removed?.count == 2 && chat.editOpen)
+        // Nothing new is written while they're out, so they can always go back.
+        chat.regenerate()
+        chat.send("other")
+        #expect(!chat.isRunning && chat.messages.count == 2)
+        #expect(chat.putBack(removed ?? []))
+        #expect(chat.messages.map(\.text) == ["q", "a", "q2", "a2"] && !chat.editOpen)
+    }
+
+    @MainActor @Test func everyClaudeSessionIsRemembered() throws {
+        var record = AIConversation.Record(id: UUID(), title: "t", messages: [AIMessage(role: .user, text: "q")],
+                                           engine: .claude, model: "", created: Date(), updated: Date())
+        record.claudeSession = "old"
+        // Saved before the list existed: its one session still counts.
+        let chat = AIConversation(record: record)
+        #expect(chat.claudeSessions == ["old"])
+        let decoded = try JSONDecoder().decode(AIConversation.Record.self, from: JSONEncoder().encode(chat.record))
+        #expect(decoded.claudeSessions == ["old"])
+    }
 }
 
 @Suite("Markdown")

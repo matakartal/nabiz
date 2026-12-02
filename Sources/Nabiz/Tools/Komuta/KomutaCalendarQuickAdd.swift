@@ -52,7 +52,13 @@ struct CalendarQuickAdd: Equatable {
         } else {
             end = start.addingTimeInterval(length)
         }
-        return (start, max(end, start.addingTimeInterval(15 * 60)), false)
+        end = max(end, start.addingTimeInterval(15 * 60))
+        // A time said without a day that is already over today means tomorrow ("15:00" typed at 16:00).
+        if self.day == nil, at == nil, time != nil, end <= base,
+           let nextStart = calendar.date(byAdding: .day, value: 1, to: start), let nextEnd = calendar.date(byAdding: .day, value: 1, to: end) {
+            return (nextStart, nextEnd, false)
+        }
+        return (start, end, false)
     }
 
     // MARK: Parsing

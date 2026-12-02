@@ -310,7 +310,20 @@ enum RecStore {
     static func folder(for id: UUID) -> URL { folder.appendingPathComponent(id.uuidString, isDirectory: true) }
     static func video(for id: UUID) -> URL { folder(for: id).appendingPathComponent("video.mov") }
 
+    /// One write at a time, in the order asked: an older save can never land after a newer one.
+    private static let writer = DispatchQueue(label: "nabiz.rec.save", qos: .utility)
+
+    /// Writes now (after any save still queued).
     static func save(_ meta: RecMeta) {
+        writer.sync { write(meta) }
+    }
+
+    /// Writes in the background, in order.
+    static func saveLater(_ meta: RecMeta) {
+        writer.async { write(meta) }
+    }
+
+    private static func write(_ meta: RecMeta) {
         let url = folder(for: meta.id).appendingPathComponent("recording.json")
         if let data = try? JSONEncoder().encode(meta) { try? data.write(to: url, options: .atomic) }
     }

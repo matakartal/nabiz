@@ -32,9 +32,10 @@ final class ItemBindings {
 
     /// The item an alias stands for, when the whole query is that alias.
     func id(forAlias query: String) -> String? {
-        let query = query.trimmingCharacters(in: .whitespaces).lowercased()
+        // Folded, so an alias saved as "iş" is found when typed "İŞ" (plain lowercasing turns İ into i + a dot).
+        let query = Fuzzy.fold(query.trimmingCharacters(in: .whitespaces))
         guard !query.isEmpty else { return nil }
-        return all.first { $0.alias?.lowercased() == query }?.id
+        return all.first { $0.alias.map(Fuzzy.fold) == query }?.id
     }
 
     func setAlias(_ alias: String?, id: String, title: String) {
@@ -85,7 +86,7 @@ final class ItemBindings {
         switch alert.runModal() {
         case .alertFirstButtonReturn:
             let alias = field.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
-            if let other = all.first(where: { $0.alias == alias && $0.id != id }), !alias.isEmpty {
+            if let other = all.first(where: { $0.alias.map(Fuzzy.fold) == Fuzzy.fold(alias) && $0.id != id }), !alias.isEmpty {
                 Monitor.panelActions.flash(L("\"\(alias)\" zaten \(other.title) için", "\"\(alias)\" is already \(other.title)'s"))
                 return
             }

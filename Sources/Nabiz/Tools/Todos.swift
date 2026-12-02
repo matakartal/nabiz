@@ -254,7 +254,15 @@ enum TodoReminders {
     static let snooze = "komuta-todo-snooze"
     private static var last: [String] = []
 
-    static var enabled: Bool { UserDefaults.standard.object(forKey: "todoReminders") as? Bool ?? true }
+    static var enabled: Bool {
+        (UserDefaults.standard.object(forKey: "todoReminders") as? Bool ?? true) && Prefs.bool(Prefs.notificationsAll)
+    }
+
+    /// Sets every reminder again, even when the to-dos haven't changed (the main switch came back on).
+    static func resync() {
+        last = ["-"]
+        sync(NoteStore.shared.todos)
+    }
 
     static func sync(_ todos: [NoteTodo], now: Date = Date()) {
         // Sample notes for screenshots never set real reminders.

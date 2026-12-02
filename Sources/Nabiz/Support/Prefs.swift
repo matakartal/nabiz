@@ -11,6 +11,8 @@ enum Prefs {
     static let panelHotkey = "panelHotkey"
     /// Alerts for critical memory and an almost-used AI limit.
     static let notifications = "notifications"
+    /// Every notification Nabız sends, all at once: off keeps it quiet whatever the other switches say.
+    static let notificationsAll = "notificationsAll"
     /// The welcome window has been shown.
     static let onboarded = "onboarded"
 
@@ -399,7 +401,7 @@ enum Prefs {
             defaults.set("TRY", forKey: baseCurrency)
         }
         defaults.register(defaults: [
-            language: "system", refreshSeconds: 5, hotkey: true, panelHotkey: true, notifications: false, onboarded: false,
+            language: "system", refreshSeconds: 5, hotkey: true, panelHotkey: true, notifications: false, notificationsAll: true, onboarded: false,
             barIcon: false, barLabels: true, barCPU: true, barRAM: true, barGPU: false, barNetwork: false,
             barStyle: "stacked", aiRemaining: true, barMarket: false, barMarketID: "", meterMarket: true, meterMarketID: "BTC",
             showMarkets: true, hiddenTools: "", accentColor: "green", textSize: "normal", panelWidth: 320,
@@ -440,8 +442,20 @@ enum Prefs {
     static func int(_ key: String) -> Int { UserDefaults.standard.integer(forKey: key) }
     static func string(_ key: String) -> String { UserDefaults.standard.string(forKey: key) ?? "" }
 
+    /// Set for a moment to read text in the other language (Help searches both).
+    nonisolated(unsafe) static var languageOverride: Bool?
+
+    /// `body` with every L(…) in it read in Turkish (true) or English (false).
+    static func inLanguage<T>(turkish: Bool, _ body: () -> T) -> T {
+        let before = languageOverride
+        languageOverride = turkish
+        defer { languageOverride = before }
+        return body()
+    }
+
     static var isTurkish: Bool {
-        switch string(language) {
+        if let languageOverride { return languageOverride }
+        return switch string(language) {
         case "tr": true
         case "en": false
         default: systemIsTurkish

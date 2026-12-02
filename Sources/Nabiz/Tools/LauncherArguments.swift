@@ -75,7 +75,8 @@ extension LauncherModel {
         let keyword = String(text.dropLast())
         guard !keyword.isEmpty, !keyword.contains(where: \.isWhitespace) else { return nil }
         if translating && TranslateQuery.text(in: keyword + " x") != nil { return nil }
-        return links.first { $0.keyword.lowercased() == keyword.lowercased() && $0.takesQuery }
+        // İ/ı fold like i, so "İŞ" and "iş" are one keyword.
+        return links.first { Fuzzy.fold($0.keyword) == Fuzzy.fold(keyword) && $0.takesQuery }
     }
 
     func enterArgument(_ target: LauncherArgument.Target) {
@@ -104,9 +105,9 @@ extension LauncherModel {
             if !argument.isLast { advanceArgument() }
             return true
         }
-        let query = text.trimmingCharacters(in: .whitespaces).lowercased()
+        let query = Fuzzy.fold(text.trimmingCharacters(in: .whitespaces))
         let links = LauncherStore.shared.quicklinks
-        if let link = links.first(where: { $0.keyword.lowercased() == query && $0.takesQuery }) {
+        if let link = links.first(where: { Fuzzy.fold($0.keyword) == query && $0.takesQuery }) {
             enterArgument(.quicklink(link))
         } else if let item = selected {
             if let link = links.first(where: { "link:\($0.keyword)" == item.id && $0.takesQuery }) {

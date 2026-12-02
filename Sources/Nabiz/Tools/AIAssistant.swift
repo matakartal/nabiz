@@ -191,14 +191,28 @@ final class AIEngines {
                 }, recommended)
             }
         }
-        var configured = ""
-        if let config = try? String(contentsOf: home.appendingPathComponent("config.toml"), encoding: .utf8) {
-            for line in config.split(separator: "\n") where line.hasPrefix("model") {
-                let parts = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-                if parts.count == 2, parts[0] == "model" { configured = parts[1].trimmingCharacters(in: CharacterSet(charactersIn: "\"'")) }
+        let config = (try? String(contentsOf: home.appendingPathComponent("config.toml"), encoding: .utf8)) ?? ""
+        return (models, codexModel(config: config), efforts)
+    }
+
+    /// The `model = "…"` at the top of Codex's config.toml; the ones under a table (`[profiles.x]`) belong to that
+    /// table, and a `# comment` after the value isn't part of it.
+    nonisolated static func codexModel(config: String) -> String {
+        for line in config.split(whereSeparator: \.isNewline) {
+            let line = line.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("[") { break }
+            let parts = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2, parts[0] == "model" else { continue }
+            var value = parts[1]
+            if let quote = value.first, quote == "\"" || quote == "'",
+               let end = value.dropFirst().firstIndex(of: quote) {
+                value = String(value[value.index(after: value.startIndex)..<end])
+            } else if let hash = value.firstIndex(of: "#") {
+                value = value[..<hash].trimmingCharacters(in: .whitespaces)
             }
+            return value
         }
-        return (models, configured, efforts)
+        return ""
     }
 
     /// `grok models`: "Default model: grok-4.7", then "  * grok-4.7 (default)" and "  - grok-4.6" lines.
@@ -899,9 +913,9 @@ enum AIRunner {
         return L("\(count) dakika", count == 1 ? "1 minute" : "\(count) minutes")
     }
 
-    /// An HTTP status as a whole number ("429", "status: 429"), not inside "14290 ms".
+    /// An HTTP status as a whole word ("429", "status: 429"), not inside "14290 ms" or an id like "req_429ab".
     static func hasStatus(_ text: String, _ code: Int) -> Bool {
-        text.range(of: "(?<![0-9])\(code)(?![0-9])", options: .regularExpression) != nil
+        text.range(of: "\\b\(code)\\b", options: .regularExpression) != nil
     }
 
     /// A CLI's error in plain words.
@@ -1251,8 +1265,18 @@ enum OnDeviceAI {
         return L("macOS 26 ve Apple Intelligence gerekir", "Needs macOS 26 and Apple Intelligence")
     }
 
-    /// The on-device model reads about 4,000 tokens in all, so long chats are cut from the start.
+    /// The on-device model reads about 4,000 tokens in all, so long prompts are cut in the middle.
     static let maxPrompt = 9_000
+
+    /// A prompt that fits: its start (the task's instructions, the background) and its end (the latest message) stay,
+    /// the middle goes.
+    nonisolated static func fitted(_ prompt: String, limit: Int = maxPrompt) -> String {
+        guard prompt.count > limit else { return prompt }
+        let gap = "\n\n[…]\n\n"
+        let room = max(limit - gap.count, 0)
+        let head = room / 3
+        return String(prompt.prefix(head)) + gap + String(prompt.suffix(room - head))
+    }
     /// Open sessions by chat, with how many answers each has given.
     @MainActor private static var sessions: [UUID: (session: AnyObject, answered: Int)] = [:]
 
@@ -1334,7 +1358,7 @@ enum OnDeviceAI {
             } else {
                 session = LanguageModelSession(instructions: Instructions(request.system))
             }
-            if prompt.count > maxPrompt { prompt = String(prompt.suffix(maxPrompt)) }
+            prompt = fitted(prompt)
             do {
                 for try await snapshot in session.streamResponse(to: prompt) {
                     try Task.checkCancellation()
@@ -1344,8 +1368,10 @@ enum OnDeviceAI {
                     if sessions.count > 20 { sessions.removeAll() }
                     sessions[id] = (session, request.answered + 1)
                 }
-            } catch let error as LanguageModelSession.GenerationError {
+            } catch {
+                // Whatever stopped it (an error, or you), the session may hold half a turn: the next answer starts afresh.
                 if let id = request.chatID { sessions[id] = nil }
+                guard let error = error as? LanguageModelSession.GenerationError else { throw error }
                 switch error {
                 case .exceededContextWindowSize: throw AIError(L("Sohbet cihaz içi model için çok uzun; yeni sohbet aç", "The chat is too long for the on-device model; start a new one"))
                 case .guardrailViolation, .refusal: throw AIError(L("Cihaz içi model bunu cevaplamadı", "The on-device model wouldn't answer this"))

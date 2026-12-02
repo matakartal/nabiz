@@ -214,7 +214,7 @@ enum KomutaWeeklyReminder {
     static func update() {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [id])
-        guard Prefs.bool(Prefs.komutaWeekly) else { return }
+        guard Prefs.bool(Prefs.komutaWeekly), Prefs.bool(Prefs.notificationsAll) else { return }
         let content = UNMutableNotificationContent()
         content.title = L("Haftalık rapor", "Weekly report")
         content.userInfo = ["open": Notifier.Open.komuta(.weekly).value]

@@ -240,7 +240,7 @@ struct LauncherView: View {
         // Reading these makes the list follow new rates, copies and file results while it is open.
         let _ = (rates.table, rates.failed, clipboard.items.count, FileSearch.shared.results.count, FileSearch.shared.searching)
         let sections = model.sections
-        let items = sections.filter { !model.collapsed.contains($0.id) }.flatMap(\.items)
+        let items = sections.filter { !model.isFolded($0.id) }.flatMap(\.items)
         let selectedID = model.resolvedSelection(items)
         VStack(spacing: 0) {
             field
@@ -371,7 +371,7 @@ struct LauncherView: View {
                         model: Binding(get: { chat.model }, set: { chat.use(chat.engine, model: $0) }))
             Spacer()
             if chat.isRunning {
-                if model.queuedFollowUp != nil {
+                if model.queuedFollowUps[chat.id] != nil {
                     Text(L("Cevap bitince gönderilecek", "Sends when this answer ends")).foregroundStyle(Theme.textMuted)
                 } else if !model.text.trimmingCharacters(in: .whitespaces).isEmpty {
                     KeyHint(keys: "↩", title: L("Sıraya al", "Queue"), strong: true)
@@ -398,7 +398,7 @@ struct LauncherView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if sections.isEmpty { empty }
                     ForEach(sections) { section in
-                        let folded = model.collapsed.contains(section.id)
+                        let folded = model.isFolded(section.id)
                         Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { model.toggleSection(section.id) } } label: {
                             HStack(spacing: Theme.Spacing.xs) {
                                 Image(systemName: "chevron.right")

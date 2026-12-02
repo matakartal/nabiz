@@ -121,7 +121,9 @@ enum Calculator {
         guard !trimmed.isEmpty else { return [] }
         if let clock = WorldClock.evaluate(trimmed) { return clock }
         if let date = DateMath.evaluate(trimmed) { return date }
-        guard let (tokens, special) = tokenize(trimmed) else { return [] }
+        guard var (tokens, special) = tokenize(trimmed) else { return [] }
+        // "5 km + 3 mi": every amount moved into the first unit, then added like plain numbers.
+        if let mixed = sameUnit(tokens) { tokens = mixed } else { return [] }
         let currencies = tokens.compactMap { token -> String? in
             if case .currency(let code) = token { return code }
             return nil
@@ -148,7 +150,7 @@ enum Calculator {
             }
         }
         if let first = tokens.firstIndex(where: isTag), tokens[(first + 1)...].contains(where: { !isTag($0) }),
-           currencies.count + unitList.count > 1 {
+           currencies.count > 1 || !currencies.isEmpty && !unitList.isEmpty {
             return []
         }
         var parser = Parser(tokens: math)
@@ -169,6 +171,29 @@ enum Calculator {
             return results
         }
         return convertMoney(value, from: from, to: currencies.count > 1 ? currencies[1] : nil)
+    }
+
+    /// Amounts in different units of one kind, each moved into the first unit ("5 km + 3 mi" → 5 + 4.828 km);
+    /// a last unit right after another one stays as the target. Nil when they can't be added.
+    private static func sameUnit(_ tokens: [Token]) -> [Token]? {
+        let unitIndices = tokens.indices.filter { if case .unit = tokens[$0] { true } else { false } }
+        var targetIndex: Int?
+        if let last = unitIndices.last, last == tokens.count - 1, last > 0, case .unit = tokens[last - 1] { targetIndex = last }
+        let amounts = unitIndices.filter { $0 != targetIndex }
+        guard amounts.count > 1, case .unit(let first) = tokens[amounts[0]], let (dimension, firstSize) = units[first] else { return tokens }
+        var result = tokens
+        for index in amounts.dropFirst().reversed() {
+            guard case .unit(let unit) = tokens[index], let (kind, size) = units[unit], kind == dimension,
+                  dimension != .temperature || unit == first, index > 0 else { return nil }
+            let factor = size / firstSize
+            switch result[index - 1] {
+            case .number(let value): result[index - 1] = .number(value * factor)
+            case .constant(let value): result[index - 1] = .constant(value * factor)
+            default: return nil
+            }
+            result.remove(at: index)
+        }
+        return result
     }
 
     // MARK: Money
@@ -297,6 +322,15 @@ enum Calculator {
         return String(value)
     }
 
+    private static func nextIsLength(_ chars: [Character], from start: Int) -> Bool {
+        var i = start
+        while i < chars.count, chars[i].isWhitespace { i += 1 }
+        var j = i
+        while j < chars.count, chars[j].isLetter { j += 1 }
+        guard j > i, let unit = unitWords[String(chars[i..<j])], let (dimension, _) = units[unit] else { return false }
+        return dimension == .length
+    }
+
     /// The tokens, and whether anything beyond a bare number was typed (a function, a constant, a hex literal),
     /// so "pi" or "0xff" answer on their own while "42" doesn't.
     private static func tokenize(_ input: String) -> ([Token], Bool)? {
@@ -363,6 +397,8 @@ enum Calculator {
                     continue
                 }
                 if let unit = unitWords[word] { tokens.append(.unit(unit)); continue }
+                // "12 in cm": "in" between a number and a length is inches; elsewhere it is a filler word.
+                if word == "in", case .number = tokens.last, nextIsLength(chars, from: i) { tokens.append(.unit("in")); continue }
                 if let crypto = Crypto.code(word) { tokens.append(.currency(crypto)); continue }
                 if fillers.contains(word) { continue }
                 return nil

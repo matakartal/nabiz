@@ -10,7 +10,7 @@ enum Backup {
     static let fileExtension = "nabizbackup"
     private static let lastKey = "lastAutoBackup"
     /// Not worth carrying to another Mac, or private to this one.
-    private static let skipped: Set<String> = ["rateCache", "aiAlertLog", "launcherRecents", lastKey, "lastAutoBackupFailure", "currentNote",
+    private static let skipped: Set<String> = ["rateCache", "aiAlertLog", "notifyLog", "launcherRecents", lastKey, "lastAutoBackupFailure", "currentNote",
                                                "NSWindow Frame", "bluetoothAsked", "crashReports"]
 
     static var lastAutoBackup: Date? { UserDefaults.standard.object(forKey: lastKey) as? Date }

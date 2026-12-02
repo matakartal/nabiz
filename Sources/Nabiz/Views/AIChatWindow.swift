@@ -379,6 +379,8 @@ final class AIChatState {
 
     /// Sends what's in the box (or the given text) to the open chat, starting one if needed.
     func send(_ text: String? = nil, attachment: String? = nil, prompt: String? = nil, attachmentName: String? = nil) {
+        // While the chat is being summarised nothing new goes in; what you wrote stays in the box until it's done.
+        if let conversation, conversation.compacting { return }
         let fromBox = text == nil
         let text = text ?? draft
         var attachment = attachment
@@ -398,6 +400,7 @@ final class AIChatState {
         if let editing {
             let kept = Set(images)
             AIImages.remove(editing.removed.flatMap { $0.images ?? [] }.filter { !kept.contains($0) })
+            AIChatStore.shared.conversation(editing.chat)?.endEdit()
         }
         editing = nil
         if let selection { suggestions[selection] = nil }
@@ -443,8 +446,9 @@ final class AIChatState {
 
     func cancelEdit() {
         guard let editing else { return }
+        // Only once they're back in the chat; otherwise the edit stays open so they're never lost.
+        if let chat = AIChatStore.shared.conversation(editing.chat), !chat.putBack(editing.removed) { return }
         self.editing = nil
-        AIChatStore.shared.conversation(editing.chat)?.putBack(editing.removed)
         if selection == editing.chat {
             draft = editing.draft.text
             attachments = editing.draft.attachments

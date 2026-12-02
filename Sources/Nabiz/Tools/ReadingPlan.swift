@@ -214,7 +214,7 @@ final class ReadingStore {
     func scheduleReminder(now: Date = Date()) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [Self.reminderID])
-        guard !active.isEmpty, Prefs.bool(Prefs.readingRemind),
+        guard !active.isEmpty, Prefs.bool(Prefs.readingRemind), Prefs.bool(Prefs.notificationsAll),
               let when = Self.nextReminder(hour: Prefs.int(Prefs.readingRemindHour), readToday: readToday, now: now) else { return }
         let content = UNMutableNotificationContent()
         content.title = L("Bugünkü okuma", "Today's reading")

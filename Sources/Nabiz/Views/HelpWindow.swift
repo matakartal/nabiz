@@ -215,9 +215,13 @@ struct HelpView: View {
 
     private var results: some View {
         let query = state.query.trimmingCharacters(in: .whitespaces)
-        let found = (Self.features + Self.tips + Self.all).filter { item in
+        // Found in either language: "kayıt" finds Record in English too. Both lists are built in the same order.
+        let here = Self.features + Self.tips + Self.all
+        let other = Prefs.inLanguage(turkish: !Prefs.isTurkish) { Self.features + Self.tips + Self.all }
+        let matches = { (item: HelpItem) in
             [item.title, item.detail, item.example ?? "", item.keys ?? "", item.group, item.words].contains { Fuzzy.contains(query, $0) }
         }
+        let found = here.indices.filter { matches(here[$0]) || (other.count == here.count && matches(other[$0])) }.map { here[$0] }
         return VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
             if found.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
