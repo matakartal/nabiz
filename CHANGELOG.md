@@ -2,6 +2,9 @@
 
 ## 1.17.2
 
+- **"New in this version" is back in the panel:** the card hadn't been written since 1.15, so it stayed away after
+  that one was closed. It now shows what came since (Komuta, reading with marks, to-dos with days and times, smarter
+  notifications), and a release can't go out with an old card again.
 - **One switch for every notification:** Settings → General → Notifications turns all of Nabız's notifications off,
   reminders included, and sets them again when it comes back on.
 - **Calculator:** "5 km + 3 mi" converts and adds (9.83 km), and "12 in cm" reads inches.

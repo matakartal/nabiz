@@ -24,6 +24,13 @@ if ! xcrun notarytool history --keychain-profile nabiz >/dev/null 2>&1; then
     exit 1
 fi
 
+# A new minor version comes with its own What's New card in the panel (its id starts with major.minor).
+MINOR=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist | cut -d. -f1-2)
+if ! grep -q "static let id = \"$MINOR-" Sources/Nabiz/Support/WhatsNew.swift; then
+    echo "WhatsNew.swift still shows an older version's card: write the $MINOR one and set its id to \"$MINOR-…\"." >&2
+    exit 1
+fi
+
 # Never ship a build whose tests fail.
 swift test
 SIGN_IDENTITY="$IDENTITY" NOTARY_PROFILE=nabiz ./build.sh dmg

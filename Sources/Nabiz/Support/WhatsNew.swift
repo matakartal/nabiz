@@ -2,10 +2,11 @@
 import Foundation
 
 /// The short "New in this version" list the panel shows once, until it's closed.
-/// Change `id` whenever the list changes, so people who closed the old one see the new one.
+/// Change `id` whenever the list changes, so people who closed the old one see the new one. It starts with the
+/// version's major.minor: release.sh refuses a new minor version whose card wasn't written.
 @MainActor
 enum WhatsNew {
-    static let id = "1.15-habits"
+    static let id = "1.17-komuta"
 
     struct Item: Identifiable {
         let id: String
@@ -23,22 +24,22 @@ enum WhatsNew {
 
     static var items: [Item] {
         [
-            Item(id: "habits", symbol: "checkmark.circle", title: L("Her gün yaptıkların", "Habits, day by day"),
-                 detail: L("Panelde tek tıkla işaretle; son yedi gün, seri ve GitHub gibi bir yıllık ızgara.",
-                           "Tick them in the panel in one click; the last seven days, your streak and a year in a grid like GitHub's."),
-                 keys: "") { SettingsWindow.show(.habits) },
-            Item(id: "reading", symbol: "book", title: L("Kuran, Tevrat ve İncil okuma planı", "A reading plan for the Quran, Tevrat and İncil"),
-                 detail: L("Kitabı indir, 30–365 güne böl; bugünkü okuma panelde, günün sözü en üstte.",
-                           "Download a book and split it into 30–365 days; today's reading in the panel, a quote of the day on top."),
-                 keys: "") { SettingsWindow.show(.quote) },
-            Item(id: "launcher", symbol: "magnifyingglass", title: L("Kendini anlatan başlatıcı", "A launcher that explains itself"),
-                 detail: L("Her komut ne yaptığını söyler; > hepsini listeler, ⌘K ya da sağ tık bir satırla başka neler yapılır gösterir.",
-                           "Every command says what it does; > lists them all, ⌘K or a right-click shows what else a row can do."),
-                 keys: "") { LauncherPanel.shared.show() },
-            Item(id: "ticker", symbol: "text.line.last.and.arrowtriangle.forward", title: L("Sırayla değişen alt satır", "A bottom line that takes turns"),
-                 detail: L("Panelin altında pil, hava, dünya saatleri, bugün yaptıkların ve ipuçları sırayla geçer.",
-                           "The battery, the weather, world clocks, what Nabız did today and tips take turns at the bottom of the panel."),
-                 keys: "") { SettingsWindow.show(.panel) },
+            Item(id: "komuta", symbol: "square.grid.2x2", title: L("Komuta: her şey tek pencerede", "Komuta: everything in one window"),
+                 detail: L("Günün özeti, notlar, yapılacaklar, takvim, şirketler, sağlık ve AI sohbeti; arama hepsini bulur.",
+                           "Your day's brief, notes, to-dos, the calendar, companies, health and the AI chat; search finds it all."),
+                 keys: "") { KomutaWindow.show() },
+            Item(id: "reading", symbol: "book.pages", title: L("Okurken işaretle, AI'ya sor", "Mark as you read, ask the AI"),
+                 detail: L("Ayetleri renkle işaretle, not al; kaldığın yerde açılır, yan çizgi sayfada nerede olduğunu gösterir.",
+                           "Paint verses, add notes; it opens where you left off, and a line beside the page shows where you are."),
+                 keys: "") { KomutaWindow.show(.reading) },
+            Item(id: "todos", symbol: "checklist", title: L("Günlü saatli yapılacaklar", "To-dos with days and times"),
+                 detail: L("\"faturayı öde yarın 10:00 !\" yaz: günü, saati ve önceliği anlaşılır, vaktinde hatırlatır.",
+                           "Type \"pay the bill tomorrow 10:00 !\": the day, time and priority are understood, and it reminds you on time."),
+                 keys: "") { KomutaWindow.show(.todos) },
+            Item(id: "notifications", symbol: "bell.badge", title: L("Daha akıllı bildirimler", "Smarter notifications"),
+                 detail: L("Tıklayınca ilgili yeri açar, aynı uyarıyı tekrar tekrar göndermez; hepsini tek düğmeyle kapatabilirsin.",
+                           "A click opens what it's about, the same alert doesn't keep coming, and one switch turns them all off."),
+                 keys: "") { SettingsWindow.show(.general) },
         ]
     }
 }
