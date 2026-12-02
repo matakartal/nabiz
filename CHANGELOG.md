@@ -25,6 +25,10 @@
   before); a window that has reset since the last reading no longer shows the old number in red; Codex's per-model
   caps carry the model's name and no longer count as the account being full; the chat's limits button shows "left"
   or "used" as set in Settings and refreshes when opened.
+- **Claude Code totals count every reply once:** a subagent that repeats its parent's replies, or a session moved
+  to another project folder, no longer adds the same reply twice.
+- **⌘1…⌘9 in the AI chat** go down the sidebar as you see it: pinned, open folders, then the rest by date or AI;
+  folded parts are skipped.
 - Find in chat and ⌘K search read Turkish letters ("kapı" finds "KAPI") and no longer lag with a long history; a big
   PDF no longer freezes the chat window while it's read; copied text keeps the 400 KB limit; Turkish says "Codex'e
   sor" and "Gemini'ye sor"; dictation can't open two microphones; Reduce Motion fades chat messages instead of

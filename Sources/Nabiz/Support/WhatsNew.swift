@@ -6,7 +6,7 @@ import Foundation
 /// version's major.minor: release.sh refuses a new minor version whose card wasn't written.
 @MainActor
 enum WhatsNew {
-    static let id = "1.17-komuta"
+    static let id = "1.18-homebrew"
 
     struct Item: Identifiable {
         let id: String
@@ -24,22 +24,18 @@ enum WhatsNew {
 
     static var items: [Item] {
         [
-            Item(id: "komuta", symbol: "square.grid.2x2", title: L("Komuta: her şey tek pencerede", "Komuta: everything in one window"),
-                 detail: L("Günün özeti, notlar, yapılacaklar, takvim, şirketler, sağlık ve AI sohbeti; arama hepsini bulur.",
-                           "Your day's brief, notes, to-dos, the calendar, companies, health and the AI chat; search finds it all."),
-                 keys: "") { KomutaWindow.show() },
-            Item(id: "reading", symbol: "book.pages", title: L("Okurken işaretle, AI'ya sor", "Mark as you read, ask the AI"),
-                 detail: L("Ayetleri renkle işaretle, not al; kaldığın yerde açılır, yan çizgi sayfada nerede olduğunu gösterir.",
-                           "Paint verses, add notes; it opens where you left off, and a line beside the page shows where you are."),
-                 keys: "") { KomutaWindow.show(.reading) },
-            Item(id: "todos", symbol: "checklist", title: L("Günlü saatli yapılacaklar", "To-dos with days and times"),
-                 detail: L("\"faturayı öde yarın 10:00 !\" yaz: günü, saati ve önceliği anlaşılır, vaktinde hatırlatır.",
-                           "Type \"pay the bill tomorrow 10:00 !\": the day, time and priority are understood, and it reminds you on time."),
-                 keys: "") { KomutaWindow.show(.todos) },
-            Item(id: "notifications", symbol: "bell.badge", title: L("Daha akıllı bildirimler", "Smarter notifications"),
-                 detail: L("Tıklayınca ilgili yeri açar, aynı uyarıyı tekrar tekrar göndermez; hepsini tek düğmeyle kapatabilirsin.",
-                           "A click opens what it's about, the same alert doesn't keep coming, and one switch turns them all off."),
-                 keys: "") { SettingsWindow.show(.general) },
+            Item(id: "homebrew", symbol: "mug", title: L("Homebrew tek tıkla güncel", "Homebrew up to date in one tap"),
+                 detail: L("Yeni sürümü olan paketler panelde listelenir; Terminal açmadan tek tek ya da hepsini güncelle.",
+                           "Packages with a newer version show in the panel; update one or all without opening Terminal."),
+                 keys: "") { SettingsWindow.show(.developer, anchor: "developer.homebrew") },
+            Item(id: "aichat", symbol: "bubble.left.and.text.bubble.right", title: L("Daha güvenilir AI sohbeti", "A more dependable AI chat"),
+                 detail: L("Yazdığın mesaj kaybolmaz, cevaplar düzgün görünür ve hızlı akar, hatalar ne olduğunu açıkça söyler.",
+                           "What you write is never lost, answers look right and stream fast, and errors say plainly what happened."),
+                 keys: "⌃⌥I") { AIChatWindow.show() },
+            Item(id: "usage", symbol: "chart.bar", title: L("Doğru AI limitleri ve maliyet", "Accurate AI limits and cost"),
+                 detail: L("Devam ettirilen Claude Code oturumları iki kez sayılmaz; sıfırlanan limitler eski rakamla kalmaz.",
+                           "Resumed Claude Code sessions aren't counted twice, and a limit that reset doesn't keep its old number."),
+                 keys: "") { AIChatWindow.showLimits() },
         ]
     }
 }
