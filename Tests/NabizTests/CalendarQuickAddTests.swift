@@ -157,4 +157,31 @@ struct CalendarQuickAddTests {
         let late = when("yarın 22:00-01:00 parti")
         #expect(late.start == date(12, 1, 22) && late.end == date(12, 2, 1))
     }
+
+    @Test func dottedTimeAfterSaatIsATime() {
+        #expect(when("saat 14.10 toplantı").start == date(11, 30, 14, 10))
+        #expect(when("yarın 9.10'da standup").start == date(12, 1, 9, 10))
+        // Alone, "5.12" is still 5 December.
+        #expect(when("5.12 doğum günü").allDay)
+    }
+
+    @Test func dottedMeridiem() {
+        let span = when("dinner tomorrow at 9 p.m.", turkish: false)
+        #expect(span.start == date(12, 1, 21))
+        #expect(parse("dinner tomorrow at 9 p.m.", turkish: false).title == "Dinner")
+    }
+
+    @Test func nightMeansSmallHours() {
+        #expect(when("yarın gece 2'de sunucu bakımı").start == date(12, 1, 2))
+        #expect(when("yarın gece 11'de film").start == date(12, 1, 23))
+    }
+
+    @Test func daylightSavingDayKeepsTheClockTime() {
+        var berlin = Calendar(identifier: .gregorian)
+        berlin.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        let base = berlin.date(from: DateComponents(year: 2027, month: 3, day: 27, hour: 9))!
+        let quick = CalendarQuickAdd.parse("yarın 10:00 toplantı", now: base, calendar: berlin, turkish: true)
+        let start = quick.interval(base: base, calendar: berlin).start
+        #expect(berlin.component(.hour, from: start) == 10 && berlin.component(.day, from: start) == 28)
+    }
 }

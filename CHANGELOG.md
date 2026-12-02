@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Developer clean-up checks again before it deletes:** a Rust cache that started building after the scan, a
+  simulator opened since, or a project cloned again since is left alone; chats of a project on an unplugged disk no
+  longer count as a deleted project's; Playwright keeps the browser builds an installed version still needs; a folder
+  named Logs or SourcePackages goes only when Xcode made it; a repository and its worktrees are scanned once instead
+  of listing the same items twice; a scan that finishes after a clean-up no longer brings the cleaned items back; and
+  the Xcode tile waits for a running build and says what it really freed.
+- **Quick add reads times right:** "saat 14.10" and "9.10'da" are times, not dates; "9 p.m." works; "gece 2'de" is
+  2 at night, not 2 in the afternoon; and times stay put on daylight-saving days.
+- **Calculator:** "0.125" is never read as 125, different units or currencies aren't added as plain numbers
+  ("5 km + 3 mi" gives no answer instead of a wrong one), and "10x5" no longer shows hex and binary rows.
+- **Screen recording:** starting a new recording while the last one is still starting or saving is refused instead
+  of mixing the two up; "Discard and record again" after an AI app's recording records the same thing; cutting a
+  caption keeps what was already cut and the speed-ups around it; and an edit made while playing no longer jumps
+  back to the start.
+- To-do reminders keep their own notification, so one is never replaced by another to-do's.
+
 - **Notifications that make sense:** clicking one opens what it's about (the meeting's link, the downloaded file,
   the habits, reading or weekly page, the overview), and a to-do's Done and In an hour buttons work from the first
   one on. Memory and CPU alerts come at most once an hour and a nearly full disk once a day, even when the value

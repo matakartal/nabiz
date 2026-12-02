@@ -179,4 +179,11 @@ struct RecTests {
         #expect(!ScreenPrivacy.privateBundles(includeNotifications: false).contains("com.apple.notificationcenterui"))
         #expect(!bundles.contains(""))
     }
+
+    @Test func cuttingACaptionKeepsWhatWasCut() {
+        let (cuts, speeds) = RecEditorModel.cutting(from: 8, to: 9, cuts: [RecCut(start: 5, end: 10)],
+                                                    speeds: [RecSpeed(start: 0, end: 20, rate: 3)])
+        #expect(cuts.count == 1 && cuts[0].start == 5 && cuts[0].end == 10)
+        #expect(speeds.map(\.start) == [0, 10] && speeds.map(\.end) == [5, 20])
+    }
 }

@@ -213,6 +213,8 @@ final class RecRecorder {
     static let shared = RecRecorder()
 
     private(set) var isRecording = false
+    /// Starting or still saving: a second start now would share (and overwrite) this recording's id and tracks.
+    private(set) var busy = false
     private(set) var startedAt: Date?
     /// Since when it's paused (host seconds), nil while recording.
     private(set) var pausedSince: Double?
@@ -280,7 +282,9 @@ final class RecRecorder {
     /// With `wholeApp` too, every window of that window's app on the screen is recorded instead.
     func start(screen: NSScreen, rect: CGRect?, window windowID: CGWindowID? = nil, wholeApp: Bool = false, sound: Bool, microphone: Bool,
                camera wantsCamera: Bool = false) async throws {
-        guard !isRecording else { return }
+        guard !isRecording, !busy else { throw RecError.busy }
+        busy = true
+        defer { busy = false }
         // Five minutes of a 5K screen is about a gigabyte: refuse to start where it would fill the disk at once.
         if let free = Self.freeSpace(), free < 1_000_000_000 { throw RecError.lowDisk }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -421,6 +425,8 @@ final class RecRecorder {
     func stop(because reason: Error? = nil) async -> RecMeta? {
         guard isRecording, let stream, let writer else { return nil }
         isRecording = false
+        busy = true
+        defer { busy = false }
         stopTracking()
         unwatch()
         if let activity { ProcessInfo.processInfo.endActivity(activity) }

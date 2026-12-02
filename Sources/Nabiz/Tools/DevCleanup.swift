@@ -96,23 +96,47 @@ enum DevCleanup {
     static func scan() -> [CleanupItem] {
         let home = NSHomeDirectory()
         let projects = Projects.find()
+        let repositories = oneCheckoutEach(projects)
         let found = Found()
         let jobs: [@Sendable () -> [CleanupItem]] = [
             { simulators() },
             { xcode(home: home) },
             { buildCopies(projects: projects) },
-            { worktrees(projects: projects) },
+            { worktrees(projects: repositories) },
             { nodeModules(projects: projects) },
             { packageCaches(home: home) },
             { playwright(home: home) },
             { docker() },
             { claudeTranscripts(home: home) },
-            { mergedBranches(projects: projects) },
+            { mergedBranches(projects: repositories) },
         ]
         DispatchQueue.concurrentPerform(iterations: jobs.count) { index in
             found.add(jobs[index]())
         }
         return found.items.filter { $0.size > 0 || $0.kind == .mergedBranches && !$0.targets.isEmpty }.sorted { $0.size > $1.size }
+    }
+
+    /// A repository and its linked worktrees list the same worktrees and branches: keep one checkout of each,
+    /// the main one when it is among them.
+    static func oneCheckoutEach(_ projects: [String]) -> [String] {
+        var seen: [String: String] = [:]
+        var order: [String] = []
+        for project in projects {
+            let common = Shell.run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], in: project, timeout: 15)
+            let key = common.ok ? common.output.trimmingCharacters(in: .whitespacesAndNewlines) : project
+            var isDirectory: ObjCBool = false
+            let isMain = FileManager.default.fileExists(atPath: project + "/.git", isDirectory: &isDirectory) && isDirectory.boolValue
+            if seen[key] == nil { order.append(key); seen[key] = project } else if isMain { seen[key] = project }
+        }
+        return order.compactMap { seen[$0] }
+    }
+
+    /// simctl writes dates with or without fractions of a second.
+    static func isoDate(_ text: String) -> Date? {
+        let plain = ISO8601DateFormatter()
+        if let date = plain.date(from: text) { return date }
+        plain.formatOptions.insert(.withFractionalSeconds)
+        return plain.date(from: text)
     }
 
     /// The scans run side by side; their results meet here, one at a time.
@@ -156,7 +180,7 @@ enum DevCleanup {
                       (value["deletable"] as? Bool) != false else { return nil }
                 return Runtime(id: id, platform: value["platformIdentifier"] as? String ?? "", version: version,
                                build: value["build"] as? String ?? "", size: (value["sizeBytes"] as? NSNumber)?.uint64Value ?? 0,
-                               lastUsed: (value["lastUsedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) })
+                               lastUsed: (value["lastUsedAt"] as? String).flatMap(isoDate))
             }
             let extra = extraRuntimes(list)
             if !extra.isEmpty {
@@ -214,8 +238,21 @@ enum DevCleanup {
                                  "CompilationCache.noindex", "SDKStatCaches.noindex", "TextIndex"]
 
     static func buildParts(of folder: String) -> [String] {
-        buildPartNames.map { folder + "/" + $0 }.filter { FileManager.default.fileExists(atPath: $0) }
+        let fm = FileManager.default
+        return buildPartNames.filter { name in
+            let part = folder + "/" + name
+            guard fm.fileExists(atPath: part) else { return false }
+            // Names a person might use too go only when they look like Xcode made them.
+            guard let marks = xcodeMarks[name] else { return true }
+            return marks.contains { fm.fileExists(atPath: part + "/" + $0) }
+        }.map { folder + "/" + $0 }
     }
+
+    private static let xcodeMarks: [String: [String]] = [
+        "Build": ["Intermediates.noindex", "Products"],
+        "Logs": ["Build", "Test", "Launch", "Package", "Localization"],
+        "SourcePackages": ["checkouts", "workspace-state.json", "artifacts", "repositories"],
+    ]
 
     /// Written to in the last hour anywhere a build writes (not only the top level), or Xcode is building.
     private static func buildBusy(_ path: String) -> Bool {
@@ -352,7 +389,8 @@ enum DevCleanup {
     private static func playwright(home: String) -> [CleanupItem] {
         let root = home + "/Library/Caches/ms-playwright"
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
-        let old = oldPlaywright(names).map { root + "/" + $0 }
+        let used = playwrightInUse(root)
+        let old = oldPlaywright(names).filter { !used.contains(playwrightRevision($0) ?? "") }.map { root + "/" + $0 }
         guard !old.isEmpty else { return [] }
         return [CleanupItem(kind: .playwright, size: sizes(old).reduce(0, +), targets: old, detail: summary(old.map { ($0 as NSString).lastPathComponent }))]
     }
@@ -379,6 +417,13 @@ enum DevCleanup {
         return items
     }
 
+    /// The chats' project is gone: its name leads nowhere, its folder is missing, and it wasn't on a disk that is just unplugged.
+    static func projectGone(_ name: String, cwd: String, exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
+        let parts = cwd.split(separator: "/")
+        if parts.count >= 2, parts[0] == "Volumes", !exists("/Volumes/" + parts[1]) { return false }
+        return resolveClaudeFolder(name) == nil && !exists(cwd)
+    }
+
     private static func dangling(_ cli: String) -> [String] {
         Shell.run(cli, ["volume", "ls", "-q", "--filter", "dangling=true"], timeout: 15).output
             .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -389,8 +434,7 @@ enum DevCleanup {
         let folders = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
         // Gone only when the name doesn't lead to a folder and the chats' own working folder is missing too.
         let gone = folders.compactMap { name -> (path: String, cwd: String)? in
-            guard name.hasPrefix("-"), resolveClaudeFolder(name) == nil, let cwd = recordedFolder(root + "/" + name),
-                  !FileManager.default.fileExists(atPath: cwd) else { return nil }
+            guard name.hasPrefix("-"), let cwd = recordedFolder(root + "/" + name), projectGone(name, cwd: cwd) else { return nil }
             return (root + "/" + name, cwd)
         }
         guard !gone.isEmpty else { return [] }
@@ -495,7 +539,20 @@ enum DevCleanup {
                 skipped += 1
             }
         case .simNeverUsed:
-            for udid in item.targets where !Shell.run("/usr/bin/xcrun", ["simctl", "delete", udid], timeout: 60).ok { skipped += 1 }
+            // Only the ones still never booted and empty now: one opened since the scan holds someone's app.
+            let devices = Shell.run("/usr/bin/xcrun", ["simctl", "list", "devices", "-j"], timeout: 30)
+            let still: Set<String> = {
+                guard devices.ok, let json = try? JSONSerialization.jsonObject(with: Data(devices.output.utf8)) as? [String: Any],
+                      let byRuntime = json["devices"] as? [String: [[String: Any]]] else { return [] }
+                return Set(byRuntime.values.flatMap { $0 }.filter {
+                    isNeverUsed(state: $0["state"] as? String, lastBooted: $0["lastBootedAt"] as? String,
+                                dataSize: ($0["dataPathSize"] as? NSNumber)?.uint64Value ?? 0)
+                }.compactMap { $0["udid"] as? String })
+            }()
+            for udid in item.targets {
+                if still.contains(udid), Shell.run("/usr/bin/xcrun", ["simctl", "delete", udid], timeout: 60).ok { continue }
+                skipped += 1
+            }
         case .simRuntimes:
             for id in item.targets where !Shell.run("/usr/bin/xcrun", ["simctl", "runtime", "delete", id], timeout: 300).ok { skipped += 1 }
         case .xcodePreviews:
@@ -534,7 +591,12 @@ enum DevCleanup {
         case .npmCache: failed = !tool("npm", ["cache", "clean", "--force"], timeout: 600)
         case .brewCache: failed = !tool("brew", ["cleanup", "-s", "--prune=all"], timeout: 600)
         case .playwright:
-            for path in item.targets where path.contains("/ms-playwright/") { try? fm.removeItem(atPath: path) }
+            let root = NSHomeDirectory() + "/Library/Caches/ms-playwright"
+            let used = playwrightInUse(root)
+            for path in item.targets where path.contains("/ms-playwright/") {
+                if used.contains(playwrightRevision((path as NSString).lastPathComponent) ?? "") { skipped += 1; continue }
+                try? fm.removeItem(atPath: path)
+            }
         case .dockerVolumes:
             // By name, and only the listed ones still unused now; never a prune of whatever is loose at this moment.
             guard let cli = Docker.cli else { skipped = item.targets.count; break }
@@ -547,6 +609,9 @@ enum DevCleanup {
             failed = Docker.cli.map { !Shell.run($0, ["image", "prune", "-f"], timeout: 300).ok } ?? true
         case .claudeTranscripts:
             for path in item.targets where path.contains("/.claude/projects/") {
+                // Checked again: the project may be back (cloned again, the disk plugged in) since the scan.
+                let name = (path as NSString).lastPathComponent
+                guard let cwd = recordedFolder(path), projectGone(name, cwd: cwd) else { skipped += 1; continue }
                 try? fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
             }
         case .mergedBranches:
@@ -593,6 +658,25 @@ enum DevCleanup {
     /// Never booted, shut down and about as big as a fresh device (~20 MB).
     static func isNeverUsed(state: String?, lastBooted: String?, dataSize: UInt64) -> Bool {
         state == "Shutdown" && lastBooted == nil && dataSize < 40 << 20
+    }
+
+    /// The browser builds that installed Playwright versions still need: `.links` holds one file per install,
+    /// pointing at its playwright-core folder, whose browsers.json names the builds.
+    static func playwrightInUse(_ root: String) -> Set<String> {
+        let links = root + "/.links"
+        var used: Set<String> = []
+        for link in (try? FileManager.default.contentsOfDirectory(atPath: links)) ?? [] {
+            guard let core = try? String(contentsOfFile: links + "/" + link, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+                  let data = FileManager.default.contents(atPath: core + "/browsers.json"),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let browsers = json["browsers"] as? [[String: Any]] else { continue }
+            for browser in browsers { if let revision = browser["revision"] as? String { used.insert(revision) } }
+        }
+        return used
+    }
+
+    static func playwrightRevision(_ name: String) -> String? {
+        name.lastIndex(of: "-").map { String(name[name.index(after: $0)...]) }
     }
 
     /// Of "chromium-1248", "chromium-1254", "webkit-2370": the older numbers of each browser.
@@ -741,6 +825,8 @@ final class DevCleanupStore {
     private(set) var scanning = false
     private(set) var scannedAt: Date?
     private(set) var cleaning: Set<CleanupItem.Kind> = []
+    /// Bumped by every clean, so a scan that began before it doesn't bring back what was just removed.
+    private var cleanedCount = 0
 
     var total: UInt64 { items.reduce(0) { $0 + $1.size } }
     var safeTotal: UInt64 { items.filter(\.isSafe).reduce(0) { $0 + $1.size } }
@@ -759,11 +845,13 @@ final class DevCleanupStore {
     func scan() {
         guard !scanning else { return }
         scanning = true
+        let startedAt = cleanedCount
         Task {
             let found = await Task.detached(priority: .utility) { DevCleanup.scan() }.value
+            scanning = false
+            guard startedAt == cleanedCount, cleaning.isEmpty else { return }
             items = found
             scannedAt = Date()
-            scanning = false
             lastTotal = total
             lastScan = scannedAt
             UserDefaults.standard.set(Double(total), forKey: "devCleanup.total")
@@ -792,6 +880,7 @@ final class DevCleanupStore {
         Task {
             let outcome = await Task.detached(priority: .userInitiated) { DevCleanup.clean(item) }.value
             cleaning.remove(item.kind)
+            cleanedCount += 1
             items.removeAll { $0.kind == item.kind }
             lastTotal = total
             UserDefaults.standard.set(Double(total), forKey: "devCleanup.total")
@@ -822,6 +911,7 @@ final class DevCleanupStore {
             for item in safe { cleaning.insert(item.kind) }
             let outcomes = await Task.detached(priority: .utility) { safe.map { DevCleanup.clean($0) } }.value
             for item in safe { cleaning.remove(item.kind) }
+            cleanedCount += 1
             items.removeAll(where: \.isSafe)
             lastTotal = total
             UserDefaults.standard.set(Double(total), forKey: "devCleanup.total")

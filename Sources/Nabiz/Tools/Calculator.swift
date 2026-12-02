@@ -140,6 +140,17 @@ enum Calculator {
             default: true
             }
         }
+        // "5 km + 3 mi" or "100 usd + 50 eur": the numbers are in different units, so adding them would be wrong.
+        let isTag: (Token) -> Bool = {
+            switch $0 {
+            case .currency, .unit: true
+            default: false
+            }
+        }
+        if let first = tokens.firstIndex(where: isTag), tokens[(first + 1)...].contains(where: { !isTag($0) }),
+           currencies.count + unitList.count > 1 {
+            return []
+        }
         var parser = Parser(tokens: math)
         guard !math.isEmpty, let value = parser.parse(), value.isFinite else { return [] }
 
@@ -152,7 +163,7 @@ enum Calculator {
             let text = Format.number(value, maxDigits: 8)
             var results = [Result(text: "= " + text, copy: text, raw: raw(value))]
             // "0xff" on its own: also show it in the other bases.
-            if trimmed.lowercased().contains("0x") || trimmed.lowercased().contains("0b") {
+            if trimmed.range(of: #"(^|[^0-9a-z])0[xb][0-9a-f]"#, options: [.regularExpression, .caseInsensitive]) != nil {
                 results += baseResults(value, first: 10).dropFirst()
             }
             return results
@@ -378,6 +389,9 @@ enum Calculator {
         return (joined, special)
     }
 
+    /// "1.234" can be a thousand; "0.125" and "1234.567" can't.
+    private static func grouping(_ head: Substring) -> Bool { (1...3).contains(head.count) && head.first != "0" }
+
     /// Accepts both "1.234,5" and "1,234.5". A lone separator followed by three digits is read the local way.
     private static func number(_ raw: String) -> Double? {
         var s = raw
@@ -388,14 +402,14 @@ enum Calculator {
             s = s.replacingOccurrences(of: String(decimal), with: ".")
         } else if comma != nil {
             let parts = s.split(separator: ",", omittingEmptySubsequences: false)
-            if parts.count > 2 || (parts.count == 2 && parts[1].count == 3 && !Prefs.isTurkish) {
+            if parts.count > 2 || (parts.count == 2 && parts[1].count == 3 && grouping(parts[0]) && !Prefs.isTurkish) {
                 s.removeAll { $0 == "," }
             } else {
                 s = s.replacingOccurrences(of: ",", with: ".")
             }
         } else if dot != nil {
             let parts = s.split(separator: ".", omittingEmptySubsequences: false)
-            if parts.count > 2 || (parts.count == 2 && parts[1].count == 3 && Prefs.isTurkish) {
+            if parts.count > 2 || (parts.count == 2 && parts[1].count == 3 && grouping(parts[0]) && Prefs.isTurkish) {
                 s.removeAll { $0 == "." }
             }
         }

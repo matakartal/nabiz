@@ -281,8 +281,7 @@ enum TodoReminders {
                 UNNotificationAction(identifier: done, title: L("Bitti", "Done")),
                 UNNotificationAction(identifier: snooze, title: L("1 saat sonra", "In an hour")),
             ], intentIdentifiers: [])])
-            for (index, item) in list.enumerated() {
-                let (todo, meta, at) = item
+            for (todo, meta, at) in list {
                 let content = UNMutableNotificationContent()
                 content.title = meta.title
                 content.body = [meta.timed ? at.formatted(date: .omitted, time: .shortened) : L("Bugün", "Today"), todo.noteTitle]
@@ -291,10 +290,17 @@ enum TodoReminders {
                 content.categoryIdentifier = category
                 content.userInfo = ["note": todo.note.uuidString, "raw": todo.raw]
                 let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
-                try? await center.add(UNNotificationRequest(identifier: "\(prefix)\(index)", content: content,
+                try? await center.add(UNNotificationRequest(identifier: id(for: todo), content: content,
                                                             trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
             }
         }
+    }
+
+    /// Same to-do, same id: a delivered reminder is never replaced by another to-do's.
+    static func id(for todo: NoteTodo) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in todo.raw.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
+        return "\(prefix)\(todo.note.uuidString)-\(String(hash, radix: 36))"
     }
 
     /// A reminder was clicked or one of its buttons pressed.

@@ -37,15 +37,15 @@ struct CalendarQuickAdd: Equatable {
         if let at {
             start = at
         } else if let time {
-            start = calendar.date(byAdding: .minute, value: time, to: day) ?? day
+            start = calendar.date(bySettingHour: time / 60, minute: time % 60, second: 0, of: day) ?? day
         } else {
             // A length alone ("yarın 1 saat") keeps the hour the add started at, on the day said.
-            let offset = base.timeIntervalSince(calendar.startOfDay(for: base))
-            start = day.addingTimeInterval(offset)
+            let clock = calendar.dateComponents([.hour, .minute, .second], from: base)
+            start = calendar.date(bySettingHour: clock.hour ?? 0, minute: clock.minute ?? 0, second: clock.second ?? 0, of: day) ?? day
         }
         var end: Date
         if let endTime, let time, at == nil {
-            end = calendar.date(byAdding: .minute, value: endTime, to: day) ?? start
+            end = calendar.date(bySettingHour: endTime / 60, minute: endTime % 60, second: 0, of: day) ?? start
             if endTime <= time { end = calendar.date(byAdding: .day, value: 1, to: end) ?? end }
         } else if let minutes {
             end = start.addingTimeInterval(TimeInterval(minutes * 60))
@@ -132,8 +132,9 @@ struct CalendarQuickAdd: Equatable {
         var minutes: Int { hour * 60 + minute }
 
         /// An hour from 1 to 6 with nothing else said means the afternoon: nobody meets at 3 at night.
-        func resolved(evening: Bool? = nil) -> Int {
+        func resolved(evening: Bool? = nil, night: Bool = false) -> Int {
             var hour = self.hour
+            if night, meridiem == nil, hour == 12 || (1...5).contains(hour) { return (hour % 12) * 60 + minute }
             if meridiem == "p" && hour < 12 { hour += 12 }
             if meridiem == "a" && hour == 12 { hour = 0 }
             if meridiem == nil {
@@ -149,10 +150,10 @@ struct CalendarQuickAdd: Equatable {
 
     /// "15:00", "9.30", "3pm", "3:30pm", "15" (a bare hour only when `bare`). "5.12" is a date, not a time; "15.00" and
     /// "9.30" are times.
-    static func clock(_ word: String, bare: Bool) -> Clock? {
+    static func clock(_ word: String, bare: Bool, sure: Bool = false) -> Clock? {
         var text = word
         var meridiem: Character?
-        for (end, mark) in [("a.m.", Character("a")), ("p.m.", "p"), ("am", "a"), ("pm", "p")] where text.hasSuffix(end) && text.count > end.count {
+        for (end, mark) in [("a.m.", Character("a")), ("p.m.", "p"), ("a.m", "a"), ("p.m", "p"), ("am", "a"), ("pm", "p")] where text.hasSuffix(end) && text.count > end.count {
             text = String(text.dropLast(end.count))
             meridiem = mark
             break
@@ -162,7 +163,7 @@ struct CalendarQuickAdd: Equatable {
             let parts = text.split(separator: separator, omittingEmptySubsequences: false)
             guard parts.count == 2, let hour = Int(parts[0]), parts[1].count == 2, let minute = Int(parts[1]),
                   (0...23).contains(hour), (0...59).contains(minute), parts[0].count <= 2 else { return nil }
-            if separator == ".", meridiem == nil, minute <= 12, !parts[1].hasPrefix("0") { return nil }
+            if separator == ".", meridiem == nil, !sure, minute <= 12, !parts[1].hasPrefix("0") { return nil }
             return Clock(hour: hour, minute: minute, meridiem: meridiem, written: hour >= 13 || hour == 0 || parts[0].hasPrefix("0"))
         }
         guard text.count <= 2, let hour = Int(text), (0...23).contains(hour) else { return nil }
@@ -232,6 +233,8 @@ struct CalendarQuickAdd: Equatable {
         var result = CalendarQuickAdd()
         /// Morning (false) or evening (true) as said in words, to place a bare hour.
         var evening: Bool?
+        /// "gece": 9 to 11 are the evening, 12 is midnight and 1 to 5 the small hours.
+        var night = false
         /// A time of day said in words ("sabah", "evening"), used when no clock time is said.
         var partTime: Int?
         var start: Clock?
@@ -443,7 +446,7 @@ struct CalendarQuickAdd: Equatable {
             let parts = word.split(separator: separator).map(String.init)
             guard parts.count == 2 || parts.count == 3, parts.allSatisfy({ Int($0) != nil }) else { return 0 }
             // "15.00" and "9.30" are times; let the clock have them.
-            if separator == ".", parts.count == 2, clock(word, bare: false) != nil { return 0 }
+            if separator == ".", parts.count == 2, clock(word, bare: false, sure: Self.timeEndings.contains(tokens[i].suffix)) != nil { return 0 }
             var numbers = parts.compactMap { Int($0) }
             if separator == "/" && !turkish && parts.count >= 2 { numbers.swapAt(0, 1) }
             var year = parts.count == 3 ? numbers[2] : nil
@@ -454,10 +457,10 @@ struct CalendarQuickAdd: Equatable {
         }
 
         /// A time that may be bare ("10" in "10-11"); a Turkish ending after it ("15'te") is fine.
-        private func loose(_ index: Int) -> Clock? {
+        private func loose(_ index: Int, sure: Bool = false) -> Clock? {
             guard let word = key(index) else { return nil }
-            if let found = clock(word, bare: true) {
-                if found.meridiem == nil, let next = key(index + 1), ["am", "pm", "a.m.", "p.m."].contains(next) {
+            if let found = clock(word, bare: true, sure: sure || Self.timeEndings.contains(tokens[index].suffix)) {
+                if found.meridiem == nil, let next = key(index + 1), meridiems.contains(next) {
                     var marked = found
                     marked.meridiem = next.first
                     return marked
@@ -467,13 +470,17 @@ struct CalendarQuickAdd: Equatable {
             return nil
         }
 
-        private func meridiemFollows(_ index: Int) -> Bool { key(index).map { ["am", "pm", "a.m.", "p.m."].contains($0) } == true }
+        private func meridiemFollows(_ index: Int) -> Bool { key(index).map { meridiems.contains($0) } == true }
+
+        /// "p.m." reaches here as "p.m": the splitter drops a word's last dot.
+        private var meridiems: [String] { ["am", "pm", "a.m.", "p.m.", "a.m", "p.m"] }
 
         /// "10-11", "10:00–11:30", "3-4pm", "10 to 11", "10'dan 11'e", "from 9 until 5".
         private mutating func range(_ i: Int) -> Int {
             guard let word = key(i) else { return 0 }
             var index = i
-            if word == "from" || word == "saat" || word == "at" { index += 1 }
+            let said = word == "saat" || word == "at"
+            if word == "from" || said { index += 1 }
             guard let first = key(index) else { return 0 }
             // In one word: "10-11", "15:00–16:30", "3-4pm".
             for dash in ["-", "–", "—"] where first.contains(dash) {
@@ -487,7 +494,7 @@ struct CalendarQuickAdd: Equatable {
                 return width
             }
             // Over words: a time, a joiner, a time.
-            guard var a = loose(index) else { return 0 }
+            guard var a = loose(index, sure: said) else { return 0 }
             var next = index + 1 + (meridiemFollows(index + 1) ? 1 : 0)
             let suffix = tokens[index].suffix
             let joined = ["dan", "den", "tan", "ten"].contains(suffix)
@@ -505,6 +512,8 @@ struct CalendarQuickAdd: Equatable {
             return last - i + 1
         }
 
+        static let timeEndings: Set<String> = ["te", "de", "da", "ta", "e", "a", "ye", "ya"]
+
         /// "15:00", "3pm", "3 pm", "15'te", "saat 3", "at 1", "noon", "öğlen", "midnight".
         private mutating func clockTime(_ i: Int) -> Int {
             guard let word = key(i), start == nil else { return 0 }
@@ -515,15 +524,15 @@ struct CalendarQuickAdd: Equatable {
             if word == "midnight" { start = Clock(hour: 0, minute: 0, meridiem: nil, written: true); return 1 }
             // A bare number is a time only when something says so: "saat 3", "at 3", "3'te", "3 pm".
             if word == "saat" || word == "at" {
-                guard let found = loose(i + 1) else { return 0 }
+                guard let found = loose(i + 1, sure: true) else { return 0 }
                 start = found
                 return 2 + (meridiemFollows(i + 2) ? 1 : 0)
             }
             let suffix = tokens[i].suffix
             // Right after "sabah" or "akşam" a bare hour is a time too: "akşam 8".
             let afterPart = i > 0 && ["sabah", "aksam", "morning", "evening", "gece", "sonra"].contains(tokens[i - 1].key) && used[i - 1]
-            let marked = ["te", "de", "da", "ta", "e", "a", "ye", "ya"].contains(suffix) || afterPart
-            if let found = clock(word, bare: marked || meridiemFollows(i + 1)) {
+            let marked = Self.timeEndings.contains(suffix) || afterPart
+            if let found = clock(word, bare: marked || meridiemFollows(i + 1), sure: Self.timeEndings.contains(suffix)) {
                 var time = found
                 var width = 1
                 if time.meridiem == nil, meridiemFollows(i + 1), let mark = key(i + 1)?.first { time.meridiem = mark; width = 2 }
@@ -547,7 +556,7 @@ struct CalendarQuickAdd: Equatable {
                 evening = true; partTime = 19 * 60
             case "gece", "night":
                 guard key(i + 1) != "yarisi" else { start = Clock(hour: 0, minute: 0, meridiem: nil, written: true); return 2 }
-                evening = true; partTime = 21 * 60
+                evening = true; night = true; partTime = 21 * 60
             default: return 0
             }
             if word == "evening", key(i - 1) == "this" { result.day = today }
@@ -594,9 +603,9 @@ struct CalendarQuickAdd: Equatable {
         /// Turns the times said into minutes, finds a place after "@" or "at", and keeps the rest as the title.
         mutating func finish() {
             if let start {
-                result.time = start.resolved(evening: evening)
+                result.time = start.resolved(evening: evening, night: night)
                 if let end {
-                    var endMinutes = end.resolved(evening: evening)
+                    var endMinutes = end.resolved(evening: evening, night: night)
                     // "10-1" is ten to one in the afternoon, not ten in the morning to one at night.
                     if let time = result.time, endMinutes <= time, end.meridiem == nil, endMinutes + 12 * 60 > time, endMinutes < 12 * 60 {
                         endMinutes += 12 * 60

@@ -25,4 +25,18 @@ struct DevCleanupOutcomeTests {
         #expect(DevCleanup.measuredPaths(modules) == ["/p/node_modules"])
         #expect(DevCleanup.measuredPaths(CleanupItem(kind: .dockerImages, size: 1, targets: [], detail: "")) == nil)
     }
+
+    @Test func unpluggedDiskIsNotADeletedProject() {
+        #expect(!DevCleanup.projectGone("-Volumes-Gone-app", cwd: "/Volumes/Gone/app", exists: { _ in false }))
+        #expect(DevCleanup.projectGone("-nabiz-test-gone-project", cwd: "/nabiz-test-gone/app", exists: { _ in false }))
+    }
+
+    @Test func simctlDatesWithFractions() {
+        #expect(DevCleanup.isoDate("2026-11-30T10:00:00Z") != nil)
+        #expect(DevCleanup.isoDate("2026-11-30T10:00:00.123Z") != nil)
+    }
+
+    @Test func playwrightBuildNumber() {
+        #expect(DevCleanup.playwrightRevision("chromium_headless_shell-1148") == "1148")
+    }
 }

@@ -209,4 +209,22 @@ struct CalculatorFixTests {
         let today = now.formatted(.iso8601.year().month().day())
         #expect(Calculator.rateDay(today, now: now) == nil)
     }
+
+    @Test("A leading zero or a long head is never thousands")
+    func notThousands() {
+        #expect(Calculator.evaluate("0.125 * 8")?.copy == "1")
+        #expect(Calculator.evaluate("1.500 + 1")?.copy == "2.5")
+    }
+
+    @Test("Different units aren't added as plain numbers")
+    func mixedUnits() {
+        #expect(Calculator.evaluate("5 km + 3 mi") == nil)
+        #expect(Calculator.evaluate("5 km to mi") != nil)
+    }
+
+    @Test("Only a real hex or binary number shows other bases")
+    func basesOnlyForLiterals() {
+        #expect(Calculator.evaluateAll("10x5").count == 1)
+        #expect(Calculator.evaluateAll("0xff").count > 1)
+    }
 }

@@ -488,6 +488,10 @@ final class Toolbox {
         alert.buttons.first?.hasDestructiveAction = true
         NSApp.activate()
         guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard !DevCleanup.xcodeBuilding else {
+            actions.flash(L("Xcode derliyor; bitince tekrar dene", "Xcode is building; try again when it's done"))
+            return
+        }
         cleaning = true
         let path = Self.derivedData.path
         Task {
@@ -498,8 +502,11 @@ final class Toolbox {
                 }
             }.value
             cleaning = false
-            derivedDataSize = await Task.detached(priority: .utility) { Self.folderSize(path) }.value
-            actions.flash(L("\(Format.bytes(size)) boşaldı", "\(Format.bytes(size)) freed"))
+            let left = await Task.detached(priority: .utility) { Self.folderSize(path) }.value
+            derivedDataSize = left
+            let freed = left.map { size > $0 ? size - $0 : 0 } ?? size
+            actions.flash(freed > 0 ? L("\(Format.bytes(freed)) boşaldı", "\(Format.bytes(freed)) freed")
+                                    : L("Xcode önbelleği temizlendi", "Xcode's cache cleaned"))
         }
     }
 

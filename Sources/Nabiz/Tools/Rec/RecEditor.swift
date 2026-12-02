@@ -358,6 +358,7 @@ final class RecEditorModel {
 
     private func rebuild() async {
         let keep = time
+        var replaced = false
         plan = RecPlan(meta: meta, edit: edit, maxWidth: 1600)
         if compositionKey != builtKey || built == nil {
             let key = compositionKey
@@ -366,6 +367,8 @@ final class RecEditorModel {
                 show(L("Kayıt açılamadı", "Couldn't open the recording"))
                 return
             }
+            // A newer edit came while this one was building: its own build shows instead.
+            guard key == compositionKey, !Task.isCancelled else { return }
             built = fresh
             builtKey = key
             let item = AVPlayerItem(asset: fresh.asset)
@@ -375,6 +378,7 @@ final class RecEditorModel {
             mixKey = audioKey
             let wasPlaying = playing
             player.replaceCurrentItem(with: item)
+            replaced = true
             if wasPlaying { player.play() }
         } else if let built {
             player.currentItem?.videoComposition = plan.composition(for: built)
@@ -384,7 +388,8 @@ final class RecEditorModel {
             }
         }
         applyTrim()
-        if !playing { seek(keep) }
+        // A new item starts at 0:00: put it back where it was, playing or not.
+        if !playing || replaced { seek(keep) }
     }
 
     /// A strip of stills and the loudness, for the timeline.
@@ -568,10 +573,26 @@ final class RecEditorModel {
     func cutCaption(_ id: UUID) {
         guard let line = edit.captions.first(where: { $0.id == id }) else { return }
         edit.captions.removeAll { $0.id == id }
-        edit.speeds.removeAll { $0.start < line.end && line.start < $0.end }
-        edit.cuts.removeAll { $0.start < line.end && line.start < $0.end }
-        edit.cuts.append(RecCut(start: line.start, end: line.end))
-        edit.cuts.sort { $0.start < $1.start }
+        (edit.cuts, edit.speeds) = Self.cutting(from: line.start, to: line.end, cuts: edit.cuts, speeds: edit.speeds)
+    }
+
+    /// Cuts `start...end` out: cuts it touches join it (what was already cut stays cut), and speed-ups keep
+    /// their parts outside it.
+    nonisolated static func cutting(from start: Double, to end: Double, cuts: [RecCut], speeds: [RecSpeed]) -> ([RecCut], [RecSpeed]) {
+        let touching = cuts.filter { $0.start <= end && start <= $0.end }
+        var joined = RecCut(start: start, end: end)
+        for cut in touching {
+            joined.start = min(joined.start, cut.start)
+            joined.end = max(joined.end, cut.end)
+        }
+        let newCuts = (cuts.filter { cut in !touching.contains { $0.id == cut.id } } + [joined]).sorted { $0.start < $1.start }
+        var newSpeeds: [RecSpeed] = []
+        for speed in speeds {
+            guard speed.start < joined.end && joined.start < speed.end else { newSpeeds.append(speed); continue }
+            if speed.start < joined.start { newSpeeds.append(RecSpeed(start: speed.start, end: joined.start, rate: speed.rate)) }
+            if joined.end < speed.end { newSpeeds.append(RecSpeed(start: joined.end, end: speed.end, rate: speed.rate)) }
+        }
+        return (newCuts, newSpeeds)
     }
 
     // MARK: Out

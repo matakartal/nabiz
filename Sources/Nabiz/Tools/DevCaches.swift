@@ -57,7 +57,8 @@ enum DevCaches {
 
     /// Deletes the cache folder. Cargo rebuilds it on the next `cargo build`.
     static func delete(_ cache: RustCache) -> Bool {
-        guard isCargoCache(cache.path) else { return false }
+        // Built in the last 10 minutes, as read now (not at scan time): a build may be writing to it.
+        guard isCargoCache(cache.path), Date().timeIntervalSince(lastChange(in: cache.path)) > 600 else { return false }
         return (try? FileManager.default.removeItem(atPath: cache.path)) != nil
     }
 

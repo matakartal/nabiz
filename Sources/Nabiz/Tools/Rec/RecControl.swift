@@ -44,6 +44,8 @@ enum RecControl {
     static func toggle() {
         if countdown != nil { cancelCountdown(); return }
         if RecRecorder.shared.isRecording { stop(); return }
+        // Still starting or saving the last one: a new one waits until that's done.
+        if RecRecorder.shared.busy { return }
         if bar != nil { closeBar(); return }
         guard ScreenAccess.granted else { ScreenAccess.ask(for: .area); return }
         showBar()
@@ -243,7 +245,7 @@ enum RecControl {
     /// For an AI app over MCP: a 3-2-1 that says an AI app is about to record (⎋ refuses it), then the same red
     /// indicator and outline as always, so a recording never starts unseen.
     static func recordNow(screen: NSScreen, rect: CGRect?, window: CGWindowID?, sound: Bool, microphone: Bool, camera: Bool) async throws {
-        guard !RecRecorder.shared.isRecording, countdown == nil else { throw RecError.busy }
+        guard !RecRecorder.shared.isRecording, !RecRecorder.shared.busy, countdown == nil else { throw RecError.busy }
         closeBar()
         let area = rect ?? CGRect(origin: .zero, size: screen.frame.size)
         let global = NSRect(x: screen.frame.minX + area.minX, y: screen.frame.maxY - area.maxY, width: area.width, height: area.height)
@@ -251,6 +253,7 @@ enum RecControl {
         guard await countDown(over: global, from: 3, step: .milliseconds(800),
                               caption: L("Bir yapay zekâ uygulaması \(what) kaydedecek  ·  ⎋ engeller", "An AI app is about to record \(what)  ·  ⎋ stops it"))
         else { throw RecError.cancelled }
+        lastStart = (screen, rect, window)
         try await RecRecorder.shared.start(screen: screen, rect: rect, window: window, sound: sound, microphone: microphone, camera: camera)
         showRecording(global: global, whole: rect == nil)
     }
