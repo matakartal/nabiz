@@ -17,7 +17,7 @@ struct DiscoverabilityTests {
         #expect(WhatsNew.shouldShow(seen: "older", onboarded: true))
         #expect(!WhatsNew.shouldShow(seen: WhatsNew.id, onboarded: true))
         #expect(!WhatsNew.shouldShow(seen: "", onboarded: false))
-        #expect(WhatsNew.items.contains { $0.id == "habits" })
+        #expect(WhatsNew.items.contains { $0.id == "komuta" })
     }
 
     @Test func aiChatHasItsOwnShortcutAndTile() {
