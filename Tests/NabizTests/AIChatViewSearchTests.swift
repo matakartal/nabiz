@@ -40,3 +40,31 @@ struct AIChatViewSearchTests {
         #expect(AIChatSearch.run("banana", in: [changed], folders: []).count == 1)
     }
 }
+
+/// ⌘1…⌘9 go down the sidebar as it's shown: pinned, open folders, then the rest by group; folded parts are skipped.
+@MainActor
+@Suite("AI chat: sidebar order")
+struct AIChatSidebarOrderTests {
+    @Test func shortcutsFollowTheSidebar() {
+        let folder = UUID()
+        let loose = AIConversation(engine: .codex)
+        let pinned = AIConversation(engine: .claude)
+        pinned.pinned = true
+        let filed = AIConversation(engine: .claude)
+        filed.folder = folder
+        let claude = AIConversation(engine: .claude)
+        let chats = [loose, pinned, filed, claude]
+        let byAI = AIChatSidebar.order(chats, folders: [folder], grouping: .ai, collapsed: "")
+        #expect(byAI.map(\.id) == [pinned.id, filed.id, claude.id, loose.id])
+        let folded = AIChatSidebar.order(chats, folders: [folder], grouping: .none, collapsed: "pinned,folder:\(folder)")
+        #expect(folded.map(\.id) == [loose.id, claude.id])
+    }
+
+    @Test func aPinnedChatInAFolderCountsOnce() {
+        let folder = UUID()
+        let chat = AIConversation(engine: .claude)
+        chat.pinned = true
+        chat.folder = folder
+        #expect(AIChatSidebar.order([chat], folders: [folder], grouping: .date, collapsed: "").count == 1)
+    }
+}

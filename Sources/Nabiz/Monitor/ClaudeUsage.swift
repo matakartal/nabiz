@@ -133,6 +133,18 @@ struct ClaudeUsageFile: Codable, Equatable, Sendable {
     var slots: [Int: [String: ClaudeTokens]] = [:]
     /// The last replies counted, so one split across two readings is counted once.
     var recent: [String] = []
+    /// Every reply counted from this transcript, as 8-byte hashes (`ClaudeUsage.keyHash`), packed. A subagent that
+    /// repeats its parent's replies, or a session moved to another project folder, writes the same reply into a
+    /// second transcript of the same session; it is counted once across all of them.
+    var keys = Data()
+
+    var keyHashes: [UInt64] {
+        keys.withUnsafeBytes { raw in (0..<raw.count / 8).map { raw.loadUnaligned(fromByteOffset: $0 * 8, as: UInt64.self) } }
+    }
+
+    mutating func remember(_ hash: UInt64) {
+        withUnsafeBytes(of: hash) { keys.append(contentsOf: $0) }
+    }
 }
 
 /// What a group of replies used and would cost.
@@ -241,6 +253,9 @@ enum ClaudeUsage {
         let firstSlot = Int((oldest.timeIntervalSince1970 / slot).rounded(.down))
         var changed = false
         var found = Set<String>()
+        // Replies already counted in any transcript, so a copy in another one is skipped. Gathered only once a
+        // transcript has something new: most readings find nothing to read.
+        var known: Set<UInt64>?
         for dir in dirs {
             let root = dir + "/projects"
             // The path-based walk hands out each file's attributes as it goes: no extra look at the disk per file.
@@ -255,8 +270,14 @@ enum ClaudeUsage {
                 let size = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
                 var file = files[path] ?? ClaudeUsageFile()
                 guard size != file.size || file.offset > size else { continue }
-                if size < file.offset { file = ClaudeUsageFile() }
-                read(path, into: &file, firstSlot: firstSlot)
+                var seen = known ?? Set(files.values.flatMap(\.keyHashes))
+                if size < file.offset {
+                    // Rewritten from the start: its own replies count again, so they're no longer "already seen".
+                    seen.subtract(file.keyHashes)
+                    file = ClaudeUsageFile()
+                }
+                read(path, into: &file, firstSlot: firstSlot, known: &seen)
+                known = seen
                 file.size = size
                 files[path] = file
                 changed = true
@@ -279,7 +300,7 @@ enum ClaudeUsage {
 
     /// Reads whole lines from where the last reading stopped. Only lines that carry a reply's usage are parsed; the
     /// others (prompts, tool output, pictures) are skipped by a quick byte search.
-    static func read(_ path: String, into file: inout ClaudeUsageFile, firstSlot: Int) {
+    static func read(_ path: String, into file: inout ClaudeUsageFile, firstSlot: Int, known: inout Set<UInt64>) {
         guard let handle = FileHandle(forReadingAtPath: path) else { return }
         defer { try? handle.close() }
         do { try handle.seek(toOffset: file.offset) } catch { return }
@@ -299,7 +320,11 @@ enum ClaudeUsage {
                        !(quickKey(base + start, length).map(seen.contains) ?? false),
                        let entry = entry(line), !isCopy(entry, session: session),
                        Int((entry.date.timeIntervalSince1970 / slot).rounded(.down)) >= firstSlot {
-                        add(entry, to: &file, seen: &seen)
+                        let hash = entry.key.map(keyHash)
+                        if hash.map({ !known.contains($0) }) ?? true, add(entry, to: &file, seen: &seen), let hash {
+                            known.insert(hash)
+                            file.remember(hash)
+                        }
                     }
                     start = end + 1
                 }
@@ -310,6 +335,13 @@ enum ClaudeUsage {
                 pending = pending.subdata(in: used..<pending.count)
             }
         }
+    }
+
+    /// FNV-1a: the same for a reply's key on every launch (Swift's own hash changes each run), 8 bytes in the cache.
+    static func keyHash(_ key: String) -> UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in key.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
+        return hash
     }
 
     /// The session a top-level transcript (`<session id>.jsonl`) belongs to; nil for a subagent's (`agent-….jsonl`),
@@ -567,7 +599,8 @@ enum ClaudeUsage {
 
     struct Cache: Codable {
         /// 2: copies of other sessions' replies are no longer counted, so totals kept by version 1 are read again.
-        static let version = 2
+        /// 3: a reply repeated in a second transcript of the same session is counted once.
+        static let version = 3
         var version = Cache.version
         var files: [String: ClaudeUsageFile] = [:]
     }

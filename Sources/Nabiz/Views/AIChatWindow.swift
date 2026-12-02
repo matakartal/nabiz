@@ -275,10 +275,13 @@ final class AIChatState {
         if let selected = TranscriptSelection.read(), !selected.isEmpty { quote(selected) } else if let fallback { quote(fallback) }
     }
 
-    /// ⌘1…⌘9: the chats in the sidebar's order (pinned first).
+    /// ⌘1…⌘9: the chats as the sidebar shows them, top to bottom.
     func jump(to number: Int) {
         let store = AIChatStore.shared
-        let list = store.active.filter(\.pinned) + store.active.filter { !$0.pinned }
+        let list = showArchive ? store.archivedChats
+            : AIChatSidebar.order(store.active, folders: store.folders.map(\.id),
+                                  grouping: AIChatGrouping(rawValue: Prefs.string("aiGroupBy")) ?? .date,
+                                  collapsed: Prefs.string("aiCollapsed"))
         guard list.indices.contains(number - 1) else { return }
         select(list[number - 1])
     }

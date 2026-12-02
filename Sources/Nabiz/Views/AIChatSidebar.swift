@@ -163,6 +163,29 @@ struct AIChatSidebar: View {
         }
     }
 
+    /// The chats in the order the sidebar lists them, leaving out folded sections and closed folders (each chat once).
+    /// Pure, so ⌘1…⌘9 and the list can't disagree.
+    static func order(_ active: [AIConversation], folders: [UUID], grouping: AIChatGrouping, collapsed: String) -> [AIConversation] {
+        let folded = Set(collapsed.split(separator: ",").map(String.init))
+        var list: [AIConversation] = []
+        if !folded.contains("pinned") { list += active.filter(\.pinned) }
+        if !folded.contains("folders") {
+            for folder in folders where !folded.contains("folder:\(folder)") { list += active.filter { $0.folder == folder } }
+        }
+        let rest = active.filter { !$0.pinned && $0.folder == nil }
+        switch grouping {
+        case .date:
+            let order = rest.map { AIChatStore.group($0.updated) }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            for group in order where !folded.contains("date:\(group)") { list += rest.filter { AIChatStore.group($0.updated) == group } }
+        case .ai:
+            for engine in AIEngine.order where !folded.contains("ai:\(engine.rawValue)") { list += rest.filter { $0.engine == engine } }
+        case .none:
+            if !folded.contains("all") { list += rest }
+        }
+        var seen = Set<UUID>()
+        return list.filter { seen.insert($0.id).inserted }
+    }
+
     @ViewBuilder private func groups(_ chats: [AIConversation]) -> some View {
         switch AIChatGrouping(rawValue: grouping) ?? .date {
         case .date:

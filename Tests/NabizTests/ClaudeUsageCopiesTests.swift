@@ -65,3 +65,48 @@ struct ClaudeUsageCopiesTests {
         #expect(ClaudeUsage.family(of: AILimit(id: "claude.seven_day_sonnet", label: "Sonnet", used: 0, resetsAt: nil)) == "sonnet")
     }
 }
+
+/// A reply written into a second transcript of the same session (a subagent repeating its parent, a session moved
+/// to another project folder) is counted once; a transcript rewritten from the start still counts its own replies.
+@MainActor
+@Suite("Claude Code usage: same-session copies")
+struct ClaudeUsageSameSessionTests {
+    private let session = "c0e61780-2a3c-4d4e-a3c3-c33ad2126d1f"
+
+    private func reply(_ id: String) -> String {
+        let stamp = Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        return #"{"message":{"model":"claude-opus-5-5","id":"\#(id)","type":"message","role":"assistant","content":[],"usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":50}},"requestId":"req_\#(id)","type":"assistant","uuid":"u","timestamp":"\#(stamp)","cwd":"/Users/x/nabiz","sessionId":"\#(session)"}"#
+    }
+
+    private func replies(_ files: [String: ClaudeUsageFile], _ dir: String) -> Int {
+        ClaudeUsage.total(ClaudeUsage.records(files, dirs: [dir]), from: .distantPast).tokens.replies
+    }
+
+    @Test func aReplyInTwoTranscriptsOfOneSessionCountsOnce() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("nabiz-same-\(UUID().uuidString)").path
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let first = dir + "/projects/-Users-x-nabiz/"
+        let moved = dir + "/projects/-Users-x-nabiz-worktree/"
+        try FileManager.default.createDirectory(atPath: first + session + "/subagents", withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: moved, withIntermediateDirectories: true)
+        try (reply("msg_1") + "\n" + reply("msg_2") + "\n").write(toFile: first + session + ".jsonl", atomically: true, encoding: .utf8)
+        var files: [String: ClaudeUsageFile] = [:]
+        _ = ClaudeUsage.update(&files, dirs: [dir])
+        #expect(replies(files, dir) == 2)
+        // Read in a later reading: a subagent repeating its parent's reply, and the session in another folder.
+        try (reply("msg_1") + "\n" + reply("msg_3") + "\n")
+            .write(toFile: first + session + "/subagents/agent-a4c78b068457228f7.jsonl", atomically: true, encoding: .utf8)
+        try (reply("msg_2") + "\n" + reply("msg_4") + "\n").write(toFile: moved + session + ".jsonl", atomically: true, encoding: .utf8)
+        _ = ClaudeUsage.update(&files, dirs: [dir])
+        #expect(replies(files, dir) == 4)
+        // The first transcript rewritten shorter: its own reply still counts.
+        try (reply("msg_1") + "\n").write(toFile: first + session + ".jsonl", atomically: true, encoding: .utf8)
+        _ = ClaudeUsage.update(&files, dirs: [dir])
+        #expect(replies(files, dir) == 3)
+    }
+
+    @Test func theHashIsStable() {
+        #expect(ClaudeUsage.keyHash("msg_1:req_msg_1") == ClaudeUsage.keyHash("msg_1:req_msg_1"))
+        #expect(ClaudeUsage.keyHash("") == 0xcbf2_9ce4_8422_2325)
+    }
+}
