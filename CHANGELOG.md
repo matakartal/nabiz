@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A more useful Help window:** search finds everything in it, the start page's cards and tips too, grouped by
+  tab, and a search with no answer offers the launcher or the AI. Shortcuts show the keys you set and say "off" for
+  the ones turned off instead of listing keys that do nothing; screen recording, the screenshot modes and centering
+  a window are listed now, and the AI chat's shortcuts are rows in their own group instead of one long paragraph.
+  Screen recording and Pomodoro have cards on the start page, ⌘F jumps to the search and ⎋ clears it.
 - **Developer clean-up checks again before it deletes:** a Rust cache that started building after the scan, a
   simulator opened since, or a project cloned again since is left alone; chats of a project on an unplugged disk no
   longer count as a deleted project's; Playwright keeps the browser builds an installed version still needs; a folder

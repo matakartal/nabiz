@@ -236,6 +236,10 @@ enum HotKey {
 
     static func label(_ shortcut: Shortcut) -> String { combo(shortcut).label }
 
+    /// Whether it is on now (its switch in Settings), so Help never shows a shortcut that does nothing.
+    /// With none registered at all (a snapshot), every one counts as on.
+    static func isOn(_ shortcut: Shortcut) -> Bool { handler == nil || refs[shortcut] != nil }
+
     /// Saves a new combination (nil goes back to the default) and registers it right away.
     static func set(_ shortcut: Shortcut, _ combo: Combo?) {
         if let combo { UserDefaults.standard.set(try? JSONEncoder().encode(combo), forKey: "hotkey.\(shortcut.rawValue)") } else {

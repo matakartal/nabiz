@@ -56,7 +56,7 @@ final class HelpState {
 
 /// One thing to learn: an example to try, a key combination, or a tool.
 private struct HelpItem: Identifiable {
-    var id: String { tab.rawValue + group + title + (example ?? "") }
+    var id: String { tab.rawValue + group + title + (example ?? "") + (keys ?? "") }
     let tab: HelpTab
     let group: String
     let title: String
@@ -64,11 +64,17 @@ private struct HelpItem: Identifiable {
     var keys: String?
     var example: String?
     var symbol: String?
+    /// Other words it is found by ("hava" finds the weather tip).
+    var words = ""
+    /// Its shortcut is turned off in Settings: shown dimmed, never as if it worked.
+    var off = false
+    var open: (@MainActor () -> Void)?
 }
 
 struct HelpView: View {
     @AppStorage(Prefs.language) private var language = "system"
     @Bindable private var state = HelpState.shared
+    @FocusState private var searching: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -119,6 +125,8 @@ struct HelpView: View {
                     Image(systemName: "magnifyingglass").foregroundStyle(Theme.textMuted)
                     TextField(L("Ara: hesap, pano, kısayol…", "Search: maths, clipboard, keys…"), text: $state.query)
                         .textFieldStyle(.plain)
+                        .focused($searching)
+                        .onExitCommand { state.query = "" }
                     if !state.query.isEmpty {
                         Button { state.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.textMuted) }
                             .buttonStyle(.plain)
@@ -128,6 +136,9 @@ struct HelpView: View {
                 .padding(.horizontal, Theme.Spacing.s)
                 .frame(width: 240, height: Theme.toolTile)
                 .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+                .background {
+                    Button("") { searching = true }.keyboardShortcut("f", modifiers: .command).hidden()
+                }
             }
             .padding(.horizontal, Theme.Spacing.xl)
         }
@@ -143,77 +154,11 @@ struct HelpView: View {
                    "Nabız watches your Mac from the menu bar. One shortcut away, there's also:"))
                 .font(Theme.body).foregroundStyle(Theme.textMuted)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: Theme.Spacing.m), GridItem(.flexible())], spacing: Theme.Spacing.m) {
-                FeatureCard(symbol: "square.grid.2x2", title: "Komuta", keys: "",
-                            text: L("Günün tek pencerede: şirketler, notlar, yapılacaklar, takvim, sağlık, okuma ve AI sohbeti.",
-                                    "Your day in one window: companies, notes, to-dos, calendar, health, reading and the AI chat.")) {
-                    KomutaWindow.show()
-                }
-                FeatureCard(symbol: "book.pages", title: L("Okuma", "Reading"), keys: "",
-                            text: L("Günlük planla Kur'an, Tevrat ve İncil: kaldığın ayette açılır; işaretle, not al, AI'ya sor.",
-                                    "The Quran, the Tevrat and the İncil with a daily plan: opens where you left off; mark, note, ask the AI.")) {
-                    KomutaWindow.show(.reading)
-                }
-                FeatureCard(symbol: "sparkles", title: L("AI sohbet", "AI chat"), keys: HotKey.label(.aiChat),
-                            text: L("Claude, Codex, Gemini, Grok ya da Apple'ın ücretsiz modeliyle sohbet; kendi aboneliklerinle.",
-                                    "Chat with Claude, Codex, Gemini, Grok or Apple's free model, on your own subscriptions.")) {
-                    AIChatWindow.show()
-                }
-                FeatureCard(symbol: "camera.viewfinder", title: L("Ekran görüntüsü", "Screenshot"), keys: HotKey.label(.screenshot),
-                            text: L("Alan seç; ok, kutu, yazı, numara, bulanıklaştırma ve çerçeveyle düzenle.",
-                                    "Pick an area; mark it up with arrows, boxes, text, steps, blur and a frame.")) {
-                    Capture.run(.area)
-                }
-                FeatureCard(symbol: "magnifyingglass", title: L("Başlatıcı", "Launcher"), keys: HotKey.label(.launcher),
-                            text: L("Uygulama aç, hesapla, para ve birim çevir, dosya ve emoji bul, komut çalıştır.",
-                                    "Open apps, calculate, convert money and units, find files and emoji, run commands.")) {
-                    LauncherPanel.shared.show()
-                }
-                FeatureCard(symbol: "doc.on.clipboard", title: L("Pano geçmişi", "Clipboard history"), keys: HotKey.label(.clipboard),
-                            text: L("Kopyaladığın her şey burada: ara, sabitle, ↩ ile yapıştır.", "Everything you copied: search, pin, paste with ↩.")) {
-                    LauncherPanel.shared.show(.clipboard)
-                }
-                FeatureCard(symbol: "note.text", title: L("Notlar", "Notes"), keys: HotKey.label(.note),
-                            text: L("Komuta'da notlar ve yapılacaklar; kısayolla her uygulamanın üstünde de durur.", "Notes and to-dos in Komuta; the shortcut floats them over any app.")) {
-                    NoteWindow.open()
-                }
-                FeatureCard(symbol: "menubar.rectangle", title: L("Panel", "Panel"), keys: HotKey.label(.panel),
-                            text: L("İşlemci, bellek, AI limitleri, piyasalar, döviz ve araçlar.", "CPU, memory, AI limits, markets, rates and tools.")) {
-                    HotKey.togglePanel()
-                }
+                ForEach(Self.features) { FeatureCard(item: $0) }
             }
             section(L("Bilmekte fayda var", "Good to know")) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                    tip("command", L("Başlatıcıda bir satırı seçip ⌘K'ye bas: o satırla yapılabilecek her şey çıkar.",
-                                     "Select a row in the launcher and press ⌘K for everything you can do with it."))
-                    tip("textformat", L("Panodaki metne ⌘K: BÜYÜK HARF, tek satır, JSON, Base64, QR kodu…",
-                                        "⌘K on copied text: UPPERCASE, one line, JSON, Base64, QR code…"))
-                    tip("arrow.down.circle", L("Bir YouTube ya da Instagram bağlantısını başlatıcıya yapıştır: video ya da ses iner.",
-                                               "Paste a YouTube or Instagram link into the launcher to save the video or its sound."))
-                    tip("brain.head.profile", L("Pomodoro'yu başlat; odak bloklarında sohbet uygulamaları kendiliğinden gizlenir.",
-                                                "Start a Pomodoro; chat apps hide themselves during focus blocks."))
-                    tip("questionmark.bubble", L("Başlatıcıda bir soru yaz ya da başına ? koy: AI cevaplar. \(HotKey.label(.ai)) seçili metni de alır.",
-                                                 "Type a question in the launcher, or start with ?: AI answers. \(HotKey.label(.ai)) takes the selected text too."))
-                    tip("mic", L("Dikte: kısayola bas, konuş, yine bas; söylediklerin imlecin olduğu yere yazılır (Ayarlar → AI).",
-                                 "Dictation: press the shortcut, speak, press again; your words are typed at the cursor (Settings → AI)."))
-                    tip("text.magnifyingglass", L("AI sohbetinde: ⌘F sohbette ara, ⌥⌘↑/↓ sorular arasında gez, ⇧⌘C son cevabı kopyala, ⇧⌘⌫ sohbeti sil, ⌘1…9 sohbetler arasında geç. Cevap yazılırken yazdığın mesaj sıraya girer; bir cevabın altındaki dal simgesi oradan yeni sohbet açar. ⌘K sohbetlerde arar, ⌥⌘S yan sohbet açar, ⌥⌘U yapay zekâ limitlerini gösterir, ⇧⌘' seçtiğin kısmı alıntılar, ⇥ gri öneriyi alır; uzun sohbeti ⋯ → Özetle ve sürdür ile hafiflet. Görsel ve PDF de ekleyebilirsin.",
-                                                 "In AI chat: ⌘F find in chat, ⌥⌘↑/↓ move between questions, ⇧⌘C copy the last answer, ⇧⌘⌫ delete the chat, ⌘1…9 switch chats. What you send while it writes waits in a queue; the branch icon under an answer starts a new chat from there. ⌘K searches chats, ⌥⌘S opens a side chat, ⌥⌘U shows your AI limits, ⇧⌘' quotes what you selected, ⇥ takes the grey suggestion; lighten a long chat with ⋯ → Summarize and continue. Images and PDFs can be attached too."))
-                    tip("cloud.sun", L("Hava durumu panelde: şehrini Ayarlar → Hava durumu'ndan seç, sıcaklığı menü çubuğuna da koy; başlatıcıda \"hava\" yaz.",
-                                       "Weather in the panel: pick your city in Settings → Weather, put the temperature in the menu bar too; type \"weather\" in the launcher."))
-                    tip("quote.opening", L("Günün sözü: panelin en üstünde her gün bir söz; ünlülerden ve seçtiğin dinlerden (Ayarlar → Günün sözü).",
-                                           "Quote of the day: a quote a day at the top of the panel, from famous people and the religions you pick (Settings → Quote of the Day)."))
-                    tip("book.pages", L("Kur'an'ı ya da Kutsal Kitap'ı indir, 30–365 günlük bir okuma planı başlat; panelde \"Bugünkü okuma\", başlatıcıda \"oku\". Komuta'da ayet numarasına tıkla ya da kelimeleri seç: renkle işaretle (⌘Y), altını çiz (⌘U), yer imi koy (⌘D), not al ya da AI'ya sor.",
-                                        "Download the Quran or the Bible and start a 30–365 day reading plan; \"Today's reading\" in the panel, \"read\" in the launcher. In Komuta, click a verse number or select words: highlight (⌘Y), underline (⌘U), bookmark (⌘D), add a note or ask the AI."))
-                    tip("square.grid.3x3.fill", L("Alışkanlıklar: her gün yaptıklarına panelde tik at; GitHub'daki gibi yılın ızgarası Komuta → Sağlık'ta.",
-                                                  "Habits: tick what you did today in the panel; the year's grid, like GitHub's, is in Komuta → Health."))
-                    tip("tray.full", L("AI sohbetinde modelin yanındaki Nabız düğmesi açıkken Claude ve Codex şirketlerine, notlarına, takvimine ve bu Mac'e salt okunur bakar; kapalıyken sıradan bir AI gibi cevap verir.",
-                                       "In the AI chat, with the Nabız button beside the model on, Claude and Codex read your companies, notes, calendar and this Mac (read-only); off, it answers like any AI."))
-                    tip("calendar", L("Takvimi aç: bugünkü toplantılar panelde, tek tıkla katıl (Ayarlar → Takvim).",
-                                      "Turn on the calendar: today's meetings in the panel, one click to join (Settings → Calendar)."))
-                    tip("rectangle.split.2x1", L("Kendi pencere düzenlerini kur ve kısayol ver (Ayarlar → Pencereler).",
-                                                 "Make your own window layouts and give them shortcuts (Settings → Windows)."))
-                    tip("point.3.connected.trianglepath.dotted", L("Claude Code ya da Claude Desktop Nabız'ı kullanabilir (Ayarlar → MCP).",
-                                                                   "Claude Code or Claude Desktop can use Nabız (Settings → MCP)."))
-                    tip("cursorarrow.click.2", L("Menü çubuğundaki simgeye sağ tıkla: kısa bir menü açılır.", "Right-click the menu bar item for a short menu."))
+                    ForEach(Self.tips) { tip($0.symbol ?? "lightbulb", $0.title) }
                 }
             }
         }
@@ -270,22 +215,38 @@ struct HelpView: View {
 
     private var results: some View {
         let query = state.query.trimmingCharacters(in: .whitespaces)
-        let found = Self.all.filter { item in
-            [item.title, item.detail, item.example ?? "", item.keys ?? "", item.group].contains { Fuzzy.contains(query, $0) }
+        let found = (Self.features + Self.tips + Self.all).filter { item in
+            [item.title, item.detail, item.example ?? "", item.keys ?? "", item.group, item.words].contains { Fuzzy.contains(query, $0) }
         }
-        return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
             if found.isEmpty {
-                Text(L("Bulunamadı. Başlatıcıda dene: ", "Nothing here. Try it in the launcher: ") + query)
-                    .font(Theme.body).foregroundStyle(Theme.textMuted)
-                Button(L("Başlatıcıda aç", "Open in the launcher")) { LauncherPanel.shared.show(text: query) }
+                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                    Text(L("Burada bulunamadı. Başlatıcıda dene ya da AI'ya sor: ", "Nothing here. Try it in the launcher or ask the AI: ") + query)
+                        .font(Theme.body).foregroundStyle(Theme.textMuted)
+                    HStack(spacing: Theme.Spacing.m) {
+                        Button(L("Başlatıcıda aç", "Open in the launcher")) { LauncherPanel.shared.show(text: query) }
+                        Button(L("AI'ya sor", "Ask the AI")) {
+                            LauncherPanel.shared.show(text: "? " + L("Nabız'da şunu nasıl yaparım: ", "How do I do this in Nabız: ") + query)
+                        }
+                    }
+                }
             }
-            ForEach(found) { item in
-                if item.example != nil {
-                    ExampleChip(item: item)
-                } else if item.keys != nil {
-                    KeyRow(item: item)
-                } else {
-                    ToolCard(item: item)
+            ForEach(HelpTab.allCases) { tab in
+                let here = found.filter { $0.tab == tab }
+                if !here.isEmpty {
+                    section(tab.title) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                            ForEach(here) { item in
+                                if item.example != nil {
+                                    ExampleChip(item: item)
+                                } else if item.keys != nil && item.open == nil {
+                                    KeyRow(item: item)
+                                } else {
+                                    ToolCard(item: item)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -326,6 +287,100 @@ struct HelpView: View {
 
     // MARK: Content
 
+    /// A shortcut row that says when its switch is off.
+    private static func shortcut(_ group: String, _ hotKey: HotKey.Shortcut, _ title: String) -> HelpItem {
+        HelpItem(tab: .keys, group: group, title: title, keys: HotKey.label(hotKey), off: !HotKey.isOn(hotKey))
+    }
+
+    /// The start page's cards: what opens with a click, with its shortcut when that is on.
+    private static var features: [HelpItem] {
+        let group = L("Bir kısayol uzağında", "One shortcut away")
+        func feature(_ symbol: String, _ title: String, _ hotKey: HotKey.Shortcut?, _ text: String, words: String = "",
+                     open: @escaping @MainActor () -> Void) -> HelpItem {
+            let keys = hotKey.flatMap { HotKey.isOn($0) ? HotKey.label($0) : nil } ?? ""
+            return HelpItem(tab: .start, group: group, title: title, detail: text, keys: keys, symbol: symbol, words: words, open: open)
+        }
+        return [
+            feature("square.grid.2x2", "Komuta", nil,
+                    L("Günün tek pencerede: şirketler, notlar, yapılacaklar, takvim, sağlık, okuma ve AI sohbeti.",
+                      "Your day in one window: companies, notes, to-dos, calendar, health, reading and the AI chat.")) { KomutaWindow.show() },
+            feature("book.pages", L("Okuma", "Reading"), nil,
+                    L("Günlük planla Kur'an, Tevrat ve İncil: kaldığın ayette açılır; işaretle, not al, AI'ya sor.",
+                      "The Quran, the Tevrat and the İncil with a daily plan: opens where you left off; mark, note, ask the AI."),
+                    words: "kuran bible quran") { KomutaWindow.show(.reading) },
+            feature("sparkles", L("AI sohbet", "AI chat"), .aiChat,
+                    L("Claude, Codex, Gemini, Grok ya da Apple'ın ücretsiz modeliyle sohbet; kendi aboneliklerinle.",
+                      "Chat with Claude, Codex, Gemini, Grok or Apple's free model, on your own subscriptions.")) { AIChatWindow.show() },
+            feature("magnifyingglass", L("Başlatıcı", "Launcher"), .launcher,
+                    L("Uygulama aç, hesapla, para ve birim çevir, dosya ve emoji bul, komut çalıştır.",
+                      "Open apps, calculate, convert money and units, find files and emoji, run commands.")) { LauncherPanel.shared.show() },
+            feature("camera.viewfinder", L("Ekran görüntüsü", "Screenshot"), .screenshot,
+                    L("Alan seç; ok, kutu, yazı, numara, bulanıklaştırma ve çerçeveyle düzenle.",
+                      "Pick an area; mark it up with arrows, boxes, text, steps, blur and a frame.")) { Capture.run(.area) },
+            feature("record.circle", L("Ekran kaydı", "Screen recording"), .record,
+                    L("Ekranı, bir pencereyi ya da alanı kaydet; sonra kes, yakınlaştır, altyazı ekle.",
+                      "Record the screen, a window or an area; then trim, zoom and add captions."), words: "video kayıt") { RecControl.toggle() },
+            feature("doc.on.clipboard", L("Pano geçmişi", "Clipboard history"), .clipboard,
+                    L("Kopyaladığın her şey burada: ara, sabitle, ↩ ile yapıştır.", "Everything you copied: search, pin, paste with ↩.")) {
+                LauncherPanel.shared.show(.clipboard)
+            },
+            feature("note.text", L("Notlar", "Notes"), .note,
+                    L("Komuta'da notlar ve yapılacaklar; kısayolla her uygulamanın üstünde de durur.",
+                      "Notes and to-dos in Komuta; the shortcut floats them over any app.")) { NoteWindow.open() },
+            feature("timer", "Pomodoro", nil,
+                    L("Odak blokları ve molalar; odakta sohbet uygulamaları kendiliğinden gizlenir.",
+                      "Focus blocks and breaks; chat apps hide themselves while you focus."), words: "odak focus") {
+                LauncherPanel.shared.show(text: "pomodoro")
+            },
+            feature("menubar.rectangle", L("Panel", "Panel"), .panel,
+                    L("İşlemci, bellek, AI limitleri, piyasalar, döviz ve araçlar.", "CPU, memory, AI limits, markets, rates and tools.")) {
+                HotKey.togglePanel()
+            },
+        ]
+    }
+
+    private static var tips: [HelpItem] {
+        let group = L("Bilmekte fayda var", "Good to know")
+        func tip(_ symbol: String, _ text: String, words: String = "") -> HelpItem {
+            HelpItem(tab: .start, group: group, title: text, symbol: symbol, words: words)
+        }
+        return [
+            tip("command", L("Başlatıcıda bir satırı seçip ⌘K'ye bas: o satırla yapılabilecek her şey çıkar.",
+                             "Select a row in the launcher and press ⌘K for everything you can do with it.")),
+            tip("textformat", L("Panodaki metne ⌘K: BÜYÜK HARF, tek satır, JSON, Base64, QR kodu…",
+                                "⌘K on copied text: UPPERCASE, one line, JSON, Base64, QR code…")),
+            tip("arrow.down.circle", L("Bir YouTube ya da Instagram bağlantısını başlatıcıya yapıştır: video ya da ses iner.",
+                                       "Paste a YouTube or Instagram link into the launcher to save the video or its sound."), words: "indir download"),
+            tip("questionmark.bubble", L("Başlatıcıda bir soru yaz ya da başına ? koy: AI cevaplar. \(HotKey.label(.ai)) seçili metni de alır.",
+                                         "Type a question in the launcher, or start with ?: AI answers. \(HotKey.label(.ai)) takes the selected text too.")),
+            tip("mic", L("Dikte: kısayola bas, konuş, yine bas; söylediklerin imlecin olduğu yere yazılır (Ayarlar → AI).",
+                         "Dictation: press the shortcut, speak, press again; your words are typed at the cursor (Settings → AI)."), words: "ses voice"),
+            tip("bubble.left.and.text.bubble.right", L("AI sohbetinde yazarken gönderdiğin mesaj sıraya girer; bir cevabın altındaki dal simgesi oradan yeni sohbet açar; uzun sohbeti ⋯ → Özetle ve sürdür ile hafiflet. Görsel ve PDF de ekleyebilirsin. Kısayolları Kısayollar sekmesinde.",
+                                                       "In AI chat, what you send while it writes waits in a queue; the branch icon under an answer starts a new chat from there; lighten a long chat with ⋯ → Summarize and continue. Images and PDFs can be attached too. Its shortcuts are in the Shortcuts tab.")),
+            tip("tray.full", L("AI sohbetinde modelin yanındaki Nabız düğmesi açıkken Claude ve Codex şirketlerine, notlarına, takvimine ve bu Mac'e salt okunur bakar; kapalıyken sıradan bir AI gibi cevap verir.",
+                               "In the AI chat, with the Nabız button beside the model on, Claude and Codex read your companies, notes, calendar and this Mac (read-only); off, it answers like any AI.")),
+            tip("cloud.sun", L("Hava durumu panelde: şehrini Ayarlar → Hava durumu'ndan seç, sıcaklığı menü çubuğuna da koy; başlatıcıda \"hava\" yaz.",
+                               "Weather in the panel: pick your city in Settings → Weather, put the temperature in the menu bar too; type \"weather\" in the launcher.")),
+            tip("quote.opening", L("Günün sözü: panelin en üstünde her gün bir söz; ünlülerden ve seçtiğin dinlerden (Ayarlar → Günün sözü).",
+                                   "Quote of the day: a quote a day at the top of the panel, from famous people and the religions you pick (Settings → Quote of the Day).")),
+            tip("book.pages", L("Kur'an'ı ya da Kutsal Kitap'ı indir, 30–365 günlük bir okuma planı başlat; panelde \"Bugünkü okuma\", başlatıcıda \"oku\". Komuta'da ayet numarasına tıkla ya da kelimeleri seç: renkle işaretle (⌘Y), altını çiz (⌘U), yer imi koy (⌘D), not al ya da AI'ya sor.",
+                                "Download the Quran or the Bible and start a 30–365 day reading plan; \"Today's reading\" in the panel, \"read\" in the launcher. In Komuta, click a verse number or select words: highlight (⌘Y), underline (⌘U), bookmark (⌘D), add a note or ask the AI.")),
+            tip("square.grid.3x3.fill", L("Alışkanlıklar: her gün yaptıklarına panelde tik at; GitHub'daki gibi yılın ızgarası Komuta → Sağlık'ta.",
+                                          "Habits: tick what you did today in the panel; the year's grid, like GitHub's, is in Komuta → Health.")),
+            tip("calendar", L("Takvimi aç: bugünkü toplantılar panelde, tek tıkla katıl. Komuta → Takvim'de \"yarın 15:00 kahve\" yazarak etkinlik ekle.",
+                              "Turn on the calendar: today's meetings in the panel, one click to join. In Komuta → Calendar, type \"coffee tomorrow 3pm\" to add an event."),
+                words: "toplantı meeting etkinlik event"),
+            tip("hammer", L("Geliştirici temizliği: eski simülatörleri, derleme kopyalarını, node_modules'ları ve birleşmiş dalları bulur; silmeden önce yeniden bakar (Panel → Temizlik).",
+                            "Developer clean-up finds old simulators, build copies, node_modules and merged branches, and checks again before it deletes (Panel → Clean-up)."),
+                words: "xcode disk yer space"),
+            tip("rectangle.split.2x1", L("Kendi pencere düzenlerini kur ve kısayol ver (Ayarlar → Pencereler).",
+                                         "Make your own window layouts and give them shortcuts (Settings → Windows).")),
+            tip("point.3.connected.trianglepath.dotted", L("Claude Code ya da Claude Desktop Nabız'ı kullanabilir (Ayarlar → MCP).",
+                                                           "Claude Code or Claude Desktop can use Nabız (Settings → MCP).")),
+            tip("cursorarrow.click.2", L("Menü çubuğundaki simgeye sağ tıkla: kısa bir menü açılır.", "Right-click the menu bar item for a short menu.")),
+        ]
+    }
+
     private static var all: [HelpItem] {
         func example(_ group: String, _ text: String, _ detail: String) -> HelpItem {
             HelpItem(tab: .launcher, group: group, title: text, detail: detail, example: text)
@@ -363,25 +418,37 @@ struct HelpView: View {
             HelpItem(tab: .tools, group: ToolKind.everyday.contains(kind) ? everyday : more, title: kind.title, detail: kind.help, symbol: kind.symbol)
         }
         let anywhere = L("Her yerden", "Anywhere"), inLauncher = L("Başlatıcıda", "In the launcher"), inNotes = L("Notlarda", "In notes")
+        let windows = L("Pencereler", "Windows"), shots = L("Ekran görüntüsü ve kayıt", "Screenshots and recording")
+        let chat = L("AI sohbetinde", "In an AI chat")
         list += [
-            key(anywhere, HotKey.label(.launcher), L("Başlatıcı", "Launcher")), key(anywhere, HotKey.label(.clipboard), L("Pano geçmişi", "Clipboard history")),
-            key(anywhere, HotKey.label(.note), L("Notlar", "Notes")), key(anywhere, HotKey.label(.panel), L("Panel", "Panel")),
-            key(anywhere, HotKey.label(.aiChat), L("AI sohbet penceresi", "AI chat window")),
-            key(anywhere, HotKey.label(.ai), L("AI'a sor (seçili metinle)", "Ask AI (with the selected text)")),
-            key(anywhere, HotKey.label(.screenshot), L("Ekran görüntüsü (alan)", "Screenshot (area)")),
-            key(anywhere, HotKey.label(.dictation), L("Dikte (Ayarlar → AI'dan açılır)", "Dictation (turn on in Settings → AI)")),
-            key(L("AI sohbetinde", "In an AI chat"), "⌘O", L("Sohbeti pencerede aç", "Open the chat in its window")),
-            key(L("AI sohbetinde", "In an AI chat"), "⌘R", L("Son cevabı yeniden yaz", "Write the last answer again")),
-            key(L("AI sohbetinde", "In an AI chat"), "⌘N", L("Yeni sohbet", "New chat")),
-            key(L("AI sohbetinde", "In an AI chat"), "esc", L("Cevabı durdur", "Stop the answer")),
-            key(anywhere, "⌃⌥← → ↑ ↓", L("Pencereyi yarıya yerleştir; öbür ok çeyreğe indirir, aynı ok ½ → ⅔ → ⅓ yapar (Ayarlar → Pencereler)",
+            shortcut(anywhere, .launcher, L("Başlatıcı", "Launcher")), shortcut(anywhere, .clipboard, L("Pano geçmişi", "Clipboard history")),
+            shortcut(anywhere, .note, L("Notlar", "Notes")), shortcut(anywhere, .panel, L("Panel", "Panel")),
+            shortcut(anywhere, .aiChat, L("AI sohbet penceresi", "AI chat window")),
+            shortcut(anywhere, .ai, L("AI'a sor (seçili metinle)", "Ask AI (with the selected text)")),
+            shortcut(anywhere, .dictation, L("Dikte", "Dictation")),
+            shortcut(shots, .screenshot, L("Ekran görüntüsü (alan)", "Screenshot (area)")),
+            shortcut(shots, .shotWindow, L("Ekran görüntüsü (pencere)", "Screenshot (window)")),
+            shortcut(shots, .shotScreen, L("Ekran görüntüsü (tüm ekran)", "Screenshot (whole screen)")),
+            shortcut(shots, .shotPrevious, L("Son alanı yeniden al", "The last area again")),
+            shortcut(shots, .shotScroll, L("Kaydırarak uzun görüntü", "Scrolling capture")),
+            shortcut(shots, .record, L("Ekran kaydını başlat ya da durdur", "Start or stop a screen recording")),
+            key(chat, "⌘O", L("Sohbeti pencerede aç", "Open the chat in its window")),
+            key(chat, "⌘R", L("Son cevabı yeniden yaz", "Write the last answer again")),
+            key(chat, "⌘N", L("Yeni sohbet", "New chat")), key(chat, "esc", L("Cevabı durdur", "Stop the answer")),
+            key(chat, "⌘F", L("Sohbette ara", "Find in the chat")), key(chat, "⌥⌘↑ ⌥⌘↓", L("Sorular arasında gez", "Move between questions")),
+            key(chat, "⇧⌘C", L("Son cevabı kopyala", "Copy the last answer")), key(chat, "⇧⌘⌫", L("Sohbeti sil", "Delete the chat")),
+            key(chat, "⌘1…9", L("Sohbetler arasında geç", "Switch chats")), key(chat, "⌘K", L("Sohbetlerde ara", "Search chats")),
+            key(chat, "⌥⌘S", L("Yan sohbet aç", "Open a side chat")), key(chat, "⌥⌘U", L("Yapay zekâ limitleri", "AI limits")),
+            key(chat, "⇧⌘'", L("Seçtiğin kısmı alıntıla", "Quote what you selected")), key(chat, "⇥", L("Gri öneriyi al", "Take the grey suggestion")),
+            key(windows, "⌃⌥← → ↑ ↓", L("Pencereyi yarıya yerleştir; öbür ok çeyreğe indirir, aynı ok ½ → ⅔ → ⅓ yapar (Ayarlar → Pencereler)",
                                           "Snap the window to a half; the other arrow makes a quarter, the same one goes ½ → ⅔ → ⅓ (Settings → Windows)")),
-            key(anywhere, "⌃⌥1 2 3 4", L("Çeyrekler: sol üst, sağ üst, sol alt, sağ alt", "Quarters: top left, top right, bottom left, bottom right")),
-            key(anywhere, "⌃⌥↩", L("Ekranı kapla; yeniden basınca eski boyutu", "Maximize; press again for the size before")),
-            key(anywhere, "⌃⌥⌫", L("Pencereyi eski yerine döndür", "Put the window back where it was")),
-            key(anywhere, "⌃⌥⌘← →", L("Pencereyi öbür ekrana taşı", "Move the window to the other display")),
+            key(windows, "⌃⌥1 2 3 4", L("Çeyrekler: sol üst, sağ üst, sol alt, sağ alt", "Quarters: top left, top right, bottom left, bottom right")),
+            key(windows, "⌃⌥↩", L("Ekranı kapla; yeniden basınca eski boyutu", "Maximize; press again for the size before")),
+            key(windows, HotKey.label(.center), L("Pencereyi ortala", "Center the window")),
+            key(windows, "⌃⌥⌫", L("Pencereyi eski yerine döndür", "Put the window back where it was")),
+            key(windows, "⌃⌥⌘← →", L("Pencereyi öbür ekrana taşı", "Move the window to the other display")),
             key(anywhere, L("Caps Lock + tuş", "Caps Lock + key"), L("Hyper: ⌃⌥⇧⌘ ile basılmış olur, kendi kısayolların için (Ayarlar → Kısayollar)", "Hyper: as if pressed with ⌃⌥⇧⌘, for shortcuts of your own (Settings → Shortcuts)")),
-            key(anywhere, "⌃⌥G", L("Bu ekrandaki bütün pencereleri diz", "Arrange every window on this screen")),
+            key(windows, "⌃⌥G", L("Bu ekrandaki bütün pencereleri diz", "Arrange every window on this screen")),
             key(anywhere, "🔅 🔆", L("Fare hangi harici ekrandaysa onun parlaklığı (Ayarlar → Kısayollar)", "The brightness of the external display under the pointer (Settings → Shortcuts)")),
             key(inLauncher, "↑ ↓", L("Seç", "Pick")), key(inLauncher, "↩", L("Çalıştır, aç ya da yapıştır", "Run, open or paste")),
             key(inLauncher, "⌘↩", L("İkinci eylem (kopyala, Finder'da göster…)", "Second action (copy, show in Finder…)")),
@@ -393,6 +460,13 @@ struct HelpView: View {
             key(inNotes, "⇧⌘L", L("Madde işareti", "Bullet")), key(inNotes, "⌘B ⌘I", L("Kalın, eğik", "Bold, italic")),
             key(inNotes, "⇧⌘C", L("Notu kopyala", "Copy the note")), key(inNotes, "⎋", L("Kapat", "Close")),
         ]
+        // Window shortcuts go on and off together (Settings → Windows).
+        let windowsOn = HotKey.isOn(.leftHalf)
+        list = list.map { item in
+            var item = item
+            if item.group == windows { item.off = !windowsOn }
+            return item
+        }
         return list
     }
 }
@@ -434,15 +508,15 @@ struct Keycap: View {
 }
 
 private struct FeatureCard: View {
-    let symbol: String
-    let title: String
-    let keys: String
-    let text: String
-    let open: () -> Void
+    let item: HelpItem
+    private var symbol: String { item.symbol ?? "sparkles" }
+    private var title: String { item.title }
+    private var keys: String { item.keys ?? "" }
+    private var text: String { item.detail }
     @State private var hovering = false
 
     var body: some View {
-        Button(action: open) {
+        Button { item.open?() } label: {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 HStack(spacing: Theme.Spacing.m) {
                     Image(systemName: symbol).font(Theme.title).foregroundStyle(.white)
@@ -494,21 +568,38 @@ private struct ExampleChip: View {
 
 private struct ToolCard: View {
     let item: HelpItem
+    @State private var hovering = false
 
     var body: some View {
+        if let open = item.open {
+            Button { open() } label: { card.background(hovering ? Theme.hover : Theme.track, in: shape) }
+                .buttonStyle(.plain)
+                .onHover { hovering = $0 }
+        } else {
+            card.background(Theme.track, in: shape)
+        }
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous) }
+
+    private var card: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.m) {
             Image(systemName: item.symbol ?? "wrench").font(Theme.body).foregroundStyle(.white)
                 .frame(width: Theme.settingsIcon + 4, height: Theme.settingsIcon + 4)
                 .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
             VStack(alignment: .leading, spacing: Theme.Spacing.xs / 2) {
                 Text(verbatim: item.title).font(Theme.bodyStrong).foregroundStyle(Theme.text)
-                Text(verbatim: item.detail).font(Theme.small).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !item.detail.isEmpty {
+                    Text(verbatim: item.detail).font(Theme.small).foregroundStyle(Theme.textMuted).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 0)
+            if let keys = item.keys, !keys.isEmpty { Keycap(keys) }
         }
         .padding(Theme.Spacing.m)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.track, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .contentShape(Rectangle())
     }
 }
 
@@ -517,9 +608,13 @@ private struct KeyRow: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.l) {
-            Keycap(item.keys ?? "").frame(width: 150, alignment: .leading)
-            Text(verbatim: item.title).font(Theme.body).foregroundStyle(Theme.text)
+            Keycap(item.keys ?? "").frame(width: 150, alignment: .leading).opacity(item.off ? 0.4 : 1)
+            Text(verbatim: item.title).font(Theme.body).foregroundStyle(item.off ? Theme.textMuted : Theme.text)
             Spacer(minLength: 0)
+            if item.off {
+                Text(L("kapalı", "off")).font(Theme.small).foregroundStyle(Theme.textMuted)
+                    .help(L("Ayarlar → Kısayollar'dan açılır", "Turn it on in Settings → Shortcuts"))
+            }
         }
     }
 }
