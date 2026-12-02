@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.18.0
+
+- **Homebrew in one tap:** the panel (and Komuta's Developer page) lists the packages with a newer version; Update
+  one, or Update all, without opening Terminal. It works in the background and tells you when it's done; any that
+  need a password open in Terminal. Pinned packages and Nabız itself are skipped. Settings → Developer can look for
+  new versions once a day (off by default) or now.
+- **AI answers that read right:** headings keep their own "#", code inside a list item copies without the list's
+  spaces, a code block can hold another one, nested lists sit at the right depth, an escaped "|" stays in its table
+  cell, and long answers no longer slow down as they stream.
+- **AI chat keeps what you write:** a message being edited is saved until you send or cancel it; a message the chat
+  can't take right now goes back in the box (or stays queued) instead of disappearing; only a real paste becomes a
+  "Pasted text" card; removing a picture card no longer deletes a picture the chat still shows; deleting a chat stops
+  its side chat and clears its queue.
+- **Summaries stay honest:** after you edit or regenerate a message a summary covered, the AI no longer gets the old
+  summary (or the summary and the whole chat twice); side chats use the same rule.
+- **Clearer AI errors:** limits say when they reset, no connection and busy servers have their own message, "too
+  long" points to Summarize and continue, Gemini without a sign-in asks for one, and Apple's model on macOS 27 says
+  what went wrong in plain words. A chat with Apple's model no longer stops with "too long" after a few turns.
+- **Finding the AI apps:** Codex, Claude or Gemini installed with nvm or npm are found; a question asked right after
+  launch is no longer dropped, and a scripture question no longer falls back to Apple's model too early. A Codex
+  answer that got through after a brief reconnect is no longer marked as cut off.
+- **AI limits and Claude Code totals:** a resumed or forked session is no longer counted twice (about 3% too high
+  before); a window that has reset since the last reading no longer shows the old number in red; Codex's per-model
+  caps carry the model's name and no longer count as the account being full; the chat's limits button shows "left"
+  or "used" as set in Settings and refreshes when opened.
+- Find in chat and ⌘K search read Turkish letters ("kapı" finds "KAPI") and no longer lag with a long history; a big
+  PDF no longer freezes the chat window while it's read; copied text keeps the 400 KB limit; Turkish says "Codex'e
+  sor" and "Gemini'ye sor"; dictation can't open two microphones; Reduce Motion fades chat messages instead of
+  sliding them.
+
 ## 1.17.2
 
 - **"New in this version" is back in the panel:** the card hadn't been written since 1.15, so it stayed away after

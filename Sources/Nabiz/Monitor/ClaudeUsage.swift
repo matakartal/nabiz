@@ -284,6 +284,7 @@ enum ClaudeUsage {
         defer { try? handle.close() }
         do { try handle.seek(toOffset: file.offset) } catch { return }
         var seen = Set(file.recent)
+        let session = ownSession(path)
         var pending = Data()
         while let chunk = try? handle.read(upToCount: 4 << 20), !chunk.isEmpty {
             pending.append(chunk)
@@ -296,7 +297,7 @@ enum ClaudeUsage {
                     let length = end - start
                     if length > 0, let line = usageLine(base + start, length),
                        !(quickKey(base + start, length).map(seen.contains) ?? false),
-                       let entry = entry(line),
+                       let entry = entry(line), !isCopy(entry, session: session),
                        Int((entry.date.timeIntervalSince1970 / slot).rounded(.down)) >= firstSlot {
                         add(entry, to: &file, seen: &seen)
                     }
@@ -309,6 +310,20 @@ enum ClaudeUsage {
                 pending = pending.subdata(in: used..<pending.count)
             }
         }
+    }
+
+    /// The session a top-level transcript (`<session id>.jsonl`) belongs to; nil for a subagent's (`agent-….jsonl`),
+    /// whose lines carry the parent session's id.
+    static func ownSession(_ path: String) -> String? {
+        let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        return UUID(uuidString: name) != nil ? name.lowercased() : nil
+    }
+
+    /// A reply copied from another session: resuming or forking a session starts a new transcript that repeats the
+    /// earlier one's lines under their old session id. Those replies are counted in their own transcript.
+    static func isCopy(_ entry: ClaudeUsageEntry, session: String?) -> Bool {
+        guard let session, !entry.sessionID.isEmpty else { return false }
+        return entry.sessionID.lowercased() != session
     }
 
     private static let replyStart = Array(#""message":{"model":""#.utf8)
@@ -520,7 +535,10 @@ enum ClaudeUsage {
 
     /// The model family a limit is only for ("fable" for Anthropic's Fable weekly cap), nil for an overall window.
     static func family(of limit: AILimit) -> String? {
-        let text = (limit.id + " " + limit.label).lowercased()
+        // Only the limit's own part of the id: a second account's id starts with its folder or e-mail
+        // ("claude:/Users/me/.claude-opus|claude.five_hour"), which says nothing about the limit.
+        let own = limit.id.split(separator: "|").last.map(String.init) ?? limit.id
+        let text = (own + " " + limit.label).lowercased()
         return ["fable", "mythos", "opus", "sonnet", "haiku"].first { text.contains($0) }
     }
 
@@ -548,7 +566,8 @@ enum ClaudeUsage {
     // MARK: Cache
 
     struct Cache: Codable {
-        static let version = 1
+        /// 2: copies of other sessions' replies are no longer counted, so totals kept by version 1 are read again.
+        static let version = 2
         var version = Cache.version
         var files: [String: ClaudeUsageFile] = [:]
     }

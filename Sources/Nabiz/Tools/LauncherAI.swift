@@ -42,7 +42,7 @@ extension LauncherModel {
     func askItem(_ question: String) -> LauncherItem {
         let engine = AIEngines.shared.resolve(AIEngine.chosen)
         return LauncherItem(id: "ai:ask", icon: .symbol("sparkles"), title: question,
-                            subtitle: engine.map { L("\($0.shortName)'a sor", "Ask \($0.shortName)") },
+                            subtitle: engine.map { L("\($0.shortNameDative) sor", "Ask \($0.shortName)") },
                             accessory: engine.map { AIEngines.shared.displayName($0.chosenModel, engine: $0) },
                             primaryTitle: L("Sor", "Ask"),
                             primary: { [weak self] in self?.ask(question) },
@@ -126,19 +126,23 @@ extension LauncherModel {
     /// A new chat with this question, or the next message in the open one.
     func ask(_ question: String, attachment: String? = nil, prompt: String? = nil, images: [String] = []) {
         let engines = AIEngines.shared
-        // The CLIs are still being looked for (first open): wait for that instead of picking the wrong one.
+        // The CLIs are still being looked for (first open): wait for that instead of picking the wrong one, however
+        // long it takes (a slow login shell can take longer than a few seconds), so the question is never dropped.
         guard engines.searched else {
-            engines.refreshIfNeeded()
             Task { [weak self] in
-                for _ in 0..<100 where !engines.searched { try? await Task.sleep(for: .milliseconds(50)) }
-                guard engines.searched else { return }
+                guard await engines.ready() else { return }
                 self?.ask(question, attachment: attachment, prompt: prompt, images: images)
             }
             return
         }
         if mode == .ai, let chat = ai {
-            chat.send(question, attachment: attachment, prompt: prompt, images: images)
-            text = ""
+            // A chat being summarized or edited (or just deleted) takes nothing: the words stay in the box.
+            if chat.send(question, attachment: attachment, prompt: prompt, images: images) {
+                text = ""
+            } else {
+                AIImages.remove(images)
+                Monitor.panelActions.flash(L("Bu sohbet şu an mesaj almıyor; biraz sonra gönder", "This chat can't take a message right now; send it in a moment"))
+            }
             return
         }
         guard let engine = engines.resolve(AIEngine.chosen) else {
@@ -191,9 +195,13 @@ extension LauncherModel {
         text = ""
         guard !waiting else { return }
         Task { [weak self] in
-            while chat.isRunning { try? await Task.sleep(for: .milliseconds(150)) }
+            // The answer, and a summary started meanwhile, end by themselves.
+            while chat.isRunning || chat.compacting { try? await Task.sleep(for: .milliseconds(150)) }
             guard let self, let next = self.queuedFollowUps.removeValue(forKey: id) else { return }
-            chat.send(next)
+            guard !chat.send(next) else { return }
+            // Refused (the chat is being edited, or was deleted): the words go back in the box instead of being lost.
+            self.text = self.text.isEmpty ? next : self.text + "\n" + next
+            Monitor.panelActions.flash(L("Mesaj gönderilmedi; kutuya geri kondu", "The message wasn't sent; it's back in the box"))
         }
     }
 

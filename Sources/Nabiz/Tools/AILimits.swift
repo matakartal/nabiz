@@ -17,6 +17,8 @@ struct AILimit: Identifiable, Sendable {
     var period: TimeInterval?
     /// Where the window is heading at the current speed; filled in by the store.
     var pace: PaceReading?
+    /// A cap on one model or feature only (Codex's own window for a single model), not the plan's.
+    var scoped = false
 
     var remaining: Double { max(0, 1 - used) }
 
@@ -118,11 +120,17 @@ struct AIStatus: Identifiable, Sendable {
     var headline: AILimit? { limits.first(where: \.primary) ?? limits.first }
 
     /// A failed reading keeps the last good limits (and plan) of the same account, marked stale, so one network
-    /// hiccup doesn't blank the panel and the menu bar. The new problem stays, for the tooltip.
-    func keepingLimits(of previous: AIStatus?) -> AIStatus {
+    /// hiccup doesn't blank the panel and the menu bar. The new problem stays, for the tooltip. A window whose reset
+    /// time has passed since then has started over: it shows nothing used and no forecast, not the old number.
+    func keepingLimits(of previous: AIStatus?, now: Date = Date()) -> AIStatus {
         guard limits.isEmpty, problem != nil, let previous, !previous.limits.isEmpty else { return self }
         var status = self
-        status.limits = previous.limits
+        status.limits = previous.limits.map { limit in
+            guard let resetsAt = limit.resetsAt, resetsAt <= now else { return limit }
+            var fresh = AILimit(id: limit.id, label: limit.label, used: 0, resetsAt: nil, primary: limit.primary, period: limit.period)
+            fresh.scoped = limit.scoped
+            return fresh
+        }
         status.plan = plan ?? previous.plan
         status.readAt = previous.readAt
         status.stale = true
@@ -151,7 +159,7 @@ enum AISwitch {
     /// How full an account is: its main window, or its 5-hour window when that is fuller. Per-model caps don't count.
     static func fullness(_ status: AIStatus) -> Double? {
         guard !status.needsSignIn else { return nil }
-        let windows = status.limits.filter { $0.primary || $0.period == 5 * 3600 }
+        let windows = status.limits.filter { $0.primary || ($0.period == 5 * 3600 && !$0.scoped) }
         return (windows.isEmpty ? status.headline.map { [$0] } ?? [] : windows).map(\.used).max()
     }
 
@@ -319,6 +327,9 @@ final class AILimitsStore {
             .filter { status in status.identity.map { seen.insert("\(status.provider.rawValue):\($0)").inserted } ?? true }
             .filter { !hidden.contains($0.id) }
             .map { status in
+                // Not asked this time: what it showed stays as it was, with its own age, and adds no reading to
+                // the pace history (the same numbers again would look like a pause in use).
+                if waiting.contains(status.id) { return status }
                 guard status.limits.isEmpty else {
                     var fresh = withPace(status)
                     fresh.readAt = now
@@ -720,21 +731,53 @@ enum AIFetch {
         guard let json = await load(request, into: &status) else { return status }
 
         status.plan = (json["plan_type"] as? String)?.capitalized
-        // Every object that carries "used_percent" is a window (primary = short, secondary = weekly).
+        status.limits = codexLimits(json)
+        if status.limits.isEmpty { status.problem = L("Limit bilgisi yok", "No limit data") }
+        return status
+    }
+
+    /// Every object that carries "used_percent" is a window (primary = short, secondary = weekly). The plan's own
+    /// windows come first, shortest first, and its longest is the main one. Caps on a single model or feature
+    /// ("additional_rate_limits", e.g. a Codex model's own weekly window) follow under that model's name and are
+    /// never the main one, so the menu bar and the account switch don't follow them.
+    static func codexLimits(_ json: [String: Any], now: Date = Date()) -> [AILimit] {
         var windows: [(path: String, window: [String: Any])] = []
         collect(json, path: "", into: &windows)
-        for (path, window) in windows.sorted(by: { seconds($0.window) < seconds($1.window) }) {
+        let extras = json["additional_rate_limits"] as? [[String: Any]] ?? []
+        /// The index of the extra limit a window belongs to ("additional_rate_limits.0.rate_limit.primary_window").
+        func extra(_ path: String) -> Int? {
+            let parts = path.split(separator: ".")
+            guard parts.count > 1, parts[0] == "additional_rate_limits" else { return nil }
+            return Int(parts[1])
+        }
+        let ordered = windows.sorted { a, b in
+            (extra(a.path) ?? -1, seconds(a.window), a.path) < (extra(b.path) ?? -1, seconds(b.window), b.path)
+        }
+        var limits: [AILimit] = []
+        for (path, window) in ordered {
             guard let percent = number(window["used_percent"]) else { continue }
             var reset = date(window["reset_at"]) ?? date(window["resets_at"])
             if reset == nil, let after = number(window["reset_after_seconds"]) ?? number(window["resets_in_seconds"]) {
-                reset = Date().addingTimeInterval(after)
+                reset = now.addingTimeInterval(after)
             }
-            status.limits.append(AILimit(id: "codex.\(path)", label: durationLabel(seconds(window)), used: percent / 100, resetsAt: reset,
-                                         period: seconds(window) > 0 ? seconds(window) : nil))
+            var label = durationLabel(seconds(window))
+            let index = extra(path)
+            if let index {
+                let info = index < extras.count ? extras[index] : [:]
+                let name = (info["limit_name"] as? String ?? info["metered_feature"] as? String)?
+                    .trimmingCharacters(in: .whitespaces)
+                if let name, !name.isEmpty {
+                    let siblings = ordered.count(where: { extra($0.path) == index })
+                    label = siblings > 1 ? "\(name) · \(label)" : name
+                }
+            }
+            var limit = AILimit(id: "codex.\(path)", label: label, used: percent / 100, resetsAt: reset,
+                                period: seconds(window) > 0 ? seconds(window) : nil)
+            limit.scoped = index != nil
+            limits.append(limit)
         }
-        if let last = status.limits.indices.last { status.limits[last].primary = true }
-        if status.limits.isEmpty { status.problem = L("Limit bilgisi yok", "No limit data") }
-        return status
+        if let main = limits.lastIndex(where: { !$0.scoped }) ?? limits.indices.last { limits[main].primary = true }
+        return limits
     }
 
     private static func collect(_ value: Any, path: String, into windows: inout [(path: String, window: [String: Any])]) {

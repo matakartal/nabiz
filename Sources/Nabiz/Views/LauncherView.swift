@@ -355,7 +355,7 @@ struct LauncherView: View {
         return switch model.mode {
         case .clipboard: L("Panoda ara", "Search the clipboard")
         case .ai:
-            if model.ai != nil { L("Devamını sor…", "Ask a follow-up…") } else if let aiEngine { L("\(aiEngine.shortName)'a sor…", "Ask \(aiEngine.shortName)…") } else { L("AI'a sor…", "Ask AI…") }
+            if model.ai != nil { L("Devamını sor…", "Ask a follow-up…") } else if let aiEngine { L("\(aiEngine.shortNameDative) sor…", "Ask \(aiEngine.shortName)…") } else { L("AI'a sor…", "Ask AI…") }
         case .all: Prefs.bool(Prefs.aiAsk) ? L("Uygulama, komut, hesap — ya da AI'a sor", "Apps, commands, maths — or ask AI")
             : L("Uygulama, komut, hesap ya da arama", "Apps, commands, maths or search")
         }

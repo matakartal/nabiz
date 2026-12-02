@@ -172,8 +172,8 @@ final class ReaderChat {
     private func newChat(_ then: @escaping @MainActor (AIChatState) -> Void) {
         let engines = AIEngines.shared
         Task { @MainActor in
-            engines.refreshIfNeeded()
-            for _ in 0..<100 where !engines.searched { try? await Task.sleep(for: .milliseconds(50)) }
+            // Until the search ends no AI counts as set up, and the passage would go to Apple's model instead.
+            _ = await engines.ready()
             AIChatStore.shared.loadIfNeeded()
             self.state.newChat()
             // Apple's on-device model often stops partway through scripture; unless you picked it yourself, a

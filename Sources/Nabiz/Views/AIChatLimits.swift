@@ -14,7 +14,8 @@ struct AILimitsButton: View {
             HStack(spacing: Theme.Spacing.xs) {
                 Image(systemName: "gauge.with.dots.needle.33percent").font(BarButton.symbolFont)
                 if let featured {
-                    Text(verbatim: Format.percent(featured.limit.used))
+                    // The same number as the panel and the menu bar: what's left or what's used, as chosen in Settings.
+                    Text(verbatim: featured.limit.shortText)
                         .font(Theme.small).monospacedDigit()
                         .foregroundStyle(featured.limit.used >= 0.8 ? Theme.warning.mark : lit ? Theme.text : Theme.textMuted)
                 }
@@ -28,7 +29,7 @@ struct AILimitsButton: View {
         .buttonStyle(.plain)
         .help(L("Limitler ve kullanım (⌥⌘U)", "Limits and usage (⌥⌘U)"))
         .accessibilityLabel(L("Limitler ve kullanım", "Limits and usage"))
-        .accessibilityValue(featured.map { Format.percent($0.limit.used) } ?? "")
+        .accessibilityValue(featured.map { $0.limit.displayText } ?? "")
         .onHover { hovering = $0 }
         .popover(isPresented: $state.limitsOpen, arrowEdge: .bottom) {
             AILimitsPopover { state.limitsOpen = false }
@@ -48,7 +49,13 @@ private struct AILimitsPopover: View {
         }
         .frame(width: Theme.menuPanelWidth)
         .frame(maxHeight: 560)
-        .onAppear { AILimitsStore.shared.refreshIfNeeded() }
+        .onAppear {
+            AILimitsStore.shared.refreshIfNeeded()
+            // With the panel closed nothing reads sessions or usage: without this, ended sessions and an old
+            // "today" would show here as if current.
+            ClaudeSessionStore.shared.refresh()
+            ClaudeUsageStore.shared.refresh()
+        }
     }
 
     private var content: some View {

@@ -18,15 +18,30 @@ enum AIChatSearch {
 
     static func words(_ query: String) -> [String] { SettingsIndex.words(query) }
 
+    /// Each message's text as searched, kept from one letter typed to the next: folding a long history again on
+    /// every key made typing in the search lag.
+    private static var folded: [UUID: (text: String, folded: String)] = [:]
+
     static func run(_ query: String, in chats: [AIConversation], folders: [AIFolder]) -> [Hit] {
         let words = words(query)
         guard !words.isEmpty else { return [] }
         var scored: [(hit: Hit, score: Int)] = []
+        // Only the messages searched now are kept, so deleted chats don't stay in memory.
+        var kept: [UUID: (text: String, folded: String)] = [:]
+        defer { folded = kept }
         for chat in chats {
             let title = SettingsIndex.fold(chat.title)
             let folderName = chat.folder.flatMap { id in folders.first { $0.id == id }?.name }
             let folder = folderName.map(SettingsIndex.fold) ?? ""
-            let texts = chat.messages.map { SettingsIndex.fold($0.text) }
+            let texts = chat.messages.map { message in
+                if let cached = folded[message.id], cached.text == message.text {
+                    kept[message.id] = cached
+                    return cached.folded
+                }
+                let text = SettingsIndex.fold(message.text)
+                kept[message.id] = (message.text, text)
+                return text
+            }
             guard words.allSatisfy({ word in title.contains(word) || folder.contains(word) || texts.contains { $0.contains(word) } })
             else { continue }
             func found(_ text: String) -> Int { words.filter { text.contains($0) }.count }

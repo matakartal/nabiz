@@ -37,6 +37,18 @@ enum AIEngine: String, CaseIterable, Identifiable, Codable, Sendable {
     /// For "Ask Claude…".
     var shortName: String { self == .onDevice ? "Apple" : title }
 
+    /// The short name with the Turkish "to" ending, as the name is said ("Claude'a", "Codex'e", "Gemini'ye"), for "… sor".
+    var shortNameDative: String {
+        switch self {
+        case .claude: "Claude'a"
+        case .codex: "Codex'e"
+        case .grok: "Grok'a"
+        case .gemini: "Gemini'ye"
+        case .onDevice: "Apple'a"
+        case .auto: "AI'a"
+        }
+    }
+
     /// The command it runs; nil for Apple's model.
     var command: String? {
         switch self {
@@ -100,11 +112,13 @@ final class AIEngines {
     private(set) var codexDefault = ""
     @ObservationIgnored private(set) var shellPath = ""
     @ObservationIgnored private var searching = false
+    /// The search under way, so a question asked meanwhile can wait for it to end.
+    @ObservationIgnored private var search: Task<Void, Never>?
 
     func refreshIfNeeded(force: Bool = false) {
         guard (!searched || force) && !searching else { return }
         searching = true
-        Task {
+        search = Task {
             let found = await Task.detached(priority: .utility) { () -> Found in
                 let path = Self.loginPath()
                 var found = Found(path: path)
@@ -133,6 +147,14 @@ final class AIEngines {
         }
     }
 
+    /// Waits until the CLIs have been looked for, starting the search if it hasn't begun; true once they have been.
+    /// The search ends by itself (every command in it has a time limit), however slow a login shell or a CLI is.
+    func ready() async -> Bool {
+        refreshIfNeeded()
+        await search?.value
+        return searched
+    }
+
     private struct Found: Sendable {
         var path: String
         var paths: [AIEngine: String] = [:]
@@ -146,9 +168,26 @@ final class AIEngines {
 
     nonisolated private static func loginPath() -> String {
         let fallback = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:\(NSHomeDirectory())/.local/bin"
-        guard let path = run("/bin/zsh", ["-lc", "print -r -- $PATH"], path: nil)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !path.isEmpty else { return fallback }
-        return path + ":" + fallback
+        // An interactive shell reads ~/.zshrc too, where nvm and many installers add their folders (a CLI installed
+        // with nvm's npm was "not installed" otherwise). The markers pick the PATH out of anything the profile
+        // prints. A shell that hangs or fails falls back to a login one.
+        for flags in ["-ilc", "-lc"] {
+            if let output = run("/bin/zsh", [flags, "print -r -- \(pathMarker)${PATH}\(pathMarker)"], path: nil),
+               let path = shellPath(from: output) {
+                return path + ":" + fallback
+            }
+        }
+        return fallback
+    }
+
+    nonisolated static let pathMarker = "__NABIZ_PATH__"
+
+    /// The PATH between the two markers in a shell's output; nil when the shell didn't get that far.
+    nonisolated static func shellPath(from output: String) -> String? {
+        guard let start = output.range(of: pathMarker),
+              let end = output.range(of: pathMarker, range: start.upperBound..<output.endIndex) else { return nil }
+        let path = output[start.upperBound..<end.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        return path.isEmpty ? nil : path
     }
 
     nonisolated private static func run(_ executable: String, _ arguments: [String], path: String?) -> String? {
@@ -918,24 +957,53 @@ enum AIRunner {
         text.range(of: "\\b\(code)\\b", options: .regularExpression) != nil
     }
 
+    /// When a used-up limit comes back, as the CLI said it: "5pm" from "You've hit your limit · resets 5pm (Europe/Istanbul)".
+    static func resetTime(_ raw: String) -> String? {
+        guard let range = raw.range(of: "resets ", options: .caseInsensitive) else { return nil }
+        let time = raw[range.upperBound...].prefix { !$0.isNewline && !"(.·|".contains($0) }.trimmingCharacters(in: .whitespaces)
+        return time.isEmpty || time.count > 30 ? nil : time
+    }
+
     /// A CLI's error in plain words.
     static func explain(_ raw: String, engine: AIEngine) -> String {
         let text = raw.lowercased()
         if text.contains("ineligibletier") || text.contains("no longer supported") {
             return L("Google bu hesapta Gemini CLI'ı artık desteklemiyor", "Google no longer supports Gemini CLI for this account")
         }
+        // Gemini CLI with no sign-in at all asks for an "Auth method" in its settings.
         if text.contains("not logged in") || text.contains("/login") || text.contains("login required") || text.contains("please login") || text.contains("log in") || text.contains("sign in")
-            || text.contains("unauthorized") || text.contains("authenticat") || Self.hasStatus(text, 401) {
+            || text.contains("unauthorized") || text.contains("authenticat") || text.contains("auth method") || Self.hasStatus(text, 401) {
             return L("\(engine.title) oturumu yok; Terminal'de \(engine.command ?? "") yazıp bir kez giriş yap",
                      "\(engine.title) isn't signed in; type \(engine.command ?? "") in Terminal and sign in once")
         }
-        if text.contains("rate limit") || text.contains("usage limit") || text.contains("quota exceeded")
-            || text.contains("exceeded your") || Self.hasStatus(text, 429) {
-            return L("\(engine.title) limiti doldu, biraz sonra dene", "\(engine.title) limit reached, try again later")
-        }
+        // Before the limit check: Grok's "max turns limit reached" is about its turns, not the plan.
         if text.contains("max turn") {
             return L("\(engine.title) cevap yerine bir şeye bakmaya kalktı; tekrar dene",
                      "\(engine.title) went to look something up instead of answering; try again")
+        }
+        // The chat no longer fits the model (Claude's "Prompt is too long", "Context limit reached").
+        if text.contains("prompt is too long") || text.contains("context limit") || text.contains("context window")
+            || text.contains("context_length") || text.contains("context length") {
+            return L("Sohbet \(engine.title) için çok uzun; ⋯ → Özetle ve sürdür ya da yeni sohbet aç",
+                     "The chat is too long for \(engine.title); use ⋯ → Summarize and continue, or start a new chat")
+        }
+        // Claude says "You've hit your limit · resets 5pm" or "5-hour limit reached ∙ resets 1am"; the time it names is kept.
+        if text.contains("rate limit") || text.contains("usage limit") || text.contains("quota exceeded")
+            || text.contains("exceeded your") || text.contains("hit your") || text.contains("limit reached") || Self.hasStatus(text, 429) {
+            if let reset = resetTime(raw) {
+                return L("\(engine.title) limiti doldu; yenilenme: \(reset)", "\(engine.title) limit reached; resets \(reset)")
+            }
+            return L("\(engine.title) limiti doldu, biraz sonra dene", "\(engine.title) limit reached, try again later")
+        }
+        if text.contains("overloaded") || Self.hasStatus(text, 529) || Self.hasStatus(text, 503) {
+            return L("\(engine.title) şu an çok yoğun; biraz sonra tekrar dene", "\(engine.title) is busy right now; try again in a moment")
+        }
+        // No connection: Claude's "Unable to connect to API", Codex's "error sending request", Node's "fetch failed".
+        if ["unable to connect", "connection error", "internet connection", "error sending request", "stream disconnected",
+            "fetch failed", "enotfound", "econnrefused", "econnreset", "etimedout", "getaddrinfo", "network is unreachable",
+            "could not resolve host"].contains(where: text.contains) {
+            return L("\(engine.title) ile bağlantı kurulamadı; internet bağlantını kontrol edip tekrar dene",
+                     "Couldn't reach \(engine.title); check your internet connection and try again")
         }
         if text.contains("model") && (text.contains("not found") || text.contains("not available") || text.contains("invalid") || text.contains("not supported")) {
             return L("Bu model hesabında yok; başka bir model seç", "This model isn't available on your plan; pick another one")
@@ -1228,6 +1296,9 @@ final class StreamParser: @unchecked Sendable {
             _progress.thinking = items.filter { $0.kind == "reasoning" && !$0.text.isEmpty }.map(\.text).joined(separator: "\n\n")
             return true
         case "turn.completed":
+            // A dropped connection is reported as an error while Codex retries ("Reconnecting... 1/5"); once the turn
+            // completes, it got through and the answer is whole.
+            _failure = nil
             // Codex reads the whole chat each turn, so its input is how full the chat is.
             if let usage = object["usage"] as? [String: Any] {
                 let tokens = max(usage["input_tokens"] as? Int ?? 0, 0) &+ max(usage["output_tokens"] as? Int ?? 0, 0)
@@ -1349,40 +1420,94 @@ enum OnDeviceAI {
             if let problem { throw AIError(problem) }
             // The chat's own session remembers it, so only the new message goes in; otherwise (a new, reopened or
             // rewritten chat) a fresh session reads the chat so far.
-            var session: LanguageModelSession
-            var prompt = request.prompt
-            if let id = request.chatID, let saved = sessions[id], saved.answered == request.answered,
-               let existing = saved.session as? LanguageModelSession, !request.latest.isEmpty {
-                session = existing
-                prompt = request.latest
-            } else {
-                session = LanguageModelSession(instructions: Instructions(request.system))
+            var saved: LanguageModelSession?
+            if let id = request.chatID, let entry = sessions[id], entry.answered == request.answered,
+               let existing = entry.session as? LanguageModelSession, !request.latest.isEmpty {
+                saved = existing
             }
-            prompt = fitted(prompt)
-            do {
-                for try await snapshot in session.streamResponse(to: prompt) {
-                    try Task.checkCancellation()
-                    update(AIProgress(text: snapshot.content))
-                }
-                if let id = request.chatID {
-                    if sessions.count > 20 { sessions.removeAll() }
-                    sessions[id] = (session, request.answered + 1)
-                }
-            } catch {
-                // Whatever stopped it (an error, or you), the session may hold half a turn: the next answer starts afresh.
-                if let id = request.chatID { sessions[id] = nil }
-                guard let error = error as? LanguageModelSession.GenerationError else { throw error }
-                switch error {
-                case .exceededContextWindowSize: throw AIError(L("Sohbet cihaz içi model için çok uzun; yeni sohbet aç", "The chat is too long for the on-device model; start a new one"))
-                case .guardrailViolation, .refusal: throw AIError(L("Cihaz içi model bunu cevaplamadı", "The on-device model wouldn't answer this"))
-                case .unsupportedLanguageOrLocale: throw AIError(L("Cihaz içi model bu dili desteklemiyor", "The on-device model doesn't support this language"))
-                default: throw AIError(error.localizedDescription)
+            var limit = maxPrompt
+            while true {
+                let session = saved ?? LanguageModelSession(instructions: Instructions(request.system))
+                let prompt = fitted(saved == nil ? request.prompt : request.latest, limit: limit)
+                var wrote = false
+                do {
+                    for try await snapshot in session.streamResponse(to: prompt) {
+                        try Task.checkCancellation()
+                        wrote = true
+                        update(AIProgress(text: snapshot.content))
+                    }
+                    if let id = request.chatID {
+                        if sessions.count > 20 { sessions.removeAll() }
+                        sessions[id] = (session, request.answered + 1)
+                    }
+                    return
+                } catch {
+                    // Whatever stopped it (an error, or you), the session may hold half a turn: the next answer starts afresh.
+                    if let id = request.chatID { sessions[id] = nil }
+                    // Too long before a word was written: the session's own memory of the chat has filled up (a few
+                    // turns do that), or the chat takes more of the model's room than its length suggests. It reads
+                    // the chat afresh, then a shorter cut of it, instead of failing.
+                    if !wrote, !Task.isCancelled, isTooLong(error) {
+                        if saved != nil { saved = nil; continue }
+                        if limit > minPrompt { limit /= 2; continue }
+                    }
+                    if error is CancellationError { throw error }
+                    throw AIError(message(for: error) ?? error.localizedDescription)
                 }
             }
-            return
         }
         #endif
         throw AIError(problem ?? "")
+    }
+
+    /// The shortest cut of a chat worth trying when the model says it's too long.
+    static let minPrompt = 3_000
+
+    /// The model said the chat doesn't fit its room. macOS 27 reports it as `LanguageModelError`, macOS 26 as
+    /// `GenerationError`.
+    nonisolated static func isTooLong(_ error: Error) -> Bool {
+        #if canImport(FoundationModels)
+        if #available(macOS 27.0, *), let error = error as? LanguageModelError, case .contextSizeExceeded = error { return true }
+        if #available(macOS 26.0, *), let error = error as? LanguageModelSession.GenerationError,
+           case .exceededContextWindowSize = error { return true }
+        #endif
+        return false
+    }
+
+    /// Apple's model's errors in plain words, in either form macOS reports them; nil for any other error.
+    nonisolated static func message(for error: Error) -> String? {
+        let tooLong = L("Sohbet cihaz içi model için çok uzun; yeni sohbet aç", "The chat is too long for the on-device model; start a new one")
+        let refused = L("Cihaz içi model bunu cevaplamadı", "The on-device model wouldn't answer this")
+        let language = L("Cihaz içi model bu dili desteklemiyor", "The on-device model doesn't support this language")
+        let busy = L("Cihaz içi model şu an meşgul; biraz sonra tekrar dene", "The on-device model is busy; try again in a moment")
+        let notReady = L("Cihaz içi model şu an hazır değil; biraz sonra tekrar dene", "The on-device model isn't ready right now; try again in a moment")
+        #if canImport(FoundationModels)
+        if #available(macOS 27.0, *) {
+            if let error = error as? LanguageModelError {
+                switch error {
+                case .contextSizeExceeded: return tooLong
+                case .guardrailViolation, .refusal: return refused
+                case .unsupportedLanguageOrLocale: return language
+                case .rateLimited: return busy
+                case .timeout: return L("Cihaz içi model zamanında cevap vermedi; tekrar dene", "The on-device model took too long; try again")
+                default: return nil
+                }
+            }
+            if let error = error as? LanguageModelSession.Error, error == .concurrentRequests { return busy }
+            if error is SystemLanguageModel.Error { return notReady }
+        }
+        if #available(macOS 26.0, *), let error = error as? LanguageModelSession.GenerationError {
+            switch error {
+            case .exceededContextWindowSize: return tooLong
+            case .guardrailViolation, .refusal: return refused
+            case .unsupportedLanguageOrLocale: return language
+            case .rateLimited, .concurrentRequests: return busy
+            case .assetsUnavailable: return notReady
+            default: return nil
+            }
+        }
+        #endif
+        return nil
     }
 }
 

@@ -47,7 +47,10 @@ struct AIComposer: View {
                             ForEach(state.attachments) { attachment in
                                 AttachmentCard(attachment: attachment) {
                                     withAnimation(.easeOut(duration: 0.15)) { state.attachments.removeAll { $0.id == attachment.id } }
-                                    if let image = attachment.image, state.editing == nil { AIImages.remove([image]) }
+                                    // Never a picture a message of this chat still shows.
+                                    if let image = attachment.image, state.editing == nil, state.conversation?.uses(image: image) != true {
+                                        AIImages.remove([image])
+                                    }
                                 }
                             }
                         }
@@ -146,15 +149,27 @@ struct AIComposer: View {
 
     /// A long paste becomes a card, like the apps do, so the box stays readable.
     private func takeLongPaste(_ old: String, _ new: String) {
-        guard new.count - old.count > 1_500 else { return }
+        guard new.count - old.count > 1_500,
+              let pasted = Self.longPaste(old: old, new: new, copied: NSPasteboard.general.string(forType: .string)) else { return }
+        state.attachments.append(AIAttachment(name: L("Yapıştırılan metin", "Pasted text"), text: pasted, symbol: "doc.on.clipboard"))
+        state.draft = old
+    }
+
+    /// The long text a change put in the box, when it was pasted: what came in is what's on the clipboard. The box
+    /// also fills from elsewhere (a long message taken back to edit, a chat's unsent words when you go back to it, a
+    /// quote), and that stays as text to change.
+    static func longPaste(old: String, new: String, copied: String?) -> String? {
+        guard new.count - old.count > 1_500, let copied else { return nil }
         let prefix = zip(old, new).prefix { $0 == $1 }.count
         let suffix = zip(old.reversed(), new.reversed()).prefix { $0 == $1 }.count
         let start = new.index(new.startIndex, offsetBy: prefix)
         let end = new.index(new.endIndex, offsetBy: -min(suffix, new.count - prefix))
-        guard start < end else { return }
+        guard start < end else { return nil }
         let pasted = String(new[start..<end])
-        state.attachments.append(AIAttachment(name: L("Yapıştırılan metin", "Pasted text"), text: pasted, symbol: "doc.on.clipboard"))
-        state.draft = old
+        let lines = { (text: String) in text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") }
+        // Pasted over a selection, the edges it shares with what was there aren't counted (and a smart paste may add a
+        // space around it): a part of the clipboard.
+        return lines(copied).contains(lines(pasted).trimmingCharacters(in: .whitespacesAndNewlines)) ? pasted : nil
     }
 }
 
@@ -574,7 +589,7 @@ struct AddMenu: View {
             }
             if let copied = NSPasteboard.general.string(forType: .string), !copied.isEmpty, !SecretText.looksSecret(copied) {
                 Button(L("Panodakini ekle", "Add what I copied"), systemImage: "doc.on.clipboard") {
-                    state.attachments.append(AIAttachment(name: L("Kopyalanan metin", "Copied text"), text: copied, symbol: "doc.on.clipboard"))
+                    state.attach(text: copied, name: L("Kopyalanan metin", "Copied text"), symbol: "doc.on.clipboard")
                     state.focusComposer += 1
                 }
             }

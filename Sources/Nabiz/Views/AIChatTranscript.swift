@@ -15,6 +15,7 @@ struct AITranscriptView: View {
     @State private var viewport: CGFloat = 0
     /// The question you're reading now (the last one whose top has scrolled past the upper third).
     @State private var current: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var questions: [AIMessage] { conversation.messages.filter { $0.role == .user } }
     private var showsNavigator: Bool { !compact && questions.count > 1 }
@@ -33,7 +34,7 @@ struct AITranscriptView: View {
                                 })
                                 .background { findMark(message.id) }
                                 .id(message.id)
-                                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
                         } else {
                             AIAnswer(message: message, conversation: conversation, size: size, compact: compact,
                                      isLast: message.id == conversation.messages.last?.id,
@@ -96,6 +97,10 @@ struct AITranscriptView: View {
             .onChange(of: conversation.messages.last?.text.count) { _, _ in
                 // Follow the answer only while you're at the bottom; scrolling up to read stops it.
                 if conversation.isRunning && atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            .onChange(of: conversation.messages.last?.streaming) { _, streaming in
+                // The answer ended: its error and "Try again", or its buttons, show in full while you're at the bottom.
+                if streaming == false && atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .overlay(alignment: .leading) {
                 if showsNavigator {
@@ -181,6 +186,7 @@ struct ChatNavigator: View {
     let jump: (UUID) -> Void
     @State private var open = false
     @State private var hovered: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Room per line: roomy for a few questions, tighter for many, never taller than about half the view.
     private var step: CGFloat {
@@ -192,7 +198,7 @@ struct ChatNavigator: View {
         HStack(alignment: .center, spacing: Theme.Spacing.xs) {
             lines
             if open {
-                list.transition(.opacity.combined(with: .offset(x: -6)))
+                list.transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: -6)))
             }
         }
         .onHover { over in withAnimation(.easeOut(duration: 0.15)) { open = over } }

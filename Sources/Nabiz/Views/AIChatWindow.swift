@@ -72,11 +72,13 @@ final class AIChatState {
                 if back.count > 50 { back.removeFirst() }
                 forward.removeAll()
             }
-            // Leaving a chat mid-edit puts its messages back; each chat keeps its own half-written message.
+            // Leaving a chat mid-edit puts its messages back; each chat keeps its own half-written message (what was
+            // in the box before the edit, not the message being edited, which is back in the chat).
+            let beforeEdit = editing?.chat == oldValue ? editing?.draft : nil
             cancelEdit()
             finding = false
             sideDraft = ""
-            drafts[oldValue] = Draft(text: draft, attachments: attachments)
+            drafts[oldValue] = (editing == nil ? beforeEdit : nil) ?? Draft(text: draft, attachments: attachments)
             let next = drafts.removeValue(forKey: selection) ?? Draft()
             draft = next.text
             attachments = next.attachments
@@ -144,8 +146,9 @@ final class AIChatState {
         guard var list = queued[chat], !list.isEmpty, let conversation = AIChatStore.shared.conversation(chat),
               !conversation.isRunning else { return }
         let next = list.removeFirst()
+        // A chat that can't take it right now (being edited or summarised) keeps it waiting at the front.
+        guard conversation.send(next.text, attachment: next.attachment, attachmentName: next.attachmentName, images: next.images) else { return }
         queued[chat] = list.isEmpty ? nil : list
-        conversation.send(next.text, attachment: next.attachment, attachmentName: next.attachmentName, images: next.images)
     }
 
     /// Stops the answer being written and sends this waiting message now.
@@ -254,7 +257,7 @@ final class AIChatState {
             blocks.insert(block, at: 0)
             used += block.count
         }
-        let summary = chat.summary.map { "<summary_of_earlier_part>\n\($0)\n</summary_of_earlier_part>\n\n" } ?? ""
+        let summary = chat.liveSummary.map { "<summary_of_earlier_part>\n\($0)\n</summary_of_earlier_part>\n\n" } ?? ""
         return "<main_chat title=\"\(chat.title)\">\n\(summary)\(blocks.joined(separator: "\n\n"))\n</main_chat>"
     }
 
@@ -316,11 +319,18 @@ final class AIChatState {
     func updateFind() {
         let query = findQuery.trimmingCharacters(in: .whitespaces)
         guard let conversation, !query.isEmpty else { findMatches = []; findIndex = 0; return }
-        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        findMatches = conversation.messages.filter { message in
-            message.text.range(of: query, options: options) != nil || message.attachment?.range(of: query, options: options) != nil
-        }.map(\.id)
+        findMatches = Self.find(query, in: conversation.messages)
         findIndex = max(0, findMatches.count - 1)
+    }
+
+    /// The messages holding the words, as the sidebar's search reads them: any case, no accents, ı = i ("KAPI" has
+    /// "kapı", "Işık" has "isik").
+    static func find(_ query: String, in messages: [AIMessage]) -> [UUID] {
+        let words = SettingsIndex.fold(query.trimmingCharacters(in: .whitespaces))
+        guard !words.isEmpty else { return [] }
+        return messages.filter { message in
+            SettingsIndex.fold(message.text).contains(words) || message.attachment.map { SettingsIndex.fold($0).contains(words) } == true
+        }.map(\.id)
     }
 
     /// -1: the match above, 1: the one below (wrapping around).
@@ -392,6 +402,7 @@ final class AIChatState {
             attachmentName = attachments.map(\.name).joined(separator: ", ")
         }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || attachment != nil else { return }
+        let typed = (draft, attachments)
         if fromBox {
             draft = ""
             attachments = []
@@ -414,7 +425,10 @@ final class AIChatState {
             selection = conversation.id
         }
         guard conversation.isRunning else {
-            conversation.send(text, attachment: attachment, prompt: prompt, attachmentName: attachmentName, images: images)
+            // Refused (the chat is busy with something else): what you wrote goes back in the box instead of being lost.
+            if !conversation.send(text, attachment: attachment, prompt: prompt, attachmentName: attachmentName, images: images), fromBox {
+                (draft, attachments) = typed
+            }
             return
         }
         // Sent while it writes: it waits its turn, and goes out when this answer is done ("Send now" stops it instead).
@@ -464,21 +478,29 @@ final class AIChatState {
             attach(image: NSImage(contentsOf: url), name: name)
             return
         }
-        let used = attachments.reduce(0) { $0 + $1.text.utf8.count }
-        guard let text = Self.readText(url) else {
-            Monitor.panelActions.flash(L("\(name) eklenemiyor; metin, kod, PDF ve görsel eklenebilir",
-                                         "\(name) can't be attached; text, code, PDF and image files can"))
-            return
+        // A big PDF takes a while to read: off the main thread, so the window doesn't stop.
+        Task { @MainActor in
+            guard let text = await Task.detached(priority: .userInitiated, operation: { Self.readText(url) }).value else {
+                Monitor.panelActions.flash(L("\(name) eklenemiyor; metin, kod, PDF ve görsel eklenebilir",
+                                             "\(name) can't be attached; text, code, PDF and image files can"))
+                return
+            }
+            attach(text: text, name: name, symbol: url.pathExtension.lowercased() == "pdf" ? "doc.richtext" : "doc.plaintext")
         }
+    }
+
+    /// Text as a card in the box, within the limit for everything attached together.
+    func attach(text: String, name: String, symbol: String) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             Monitor.panelActions.flash(L("\(name) boş", "\(name) is empty"))
             return
         }
+        let used = attachments.reduce(0) { $0 + $1.text.utf8.count }
         guard used + text.utf8.count <= Self.attachmentLimit else {
             Monitor.panelActions.flash(L("\(name) çok büyük (en fazla 400 KB metin)", "\(name) is too big (400 KB of text at most)"))
             return
         }
-        attachments.append(AIAttachment(name: name, text: text, symbol: url.pathExtension.lowercased() == "pdf" ? "doc.richtext" : "doc.plaintext"))
+        attachments.append(AIAttachment(name: name, text: text, symbol: symbol))
     }
 
     /// An image goes in at once; the text in it is read on this Mac meanwhile (for the AIs that can't see images).
@@ -513,7 +535,7 @@ final class AIChatState {
     }
 
     /// A file's text: a PDF's words, or a text file in UTF-8 (or Latin-1 when it has no zero bytes). Nil for anything else.
-    static func readText(_ url: URL) -> String? {
+    nonisolated static func readText(_ url: URL) -> String? {
         if url.pathExtension.lowercased() == "pdf" {
             return PDFDocument(url: url)?.string
         }
@@ -614,7 +636,11 @@ struct AIChatContent: View {
         .confirmationDialog(L("Klasör silinsin mi?", "Delete this folder?"), isPresented: Binding(
             get: { state.pendingFolderDelete != nil }, set: { if !$0 { state.pendingFolderDelete = nil } })) {
             Button(L("Klasörü sil", "Delete folder"), role: .destructive) {
-                if let folder = state.pendingFolderDelete { withAnimation(.easeOut(duration: 0.2)) { store.deleteFolder(folder.id) } }
+                if let folder = state.pendingFolderDelete {
+                    withAnimation(.easeOut(duration: 0.2)) { store.deleteFolder(folder.id) }
+                    // A new chat started in it goes in the list instead of a folder that's gone (where it couldn't be seen).
+                    if state.newChatFolder == folder.id { state.newChatFolder = nil }
+                }
                 state.pendingFolderDelete = nil
             }
         } message: {

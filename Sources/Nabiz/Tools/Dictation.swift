@@ -18,6 +18,9 @@ final class Dictation {
     @ObservationIgnored private var hud: NSPanel?
     @ObservationIgnored private var startedAt: Date?
     @ObservationIgnored private var escMonitor: Any?
+    /// Starting (asking for access, opening the microphone) or finishing (waiting for the last words): a second press
+    /// meanwhile would run two microphones, or the old session's end would stop and hide the new one.
+    @ObservationIgnored private var busy = false
 
     func toggle() {
         if isListening { finish(paste: true) } else { start() }
@@ -32,8 +35,10 @@ final class Dictation {
     }
 
     func start() {
-        guard !isListening else { return }
+        guard !isListening, !busy else { return }
+        busy = true
         Task {
+            defer { busy = false }
             guard await Self.authorize() else {
                 Monitor.panelActions.flash(L("Dikte için mikrofon ve konuşma tanıma izni gerekli", "Dictation needs microphone and speech recognition access"))
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
@@ -72,6 +77,7 @@ final class Dictation {
     func finish(paste: Bool) {
         guard isListening else { return }
         isListening = false
+        busy = true
         engine?.stop()
         Task {
             // The last words arrive a moment after the audio ends.
@@ -80,6 +86,7 @@ final class Dictation {
             engine?.cancel()
             engine = nil
             hideHUD()
+            busy = false
             guard paste, !result.isEmpty else { return }
             // Typed where the cursor is; the clipboard comes back as it was.
             if Paster.canPaste {

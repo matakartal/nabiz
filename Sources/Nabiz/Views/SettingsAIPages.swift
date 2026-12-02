@@ -316,10 +316,11 @@ struct AILimitsPage: View {
             }
             SettingsSection("aiLimits.grok") {
                 LabeledContent("Grok") {
-                    Text(L("Herkese açık limit verisi yok", "No public limit data")).foregroundStyle(Theme.textMuted)
+                    Text(L("Dönemlik kredi kullanımı", "Credits used this period")).foregroundStyle(Theme.textMuted)
                 }
             } footer: {
-                Footnote(L("xAI kullanım limitlerini okuyacak bir yol sunduğunda eklenecek.", "Will be added once xAI offers a way to read usage limits."))
+                Footnote(L("Grok CLI oturumuyla, kredinin bu dönemde ne kadarının kullanıldığını ve ne zaman yenileneceğini gösterir. Takım hesaplarının kişisel kotası yoktur.",
+                           "With the Grok CLI sign-in, shows how much of this period's credits is used and when they renew. Team accounts have no personal quota."))
             }
             SettingsSection("aiLimits.refresh") {
                 HStack {

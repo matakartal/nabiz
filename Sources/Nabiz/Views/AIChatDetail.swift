@@ -177,7 +177,7 @@ struct AIWelcome: View {
     private var chips: [StarterChip] {
         var list: [StarterChip] = []
         if let copied = ClipboardHistory.shared.items.first(where: { $0.text != nil && $0.kind == .text })?.text,
-           !SecretText.looksSecret(copied) {
+           !SecretText.looksSecret(copied), copied.utf8.count <= AIChatState.attachmentLimit {
             list.append(StarterChip(title: L("Panodakini özetle", "Summarise what I copied"), symbol: "text.append") {
                 state.send(AITextTask.summarize.title, attachment: copied, prompt: AITextTask.summarize.prompt(copied),
                            attachmentName: L("Kopyalanan metin", "Copied text"))

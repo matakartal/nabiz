@@ -30,6 +30,8 @@ enum MarkdownParser {
         var blocks: [MarkdownBlock] = []
         var paragraph: [String] = []
         var list: [MarkdownListItem] = []
+        /// The indents of the list's items so far, shallowest first, one per depth.
+        var indents: [Int] = []
         var quote: [String] = []
 
         func flushParagraph() {
@@ -57,17 +59,24 @@ enum MarkdownParser {
 
             if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
                 flushAll()
-                let fence = String(trimmed.prefix(3))
-                let language = trimmed.dropFirst(3).trimmingCharacters(in: .whitespaces)
+                // A fence of four or more marks can hold a three-mark one (an answer explaining Markdown); only a line
+                // of the same marks, at least as many, closes it.
+                let mark = trimmed.first ?? "`"
+                let length = trimmed.prefix { $0 == mark }.count
+                let language = trimmed.dropFirst(length).trimmingCharacters(in: .whitespaces)
+                // A fence indented under a list item: its code loses that indent, so it reads and copies as written.
+                let indent = line.prefix { $0 == " " || $0 == "\t" }.count
                 var code: [String] = []
                 var closed = false
                 index += 1
                 while index < lines.count {
-                    if lines[index].trimmingCharacters(in: .whitespaces).hasPrefix(fence) {
+                    let next = lines[index].trimmingCharacters(in: .whitespaces)
+                    if next.count >= length, next.allSatisfy({ $0 == mark }) {
                         closed = true
                         break
                     }
-                    code.append(lines[index])
+                    let extra = lines[index].prefix { $0 == " " || $0 == "\t" }.count
+                    code.append(String(lines[index].dropFirst(min(indent, extra))))
                     index += 1
                 }
                 blocks.append(.code(language: language, code: code.joined(separator: "\n"), closed: closed))
@@ -112,9 +121,14 @@ enum MarkdownParser {
                 index += 1
                 continue
             }
-            if let item = listItem(line) {
+            if var item = listItem(line) {
                 flushParagraph()
                 flushQuote()
+                // How deep an item sits follows the items above it, whatever indent the answer used (2, 3 or 4 spaces).
+                if list.isEmpty { indents = [] }
+                while let last = indents.last, item.level < last { indents.removeLast() }
+                if indents.isEmpty || item.level >= (indents.last ?? 0) + 2 { indents.append(item.level) }
+                item.level = min(indents.count - 1, 3)
                 list.append(item)
                 index += 1
                 continue
@@ -137,7 +151,13 @@ enum MarkdownParser {
     private static func heading(_ line: String) -> MarkdownBlock? {
         let hashes = line.prefix { $0 == "#" }.count
         guard (1...6).contains(hashes), line.dropFirst(hashes).first == " " else { return nil }
-        return .heading(level: hashes, text: line.dropFirst(hashes).trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "#")).trimmingCharacters(in: .whitespaces))
+        var text = line.dropFirst(hashes).trimmingCharacters(in: .whitespaces)
+        // Only closing "#"s after a space go ("## Title ##"); "C#" and "#1" are the heading's own words.
+        let closing = text.reversed().prefix { $0 == "#" }.count
+        if closing > 0, closing == text.count || text.dropLast(closing).last == " " {
+            text = text.dropLast(closing).trimmingCharacters(in: .whitespaces)
+        }
+        return .heading(level: hashes, text: text)
     }
 
     private static func isRule(_ line: String) -> Bool {
@@ -153,7 +173,26 @@ enum MarkdownParser {
     }
 
     private static func cells(_ line: String) -> [String] {
-        var parts = line.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        // "\|" is a "|" inside a cell (`a \| b` in code too), not a new column.
+        var parts: [String] = []
+        var cell = ""
+        var escaped = false
+        for character in line {
+            if escaped {
+                cell += character == "|" ? "|" : "\\" + String(character)
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "|" {
+                parts.append(cell)
+                cell = ""
+            } else {
+                cell.append(character)
+            }
+        }
+        if escaped { cell += "\\" }
+        parts.append(cell)
+        parts = parts.map { $0.trimmingCharacters(in: .whitespaces) }
         if parts.first?.isEmpty == true { parts.removeFirst() }
         if parts.last?.isEmpty == true { parts.removeLast() }
         return parts
@@ -180,18 +219,31 @@ enum MarkdownParser {
             body = body.dropFirst(4)
             marker = ""
         }
-        return MarkdownListItem(marker: marker, text: String(body), level: min(indent / 2, 3), checked: checked)
+        // The indent in spaces for now; `parse` turns it into a depth from the items around it.
+        return MarkdownListItem(marker: marker, text: String(body), level: indent, checked: checked)
     }
 }
 
 // MARK: - Inline
 
+@MainActor
 enum MarkdownInline {
+    /// An answer is drawn again every few letters while it streams; its finished paragraphs are read from here instead
+    /// of being parsed again each time, so long answers don't slow down as they grow.
+    private static var parsed: [String: AttributedString] = [:]
+
     /// Bold, italics, strikethrough, `code` and links; line breaks stay as written.
     static func render(_ text: String, size: CGFloat, tint: Color) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
-                                                             failurePolicy: .returnPartiallyParsedIfPossible)
-        var result = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+        var result: AttributedString
+        if let cached = parsed[text] {
+            result = cached
+        } else {
+            let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
+                                                                 failurePolicy: .returnPartiallyParsedIfPossible)
+            result = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+            if parsed.count > 400 { parsed.removeAll() }
+            parsed[text] = result
+        }
         var code: [Range<AttributedString.Index>] = []
         var links: [Range<AttributedString.Index>] = []
         for run in result.runs {
@@ -219,13 +271,14 @@ struct MarkdownView: View {
     var tint: Color = Theme.accent
     /// Still being written: its last block changes with every word, so code there isn't coloured until it's done.
     var streaming = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let blocks = MarkdownParser.parse(text)
         VStack(alignment: .leading, spacing: size * 0.8) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 view(for: block, growing: streaming && index == blocks.count - 1)
-                    .transition(.opacity.combined(with: .offset(y: 4)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)))
             }
         }
         .animation(.easeOut(duration: 0.25), value: blocks.count)

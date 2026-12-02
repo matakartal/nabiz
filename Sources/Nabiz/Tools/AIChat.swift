@@ -73,7 +73,13 @@ struct AIMessage: Identifiable, Codable, Equatable, Sendable {
 final class AIConversation: Identifiable {
     let id: UUID
     var title: String
-    private(set) var messages: [AIMessage] = []
+    private(set) var messages: [AIMessage] = [] {
+        // Changes only when it starts or empties, so lists that only ask this don't redraw on every streamed word.
+        didSet { if hasMessages == messages.isEmpty { hasMessages = !messages.isEmpty } }
+    }
+    private(set) var hasMessages = false
+    /// Deleted: a follow-up still waiting for it (the launcher's) mustn't write in it and bring it back.
+    @ObservationIgnored private(set) var deleted = false
     /// A real engine, never `.auto`; changing it applies to the next answer.
     var engine: AIEngine
     var model: String
@@ -102,6 +108,8 @@ final class AIConversation: Identifiable {
     /// Messages taken back to edit are out of the chat; nothing new is written until the edit is sent or cancelled,
     /// so they can always go back where they were.
     private(set) var editOpen = false
+    /// What an open edit took out of the chat: still saved with it, so quitting mid-edit never loses them.
+    @ObservationIgnored private var takenBack: [AIMessage] = []
     /// A side chat: the main chat it looks at (sent as background, never shown in the list or saved).
     var sideContext: String?
     var isSide: Bool { sideContext != nil }
@@ -165,10 +173,11 @@ final class AIConversation: Identifiable {
             }
             return message
         }
+        hasMessages = !messages.isEmpty
     }
 
     var record: Record {
-        Record(id: id, title: title, messages: messages, engine: engine, model: model, created: created, updated: updated,
+        Record(id: id, title: title, messages: messages + takenBack, engine: engine, model: model, created: created, updated: updated,
                pinned: pinned, archived: archived, titleEdited: titleEdited, folder: folder, unread: unread,
                claudeSession: claudeSession, claudeCovered: claudeCovered, summary: summary, summarizedID: summarizedID,
                claudeSessions: claudeSessions.isEmpty ? nil : claudeSessions)
@@ -178,20 +187,23 @@ final class AIConversation: Identifiable {
 
     // MARK: Asking
 
-    func send(_ text: String, attachment: String? = nil, prompt: String? = nil, attachmentName: String? = nil, images: [String] = []) {
+    /// False when it wasn't sent (the chat is writing, being summarized or edited), so the caller can keep the words.
+    @discardableResult
+    func send(_ text: String, attachment: String? = nil, prompt: String? = nil, attachmentName: String? = nil, images: [String] = []) -> Bool {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !isRunning, !compacting, !editOpen, !text.isEmpty || attachment != nil else { return }
+        guard !isRunning, !compacting, !editOpen, !deleted, !text.isEmpty || attachment != nil else { return false }
         if messages.isEmpty && !titleEdited { title = Self.title(text.isEmpty ? (attachmentName ?? "") : text, attachment: attachmentName == nil ? attachment : nil) }
         messages.append(AIMessage(role: .user, text: text, prompt: prompt, attachment: attachment, attachmentName: attachmentName,
                                   images: images.isEmpty ? nil : images))
         answer()
         AIChatStore.shared.scheduleSave()
+        return true
     }
 
     /// Writes the last answer again, with the engine and model chosen now. The old answer stays as a version
     /// ("‹ 1/2 ›"); the new one is shown and continues the chat.
     func regenerate() {
-        guard !isRunning, !compacting, !editOpen else { return }
+        guard !isRunning, !compacting, !editOpen, !deleted else { return }
         var earlier: [AIMessage] = []
         if messages.last?.role == .assistant, let old = messages.popLast() {
             // A failed or empty try isn't worth keeping as a version.
@@ -218,6 +230,11 @@ final class AIConversation: Identifiable {
         task?.cancel()
     }
 
+    /// Taken out of the store for good (see `deleted`).
+    func markDeleted() {
+        deleted = true
+    }
+
     func rename(_ title: String) {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
@@ -233,6 +250,7 @@ final class AIConversation: Identifiable {
               messages[index].role == .user else { return nil }
         let removed = Array(messages[index...])
         messages.removeSubrange(index...)
+        takenBack = removed
         editOpen = true
         return removed
     }
@@ -240,6 +258,17 @@ final class AIConversation: Identifiable {
     /// The edit was sent: what it took back is gone for good, and the chat goes on.
     func endEdit() {
         editOpen = false
+        takenBack = []
+        // A summary that reached into what was taken back would still tell the AI about it.
+        if summarizedID != nil, liveSummary == nil {
+            summary = nil
+            summarizedID = nil
+        }
+    }
+
+    /// A picture one of this chat's messages shows (one taken back to edit included).
+    func uses(image: String) -> Bool {
+        (messages + takenBack).contains { $0.images?.contains(image) == true }
     }
 
     /// A new chat with everything up to (and including) this message, to go another way from there.
@@ -278,6 +307,7 @@ final class AIConversation: Identifiable {
         guard !isRunning else { return false }
         messages.append(contentsOf: removed)
         editOpen = false
+        takenBack = []
         return true
     }
 
@@ -311,7 +341,14 @@ final class AIConversation: Identifiable {
                 \(sideContext)
                 """
         }
-        return summary.map { "A summary of the earlier part of our conversation:\n\n\($0)" }
+        return liveSummary.map { "A summary of the earlier part of our conversation:\n\n\($0)" }
+    }
+
+    /// The summary while the message it ends at is in the chat. When that one is gone (written again, or another version
+    /// shown) the whole chat goes instead, rather than the summary and every message it already covers.
+    var liveSummary: String? {
+        guard let id = summarizedID, messages.contains(where: { $0.id == id }) else { return nil }
+        return summary
     }
 
     /// Squeezes a long chat: the AI writes a summary of everything so far, which then goes in place of those
@@ -323,7 +360,7 @@ final class AIConversation: Identifiable {
         let text = promptMessages.filter { $0.error == nil && !(AIAssistant.content(of: $0).isEmpty) }.map { message in
             "<\(message.role == .user ? "user" : "assistant")>\n\(AIAssistant.content(of: message))\n</\(message.role == .user ? "user" : "assistant")>"
         }.joined(separator: "\n\n")
-        let earlier = summary.map { "Summary of what came before:\n\($0)\n\n" } ?? ""
+        let earlier = liveSummary.map { "Summary of what came before:\n\($0)\n\n" } ?? ""
         // A very long chat doesn't fit in one request: its start is cut, and the AI is told so.
         let cut = text.count > Self.compactBudget
         let kept = cut ? String(text.suffix(Self.compactBudget)) : text
@@ -963,8 +1000,8 @@ final class AIChatStore {
     }
 
     /// Pinned first, then by last use; archived ones apart.
-    var active: [AIConversation] { conversations.filter { !$0.archived && !$0.messages.isEmpty } }
-    var archivedChats: [AIConversation] { conversations.filter { $0.archived && !$0.messages.isEmpty } }
+    var active: [AIConversation] { conversations.filter { !$0.archived && $0.hasMessages } }
+    var archivedChats: [AIConversation] { conversations.filter { $0.archived && $0.hasMessages } }
 
     func setPinned(_ conversation: AIConversation, _ on: Bool) {
         conversation.pinned = on
@@ -980,10 +1017,21 @@ final class AIChatStore {
 
     func delete(_ conversation: AIConversation) {
         conversation.stop()
-        AIImages.remove(conversation.messages.flatMap { $0.images ?? [] })
+        conversation.markDeleted()
+        AIImages.remove(conversation.record.messages.flatMap { $0.images ?? [] })
         AIRunner.removeClaudeSessions(conversation.claudeSessions)
         conversations.removeAll { $0 === conversation }
+        Self.forgetInWindow(conversation.id)
         scheduleSave()
+    }
+
+    /// What the chat window kept for a deleted chat goes with it: its side chat (stopped) and the messages waiting
+    /// their turn, with their pictures.
+    private static func forgetInWindow(_ id: UUID) {
+        let state = AIChatWindow.state
+        state.sideChats.removeValue(forKey: id)?.stop()
+        AIImages.remove(state.queued.removeValue(forKey: id)?.flatMap(\.images) ?? [])
+        state.suggestions[id] = nil
     }
 
     // MARK: Folders
@@ -1039,7 +1087,8 @@ final class AIChatStore {
 
     func deleteAll() {
         saveTask?.cancel()
-        conversations.forEach { $0.stop() }
+        conversations.forEach { $0.stop(); $0.markDeleted() }
+        conversations.forEach { Self.forgetInWindow($0.id) }
         conversations.removeAll()
         folders.removeAll()
         // After any save still queued, so none of them brings the file back.
@@ -1085,7 +1134,8 @@ final class AIChatStore {
         // The key comes from the Keychain once, here, so the queue only ever reads it.
         guard ClipVault.key != nil else { return }
         // Only the copy is made here: the records are plain values, cheap to take while nothing else can change them.
-        let saved = Saved(folders: folders, chats: conversations.filter { !$0.messages.isEmpty }.map(\.record))
+        // A chat whose first message is out being edited still counts: its messages are in its record.
+        let saved = Saved(folders: folders, chats: conversations.map(\.record).filter { !$0.messages.isEmpty })
         let ticket = Self.newest.next()
         Self.run(waiting) {
             guard waiting || Self.newest.isNewest(ticket) else { return }

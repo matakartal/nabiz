@@ -20,6 +20,7 @@ final class AINotifications: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func post(_ conversation: AIConversation, _ answer: AIMessage) {
+        guard Self.hasNotificationCenter else { return }
         let center = UNUserNotificationCenter.current()
         let content = UNMutableNotificationContent()
         let engine = answer.engine ?? conversation.engine
@@ -41,7 +42,13 @@ final class AINotifications: NSObject, UNUserNotificationCenterDelegate {
 
     /// Opening the chat removes its notification.
     static func clear(_ id: UUID) {
+        guard hasNotificationCenter else { return }
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [prefix + id.uuidString])
+    }
+
+    /// Tests and command-line runs have no app bundle, and the notification centre stops the process without one.
+    static var hasNotificationCenter: Bool {
+        Bundle.main.bundleIdentifier != nil && Bundle.main.bundleURL.pathExtension == "app"
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
