@@ -1,7 +1,22 @@
 # Changelog
 
-## Unreleased
+## 1.17.2
 
+- **One switch for every notification:** Settings → General → Notifications turns all of Nabız's notifications off,
+  reminders included, and sets them again when it comes back on.
+- **Calculator:** "5 km + 3 mi" converts and adds (9.83 km), and "12 in cm" reads inches.
+- **Quick add:** a time that is already over today ("15:00" typed at 16:00, "gece 2'de") goes on tomorrow.
+- **AI chat:** cancelling an edit while an answer writes no longer loses your messages; Apple's model keeps a long
+  request's instruction and the last message of a long chat; "Summarize and continue" can't be crossed by a send or
+  Write again; deleting a chat removes every Claude session it used; history that can't be read at launch is never
+  written over; Codex's default model is read from the right line of its config; and an error code inside an id is
+  no longer mistaken for "not signed in".
+- **Launcher:** "?" while filling in a value no longer switches to AI; the last search's files don't show for the new
+  one; a message queued for one AI chat goes to that chat; folding a section in one list doesn't hide it in another;
+  ">" finds the same commands as a normal search; Help isn't listed twice; Turkish İ and I match in keywords and
+  aliases; and a link that can't search isn't offered as a search.
+- Screen recording edits are saved in order, so the last edit before closing is kept; Help search finds words in
+  both languages.
 - **A more useful Help window:** search finds everything in it, the start page's cards and tips too, grouped by
   tab, and a search with no answer offers the launcher or the AI. Shortcuts show the keys you set and say "off" for
   the ones turned off instead of listing keys that do nothing; screen recording, the screenshot modes and centering
