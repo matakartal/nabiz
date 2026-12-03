@@ -201,7 +201,7 @@ Dock icon — or let it open each morning.
 
 Pomodoro and focus mode (with website blocking), keep awake, timers, notes that float over every app (⌃⌥M), window
 layouts (halves, quarters and thirds from the keyboard, or every window arranged at once), Caps Lock as a Hyper key, a
-bar over selected text, a file shelf you shake open while dragging, pick a colour, read text or QR on screen, speed test, password and UUID, eject disks, cache cleaners,
+bar over selected text, a file shelf you shake open while dragging, PDF and picture tools (right-click → Services → Edit with Nabız: merge, shrink, pick pages, lock, convert, resize, remove the location or the background), pick a colour, read text or QR on screen, speed test, password and UUID, eject disks, cache cleaners,
 hidden files, desktop icons, schedules and a one-file backup.
 
 Settings has a searchable sidebar in Turkish and English, and **What can it do?** lists every shortcut and tool.

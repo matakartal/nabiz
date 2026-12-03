@@ -117,6 +117,7 @@ extension LauncherModel {
             sections.append(LauncherSection(id: "base64", title: "Base64", items: items))
         }
         sections += textToolSections(query)
+        sections += fileEntrySections(query)
         // A web link after "url" is taken apart instead (see textToolSections).
         if ["url", "urlencode", "urldecode"].contains(head), !rest.isEmpty, head != "url" || TextTools.webURL(rest) == nil {
             var items: [LauncherItem] = []

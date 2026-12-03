@@ -177,6 +177,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         CrashReporter.shared.start()
+        // Finder's right-click → Services → "Edit with Nabız", for PDFs and pictures.
+        NSApp.servicesProvider = FileServices.shared
+        NSUpdateDynamicServices()
         // Before anything can post, and before a click that launched Nabız is handed over: who handles a click on a
         // notification (and its buttons), and shows one while Nabız is in front.
         UNUserNotificationCenter.current().delegate = AINotifications.shared
@@ -919,6 +922,11 @@ enum Snapshot {
             AppIndex.shared.refreshIfNeeded()
             try? await Task.sleep(for: .milliseconds(600))
             LauncherPanel.shared.model.reset(mode: args.contains("--clipboard") ? .clipboard : .all, text: text)
+            // `--files a.pdf,b.jpg`: the PDF and picture tools for those files, with the text as what's typed.
+            if let paths = value(after: "--files") {
+                LauncherPanel.shared.model.enterArgument(.files(paths.split(separator: ",").map { URL(fileURLWithPath: String($0)) }))
+                LauncherPanel.shared.model.text = text
+            }
             // Ports and projects are read in the background.
             for _ in 0..<60 where !ProjectStore.shared.loaded { try? await Task.sleep(for: .milliseconds(100)) }
             try? await Task.sleep(for: .milliseconds(200))

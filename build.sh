@@ -39,6 +39,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Nabiz"
 cp Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# The Services menu item's name in Turkish (Finder → right-click → Services).
+cp -R Resources/tr.lproj "$APP/Contents/Resources/tr.lproj"
 
 if [[ "$IDENTITY" == "-" ]]; then
     # Ad-hoc: required to be just this bundle ID, so the permissions given to one build carry over to the next.

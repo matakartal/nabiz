@@ -9,6 +9,8 @@ struct LauncherArgument {
         case script(Extensions.Script)
         /// A snippet with {argument} placeholders, asked one at a time before it is pasted.
         case snippet(Snippet)
+        /// PDFs and pictures handed over (Finder's Services menu, the file shelf, a copied file): the text picks a tool.
+        case files([URL])
     }
 
     let target: Target
@@ -20,13 +22,14 @@ struct LauncherArgument {
         case .quicklink(let link): link.name
         case .script(let script): script.title
         case .snippet(let snippet): snippet.name
+        case .files(let urls): FileTools.Selection(urls).title
         }
     }
 
     /// How many values are asked for in all.
     var count: Int {
         switch target {
-        case .quicklink: 1
+        case .quicklink, .files: 1
         case .script(let script): script.arguments.count
         case .snippet(let snippet): snippet.arguments.count
         }
@@ -45,6 +48,8 @@ struct LauncherArgument {
             let name = argument?.name ?? L("Değer \(values.count + 1)", "Value \(values.count + 1)")
             guard let fallback = argument?.defaultValue, !fallback.isEmpty else { return name }
             return L("\(name) (boşsa \(fallback))", "\(name) (or \(fallback))")
+        case .files:
+            return L("Ne yapılsın? 1-3 ya da %50 de yazılır", "What to do? Or type 1-3 or 50%")
         }
     }
 
@@ -52,6 +57,7 @@ struct LauncherArgument {
     var currentIsOptional: Bool {
         switch target {
         case .quicklink: return false
+        case .files: return true
         case .script(let script):
             return script.arguments.indices.contains(values.count) && script.arguments[values.count].optional == true
         case .snippet(let snippet):
@@ -62,7 +68,10 @@ struct LauncherArgument {
 
     /// The value being typed is the last one asked for.
     var isLast: Bool {
-        if case .quicklink = target { return true }
+        switch target {
+        case .quicklink, .files: return true
+        default: break
+        }
         return values.count + 1 >= count
     }
 }
@@ -154,6 +163,8 @@ extension LauncherModel {
                 row.secondary = { [weak self] in self?.advanceArgument(copy: true) }
             }
             return [LauncherSection(id: "argument", title: L("Parçacık", "Snippet"), items: [row])]
+        case .files(let urls):
+            return fileToolSections(FileTools.Selection(urls), query: value)
         }
     }
 
@@ -161,7 +172,10 @@ extension LauncherModel {
     /// `copy` (⌘↩ on a snippet's last value) copies instead of pasting.
     func advanceArgument(copy: Bool = false) {
         guard var argument else { return }
-        if case .quicklink = argument.target { return }
+        switch argument.target {
+        case .quicklink, .files: return
+        default: break
+        }
         // A value typed for a snippet keeps its spaces; a script's is trimmed, as before.
         let value: String
         if case .snippet = argument.target { value = text } else { value = text.trimmingCharacters(in: .whitespaces) }
@@ -178,7 +192,7 @@ extension LauncherModel {
         switch argument.target {
         case .script(let script): runScript(script, arguments: argument.values)
         case .snippet(let snippet): pasteSnippet(snippet, values: argument.values, copy: copy)
-        case .quicklink: break
+        case .quicklink, .files: break
         }
     }
 

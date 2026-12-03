@@ -2071,6 +2071,7 @@ extension LauncherModel {
 
         if item.id.hasPrefix("file:") {
             let url = URL(fileURLWithPath: String(item.id.dropFirst(5)))
+            if let tools = fileToolAction(for: url, group: main) { list.append(tools) }
             list.append(LauncherAction(id: "quickLook", title: L("Hızlı bakış", "Quick Look"), symbol: "eye", group: main) {
                 // Stays open until you close it, so it's started and not waited for.
                 _ = try? Process.run(URL(fileURLWithPath: "/usr/bin/qlmanage"), arguments: ["-p", url.path])

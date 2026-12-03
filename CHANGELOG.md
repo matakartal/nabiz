@@ -8,6 +8,13 @@
   with parameters is taken apart, and a clean copy without tracking (utm, fbclid, YouTube's si…) is one tap away.
   `diff` compares the last two texts you copied, line by line; two JSONs are compared by content. Everything stays
   on your Mac.
+- **PDF and picture tools:** right-click PDFs or pictures in Finder → Services → **Edit with Nabız** (or copy them
+  and type `pdf` in the launcher, ⌘K on a file, or the file shelf's menu). PDFs: merge (pictures too), make smaller,
+  split, keep or remove pages by typing `2-4, last`, reverse, rotate, copy or save the text, pages to PNG, add or
+  remove a password, remove the author and other hidden details. Pictures: make smaller, convert to JPEG, PNG, HEIC,
+  AVIF or TIFF, resize (`50%`, `1200`, `800x600`), remove the location and camera details without losing quality,
+  rotate without saving again, cut out the background, copy the text in it, make an app icon (.icns, favicon) or one
+  PDF. Each makes a new file next to the original, never over it, and shows it in Finder. Nothing is uploaded.
 
 ## 1.18.0
 
