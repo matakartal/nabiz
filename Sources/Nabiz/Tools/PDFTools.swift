@@ -18,6 +18,8 @@ enum FileToolError: LocalizedError, Equatable {
     case alreadyThatSmall
     case alreadySearchable
     case cantWrite(String)
+    case noFaces
+    case noColors
 
     var errorDescription: String? {
         switch self {
@@ -34,6 +36,8 @@ enum FileToolError: LocalizedError, Equatable {
         case .alreadyThatSmall: L("Zaten bu boyuttan küçük", "It's already smaller than that")
         case .alreadySearchable: L("Bütün sayfalarda zaten metin var", "Every page already has text")
         case .cantWrite(let name): L("\(name) kaydedilemedi", "Couldn't save \(name)")
+        case .noFaces: L("Yüz bulunamadı", "No faces found")
+        case .noColors: L("Renk bulunamadı; görsel tamamen saydam", "No colours found; the picture is all see-through")
         }
     }
 }

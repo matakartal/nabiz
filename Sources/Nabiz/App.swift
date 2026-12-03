@@ -394,9 +394,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { NSApp.activate() }
     }
 
-    /// Finder's Open With → Nabız: a PDF opens in the PDF editor (never made the default app for PDFs).
+    /// Finder's Open With → Nabız: a PDF opens in the PDF editor, a picture in the screenshot editor (never made
+    /// the default app for either).
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where url.pathExtension.lowercased() == "pdf" { PDFEditor.show(url) }
+        for url in urls {
+            if url.pathExtension.lowercased() == "pdf" {
+                PDFEditor.show(url)
+            } else if ImageTools.isImage(url) {
+                ShotEditor.show(file: url)
+            }
+        }
     }
 
     /// Clicking the Dock icon with no window open opens Komuta (or the panel, by the setting).

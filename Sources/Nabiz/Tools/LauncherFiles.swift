@@ -66,14 +66,26 @@ extension LauncherModel {
         }
         // "watermark DRAFT": stamp it on the PDFs.
         let openPDFs = selection.pdfs.filter { FileFacts.pdf($0)?.locked == false }
-        if !openPDFs.isEmpty, let words = Self.watermarkText(query) {
-            sections.append(LauncherSection(id: "ft-mark", title: L("Filigran", "Watermark"), items: [
-                row("watermark", "drop.halffull", L("“\(words)” filigranını ekle", "Add “\(words)” as a watermark"),
-                    L("her sayfada çapraz, soluk", "across every page, faint")) { [weak self] in
+        let images = selection.images
+        if !openPDFs.isEmpty || !images.isEmpty, let words = Self.watermarkText(query) {
+            var items: [LauncherItem] = []
+            if !openPDFs.isEmpty {
+                items.append(row("watermark", "drop.halffull", L("“\(words)” filigranını ekle", "Add “\(words)” as a watermark"),
+                                 L("her sayfada çapraz, soluk", "across every page, faint")) { [weak self] in
                     self?.close()
                     FileJobs.run(openPDFs, label: L("Filigran ekleniyor", "Adding the watermark"), work: { try FileJobs.watermark($0, words) })
-                },
-            ]))
+                })
+            }
+            if !images.isEmpty {
+                items.append(row("img-watermark", "drop.halffull",
+                                 openPDFs.isEmpty ? L("“\(words)” filigranını ekle", "Add “\(words)” as a watermark")
+                                     : L("Görsellere “\(words)” filigranı", "“\(words)” on the pictures"),
+                                 L("bütün görselde eğik ve tekrar tekrar, kesilip atılamaz", "slanted and repeated over the whole picture, can't be cropped off")) { [weak self] in
+                    self?.close()
+                    FileJobs.run(images, label: L("Filigran ekleniyor", "Adding the watermark"), work: { try FileJobs.watermarkImage($0, words) })
+                })
+            }
+            sections.append(LauncherSection(id: "ft-mark", title: L("Filigran", "Watermark"), items: items))
         }
         // "every 5": split into parts of five pages.
         if !openPDFs.isEmpty, let every = Self.splitEvery(query) {
@@ -83,6 +95,19 @@ extension LauncherModel {
                     L("\(Int((Double(biggest) / Double(every)).rounded(.up))) parça, bir klasöre", "\(Int((Double(biggest) / Double(every)).rounded(.up))) parts, into a folder")) { [weak self] in
                     self?.close()
                     FileJobs.run(openPDFs, label: L("Bölünüyor", "Splitting"), work: { try FileJobs.split($0, every: every) })
+                },
+            ]))
+        }
+        // "500kb": a copy under that size.
+        if !images.isEmpty, let limit = ImageTools.byteLimit(query) {
+            let total = images.map(FileTools.size).reduce(0, +)
+            sections.append(LauncherSection(id: "ft-fit", title: L("Dosya boyutu", "File size"), items: [
+                row("img-fit", "arrow.down.to.line", L("\(FileTools.bytes(limit)) altına indir", "Get it under \(FileTools.bytes(limit))"),
+                    images.count == 1 ? L("şimdi \(FileTools.bytes(total)) · önce kalite, gerekirse boyut düşer",
+                                          "now \(FileTools.bytes(total)) · quality first, then the size if needed")
+                        : L("her biri ayrı ayrı · \(images.count) görsel", "each one on its own · \(images.count) pictures")) { [weak self] in
+                    self?.close()
+                    FileJobs.run(images, label: L("Küçültülüyor", "Making them smaller"), work: { try FileJobs.fitImage($0, under: limit) })
                 },
             ]))
         }
@@ -311,13 +336,29 @@ extension LauncherModel {
             }, "pdf merge birleştir")
             : nil
         let total = images.map(FileTools.size).reduce(0, +)
-        let target = Set(images.map(ImageTools.compressedFormat)).map(\.title).sorted().joined(separator: ", ")
+        rows.append((row("img-edit", "pencil.and.outline", images.count == 1 ? L("Düzenle…", "Edit…") : L("Düzenleyicide aç…", "Open in the editor…"),
+                         L("kırp, ok ve yazı ekle, karart, bulanıklaştır", "crop, add arrows and text, black out, blur")) { [weak self] in
+            self?.close()
+            for url in images.prefix(4) { ShotEditor.show(file: url) }
+        }, "edit editor crop annotate arrow text blur redact düzenle kırp ok yazı işaretle bulanıklaştır karart"))
         rows.append((row("img-compress", "arrow.down.right.and.arrow.up.left", L("Küçült", "Make smaller"),
-                         L("\(target) · konum ve kamera bilgisi silinir · \(FileTools.bytes(total))",
-                           "\(target) · location and camera details removed · \(FileTools.bytes(total))")) { [weak self] in
+                         L("ekran görüntüleri net kalır · konum ve kamera bilgisi silinir · \(FileTools.bytes(total))",
+                           "screenshots stay sharp · location and camera details removed · \(FileTools.bytes(total))")) { [weak self] in
             self?.close()
             FileJobs.run(images, label: L("Küçültülüyor", "Making them smaller"), work: FileJobs.compressImage)
         }, "compress smaller shrink optimize küçült sıkıştır"))
+        if images.count > 1 {
+            rows.append((row("img-stack", "rectangle.split.1x2", L("Alt alta birleştir", "Join one under the other"),
+                             L("\(images.count) görsel, ad sırasıyla, tek resim", "\(images.count) pictures, in name order, one picture")) { [weak self] in
+                self?.close()
+                FileJobs.join(images, .stacked)
+            }, "combine join stack vertical merge birleştir alt alta uzun"))
+            rows.append((row("img-side", "rectangle.split.2x1", L("Yan yana birleştir", "Join side by side"),
+                             L("\(images.count) görsel, ad sırasıyla, tek resim", "\(images.count) pictures, in name order, one picture")) { [weak self] in
+                self?.close()
+                FileJobs.join(images, .sideBySide)
+            }, "combine join horizontal merge birleştir yan yana"))
+        }
         if images.count > 1, let toPDF { rows.append(toPDF) }
 
         let own = Set(images.compactMap(ImageTools.Format.of))
@@ -349,8 +390,8 @@ extension LauncherModel {
             rows.append((resizeRow(images, .longSide(side)), "resize width boyut genişlik px"))
         }
         rows.append((row("size-hint", "arrow.up.left.and.arrow.down.right", L("Başka bir boyut", "Another size"),
-                         L("yaz: %30, 800 ya da 1200x800 · şimdi \(sizeNote)", "type: 30%, 800 or 1200x800 · now \(sizeNote)")) {
-            Monitor.panelActions.flash(L("Boyutu yaz: %30, 800 ya da 1200x800", "Type the size: 30%, 800 or 1200x800"))
+                         L("yaz: %30, 800, 1200x800 ya da 500kb · şimdi \(sizeNote)", "type: 30%, 800, 1200x800 or 500kb · now \(sizeNote)")) {
+            Monitor.panelActions.flash(L("Boyutu yaz: %30, 800, 1200x800 ya da 500kb", "Type the size: 30%, 800, 1200x800 or 500kb"))
         }, "resize size boyut ölçü"))
 
         let located = infos.filter(\.hasLocation).count
@@ -364,6 +405,15 @@ extension LauncherModel {
             FileJobs.run(images, label: L("Temizleniyor", "Cleaning"), work: FileJobs.cleanImage)
         }, "exif gps metadata location privacy konum gizli bilgi temizle"))
 
+        rows.append((row("faces", "face.dashed", L("Yüzleri gizle", "Hide the faces"),
+                         L("kare kare, geri açılamaz · bu Mac'te", "in blocks that can't be undone · on this Mac")) { [weak self] in
+            self?.close()
+            FileJobs.run(images, label: L("Yüzler gizleniyor", "Hiding the faces"), work: FileJobs.hideFaces)
+        }, "faces blur pixelate privacy anonymize yüz gizle bulanıklaştır pikselleştir mahremiyet"))
+        rows.append((row("img-mark-hint", "drop.halffull", L("Filigran ekle", "Add a watermark"),
+                         L("yaz: filigran ve metni, örneğin “filigran TASLAK”", "type: watermark and the words, e.g. “watermark DRAFT”")) {
+            Monitor.panelActions.flash(L("Yaz: filigran TASLAK", "Type: watermark DRAFT"))
+        }, "watermark stamp filigran damga"))
         rows.append((row("img-right", "rotate.right", L("Sağa döndür", "Rotate right"), names) { [weak self] in
             self?.close()
             FileJobs.run(images, label: L("Döndürülüyor", "Rotating"), work: { try FileJobs.rotateImage($0, by: 90) })
@@ -382,6 +432,11 @@ extension LauncherModel {
             FileJobs.copyText(images, read: ImageTools.recognizeText)
         }, "ocr text read metin oku yazı"))
         if images.count == 1 {
+            rows.append((row("colors", "paintpalette", L("Renklerini kopyala", "Copy its colours"),
+                             L("en çok kullanılan 6 renk, hex olarak", "the 6 most used colours, as hex")) { [weak self] in
+                self?.close()
+                FileJobs.copyColors(images[0])
+            }, "colors colours palette hex renk palet"))
             rows.append((row("icon", "app.badge", L("Uygulama ikonu yap", "Make an app icon"),
                              L(".icns, favicon ve 1024 px PNG", ".icns, favicon and a 1024 px PNG")) { [weak self] in
                 self?.close()
@@ -705,10 +760,60 @@ enum FileJobs {
     // MARK: Pictures
 
     nonisolated static func compressImage(_ input: URL) throws -> Made {
-        let format = ImageTools.compressedFormat(for: input)
-        let output = FileTools.output(for: input, note: L("küçük", "smaller"), ext: format.fileExtension)
-        let sizes = try ImageTools.compress(input, output: output)
-        return Made(outputs: [output], note: FileTools.saving(before: sizes.before, after: sizes.after))
+        let made = try ImageTools.compress(input) { FileTools.output(for: input, note: L("küçük", "smaller"), ext: $0.fileExtension) }
+        return Made(outputs: [made.url], note: FileTools.saving(before: made.before, after: made.after))
+    }
+
+    nonisolated static func fitImage(_ input: URL, under limit: Int64) throws -> Made {
+        let made = try ImageTools.fit(input, under: limit) { FileTools.output(for: input, note: FileTools.bytes(limit), ext: $0.fileExtension) }
+        let info = ImageTools.info(made.url)
+        return Made(outputs: [made.url], note: FileTools.saving(before: made.before, after: made.after)
+            + (info.map { " · \($0.width)×\($0.height)" } ?? ""))
+    }
+
+    nonisolated static func hideFaces(_ input: URL) throws -> Made {
+        let output = FileTools.output(for: input, note: L("yüzler gizli", "faces hidden"), ext: ImageTools.ownFormat(input).fileExtension)
+        let count = try ImageTools.hideFaces(input, output: output)
+        return Made(outputs: [output], note: L("\(count) yüz gizlendi", count == 1 ? "1 face hidden" : "\(count) faces hidden"))
+    }
+
+    nonisolated static func watermarkImage(_ input: URL, _ words: String) throws -> Made {
+        let output = FileTools.output(for: input, note: words, ext: ImageTools.ownFormat(input).fileExtension)
+        try ImageTools.watermark(input, text: words, output: output)
+        return Made(outputs: [output], note: L("Filigran eklendi", "Watermark added"))
+    }
+
+    /// The pictures joined into one, next to the first.
+    static func join(_ inputs: [URL], _ layout: ImageTools.Layout) {
+        guard let first = inputs.first else { return }
+        Monitor.panelActions.flash(L("Birleştiriliyor…", "Joining…"))
+        let started = Date()
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<Made, Error> in
+                Result {
+                    let url = try ImageTools.join(inputs, layout) { FileTools.output(for: first, note: L("birleşik", "joined"), ext: $0.fileExtension) }
+                    let info = ImageTools.info(url)
+                    return Made(outputs: [url], note: L("\(inputs.count) görsel birleşti", "\(inputs.count) pictures joined")
+                        + (info.map { " · \($0.width)×\($0.height)" } ?? ""))
+                }
+            }.value
+            finish([result], started: started, label: L("Birleştir", "Join"))
+        }
+    }
+
+    /// The picture's main colours, copied as hex codes on one line.
+    static func copyColors(_ input: URL) {
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { Result { try ImageTools.mainColors(input) } }.value
+            switch result {
+            case .success(let colors):
+                ClipboardHistory.shared.writeOwn(colors.joined(separator: " "))
+                Monitor.panelActions.flash(L("\(colors.count) renk kopyalandı: \(colors.prefix(3).joined(separator: " "))…",
+                                             "\(colors.count) colours copied: \(colors.prefix(3).joined(separator: " "))…"))
+            case .failure(let error):
+                Monitor.panelActions.flash(error.localizedDescription)
+            }
+        }
     }
 
     nonisolated static func convert(_ input: URL, to format: ImageTools.Format) throws -> Made {

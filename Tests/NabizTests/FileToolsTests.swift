@@ -76,6 +76,24 @@ private struct Fixtures {
 
     func out(_ name: String) -> URL { folder.appendingPathComponent(name) }
 
+    /// A screenshot-like picture: flat panels, a few colours and smooth text, saved as a full-colour PNG.
+    func screenshot(_ name: String, width: Int = 1200, height: Int = 800) -> URL {
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(srgbRed: 0.96, green: 0.96, blue: 0.97, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(srgbRed: 0.12, green: 0.4, blue: 0.96, alpha: 1))
+        context.fill(CGRect(x: 0, y: height - 60, width: width, height: 60))
+        let graphics = NSGraphicsContext(cgContext: context, flipped: false)
+        NSGraphicsContext.current = graphics
+        for row in 0..<20 {
+            NSAttributedString(string: "Line \(row) of a settings window, with words", attributes: [.font: NSFont.systemFont(ofSize: 16)])
+                .draw(at: CGPoint(x: 30, y: height - 100 - row * 32))
+        }
+        NSGraphicsContext.current = nil
+        return image(name, context.makeImage()!)
+    }
+
     func clean() { try? FileManager.default.removeItem(at: folder) }
 }
 
@@ -246,10 +264,10 @@ private struct Fixtures {
         #expect(ImageTools.Format.of(png) == .png)
         #expect(ImageTools.info(png)?.width == 1600)
 
-        let smaller = files.out("smaller.jpg")
-        let sizes = try ImageTools.compress(photo, output: smaller)
+        let sizes = try ImageTools.compress(photo) { files.out("smaller.\($0.fileExtension)") }
         #expect(sizes.after < sizes.before)
-        #expect(ImageTools.info(smaller)?.hasLocation == false)
+        #expect(sizes.url.pathExtension == "jpg")
+        #expect(ImageTools.info(sizes.url)?.hasLocation == false)
 
         let half = files.out("half.jpg")
         try ImageTools.resize(photo, to: .percent(50), output: half)
@@ -269,6 +287,73 @@ private struct Fixtures {
         try ImageTools.convert(clear, to: .jpeg, output: flat)
         let pixel = try ImageTools.load(flat).dataProvider.flatMap { $0.data as Data? }
         #expect((pixel?.first ?? 0) > 200)
+    }
+
+    @Test func screenshotsStaySharpAndSmall() throws {
+        let files = try Fixtures()
+        defer { files.clean() }
+        let shot = files.screenshot("shot.png")
+        // Few colours: a palette PNG, which looks the same, not a JPEG with smudged letters.
+        let made = try ImageTools.compress(shot) { files.out("shot small.\($0.fileExtension)") }
+        #expect(made.url.pathExtension == "png")
+        #expect(made.after < made.before / 2)
+        let before = try #require(ImageTools.rgba(try ImageTools.load(shot), space: CGColorSpace(name: CGColorSpace.sRGB)))
+        let after = try #require(ImageTools.rgba(try ImageTools.load(made.url), space: CGColorSpace(name: CGColorSpace.sRGB)))
+        #expect(before.count == after.count)
+        let moved = zip(before, after).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
+        #expect(Double(moved) / Double(before.count) < 1.5)
+        // The main colours: the panel's grey and the bar's blue first.
+        let colors = try ImageTools.mainColors(shot, count: 3)
+        let rgb = colors.compactMap { hex -> [Int]? in
+            guard let value = Int(hex.dropFirst(), radix: 16) else { return nil }
+            return [value >> 16, value >> 8 & 0xFF, value & 0xFF]
+        }
+        func near(_ color: [Int], _ wanted: [Int]) -> Bool { zip(color, wanted).allSatisfy { abs($0 - $1) <= 3 } }
+        #expect(rgb.first.map { near($0, [245, 245, 247]) } == true, "\(colors)")
+        #expect(rgb.contains { near($0, [31, 102, 245]) }, "\(colors)")
+    }
+
+    @Test func getsUnderAFileSize() throws {
+        #expect(ImageTools.byteLimit("500kb") == 500_000)
+        #expect(ImageTools.byteLimit("1,5 MB") == 1_500_000)
+        #expect(ImageTools.byteLimit("800k") == 800_000)
+        #expect(ImageTools.byteLimit("1200") == nil)
+        let files = try Fixtures()
+        defer { files.clean() }
+        let photo = files.photo("photo.jpg", width: 1600, height: 1200)
+        let limit = FileTools.size(photo) / 4
+        let made = try ImageTools.fit(photo, under: limit) { files.out("fit.\($0.fileExtension)") }
+        #expect(made.after <= limit)
+        #expect(FileTools.size(made.url) <= limit)
+        #expect(ImageTools.info(made.url)?.hasLocation == false)
+        // A screenshot only gets smaller pictures, and stays a PNG.
+        let shot = files.screenshot("shot.png", width: 2400, height: 1600)
+        let tight = try ImageTools.fit(shot, under: 30_000) { files.out("tight.\($0.fileExtension)") }
+        #expect(tight.url.pathExtension == "png" && tight.after <= 30_000)
+        #expect(throws: FileToolError.alreadyThatSmall) { try ImageTools.fit(photo, under: 400_000_000) { files.out("x.\($0.fileExtension)") } }
+    }
+
+    @Test func joinsHidesAndMarksPictures() throws {
+        let files = try Fixtures()
+        defer { files.clean() }
+        let wide = files.screenshot("a.png", width: 1200, height: 800)
+        let narrow = files.screenshot("b.png", width: 600, height: 400)
+        // None is made bigger: the wide one is brought down to the narrow one's width.
+        let stacked = try ImageTools.join([wide, narrow], .stacked) { files.out("stacked.\($0.fileExtension)") }
+        #expect(ImageTools.info(stacked).map { ($0.width, $0.height) } ?? (0, 0) == (600, 800))
+        let side = try ImageTools.join([wide, narrow], .sideBySide) { files.out("side.\($0.fileExtension)") }
+        #expect(ImageTools.info(side).map { ($0.width, $0.height) } ?? (0, 0) == (1200, 400))
+        // No face in a screenshot: said so, and no file left.
+        let hidden = files.out("hidden.png")
+        #expect(throws: FileToolError.noFaces) { try ImageTools.hideFaces(wide, output: hidden) }
+        #expect(!FileManager.default.fileExists(atPath: hidden.path))
+        // The watermark reaches the corners.
+        let marked = files.out("marked.png")
+        try ImageTools.watermark(wide, text: "DRAFT", output: marked)
+        let plain = try #require(ImageTools.rgba(try ImageTools.load(wide)))
+        let stamped = try #require(ImageTools.rgba(try ImageTools.load(marked)))
+        let changed = stride(from: 0, to: plain.count, by: 4).filter { plain[$0] != stamped[$0] }.count
+        #expect(changed > plain.count / 4 / 50)
     }
 
     @Test func rotatesPictures() throws {

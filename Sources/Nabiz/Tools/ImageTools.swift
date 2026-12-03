@@ -111,7 +111,7 @@ enum ImageTools {
     }
 
     /// JPEG has no transparency: put the picture on white first, or see-through parts turn black.
-    private static func flattened(_ image: CGImage) -> CGImage {
+    static func flattened(_ image: CGImage) -> CGImage {
         guard image.alphaInfo != .none, image.alphaInfo != .noneSkipLast, image.alphaInfo != .noneSkipFirst,
               let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
@@ -133,37 +133,6 @@ enum ImageTools {
         case .png, .tiff: nil
         }
         try write(image, to: output, type: format.type, quality: quality, properties: carriedProperties(input))
-    }
-
-    /// The format a smaller copy is saved in: photos stay photos; a PNG without transparency becomes a JPEG.
-    static func compressedFormat(for input: URL) -> Format {
-        switch Format.of(input) {
-        case .heic: .heic
-        case .avif: .avif
-        case .png, .tiff: info(input)?.hasAlpha == true ? .png : .jpeg
-        default: .jpeg
-        }
-    }
-
-    /// A smaller copy without the hidden details (location, camera). Throws `notSmaller` when it doesn't help.
-    @discardableResult
-    static func compress(_ input: URL, output: URL) throws -> (before: Int64, after: Int64) {
-        let format = compressedFormat(for: input)
-        var image = try load(input)
-        if !format.keepsTransparency { image = flattened(image) }
-        let quality: Double? = switch format {
-        case .jpeg: 0.72
-        case .heic, .avif: 0.6
-        case .png, .tiff: nil
-        }
-        // Only the colour profile is carried over; it doesn't cost much and keeps the colours right.
-        try write(image, to: output, type: format.type, quality: quality)
-        let before = FileTools.size(input), after = FileTools.size(output)
-        guard after < before - before / 20 else {
-            try? FileManager.default.removeItem(at: output)
-            throw FileToolError.notSmaller
-        }
-        return (before, after)
     }
 
     /// How big to make it: a share of the size, a longest side, or a box to fit in.

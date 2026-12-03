@@ -24,6 +24,12 @@
   AVIF or TIFF, resize (`50%`, `1200`, `800x600`), remove the location and camera details without losing quality,
   rotate without saving again, cut out the background, copy the text in it, make an app icon (.icns, favicon) or one
   PDF. Each makes a new file next to the original, never over it, and shows it in Finder. Nothing is uploaded.
+- **More picture tools:** **Make smaller** keeps screenshots sharp (a PNG of few colours, often a quarter of the
+  size, instead of a JPEG with smudged letters). Type `500kb` or `2mb` to get under that size (quality first, then
+  the size only if needed). Join pictures one under the other or side by side, hide the faces in a photo (in blocks
+  that can't be undone), copy its main colours as hex, add a slanted watermark over the whole picture
+  (`watermark DRAFT`), or open it in the screenshot editor to crop, draw and black out. Pictures open there from
+  Finder's "Open With → Nabız" too.
 - **Arrange PDF pages:** a window with every page as a picture: drag to reorder (several at once), rotate or delete
   only the pages you pick, duplicate, drop in more PDFs or pictures, undo, then save as a new PDF or save only the
   selected pages. Asks before closing with changes.
