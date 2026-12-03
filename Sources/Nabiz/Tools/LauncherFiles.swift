@@ -1,7 +1,7 @@
 // Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
 import AppKit
 
-/// PDF and picture tools in the launcher. Files come from Finder (right-click → Services → "Edit with Nabız"), the
+/// PDF, picture, video and file tools in the launcher. Files come from Finder (right-click → Services → "Edit with Nabız"), the
 /// file shelf, a file row's ⌘K or files copied with ⌘C; their name sits in the field and the text picks a tool:
 /// "merge", "smaller", a page list ("1-3, 5") or a size ("50%", "1200", "800x600").
 extension LauncherModel {
@@ -9,7 +9,7 @@ extension LauncherModel {
     static func openFileTools(_ urls: [URL]) {
         let selection = FileTools.Selection(urls)
         guard !selection.isEmpty else {
-            Monitor.panelActions.flash(L("PDF ya da görsel seç", "Choose a PDF or a picture"))
+            Monitor.panelActions.flash(L("Bir dosya seç", "Choose a file"))
             return
         }
         LauncherPanel.shared.show(.all)
@@ -27,13 +27,14 @@ extension LauncherModel {
     /// "pdf", "görsel", "image", "resim": tools for the files at hand, or how to bring some.
     func fileEntrySections(_ query: String) -> [LauncherSection] {
         let word = Fuzzy.fold(query.trimmingCharacters(in: .whitespaces))
-        let words = ["pdf", "gorsel", "gorseller", "image", "images", "resim", "foto", "photo", "dosya araclari", "file tools"]
+        let words = ["pdf", "gorsel", "gorseller", "image", "images", "resim", "foto", "photo", "video", "videolar", "videos",
+                     "dosya araclari", "file tools", "checksum"]
         guard words.contains(word) else { return [] }
         let files = Self.filesAtHand
         let selection = FileTools.Selection(files)
         let item: LauncherItem
         if selection.isEmpty {
-            item = LauncherItem(id: "files:how", icon: .symbol("doc.badge.gearshape"), title: L("PDF ve görsel araçları", "PDF and picture tools"),
+            item = LauncherItem(id: "files:how", icon: .symbol("doc.badge.gearshape"), title: L("PDF, görsel ve video araçları", "PDF, picture and video tools"),
                                 subtitle: L("Finder'da dosyaları seç ve ⌘C, ya da sağ tık → Hizmetler → Nabız ile düzenle",
                                             "Select files in Finder and press ⌘C, or right-click → Services → Edit with Nabız"),
                                 primaryTitle: L("Tamam", "OK"),
@@ -111,6 +112,26 @@ extension LauncherModel {
                 },
             ]))
         }
+        let videos = selection.videos
+        if !videos.isEmpty, let limit = ImageTools.byteLimit(query) {
+            let total = videos.map(FileTools.size).reduce(0, +)
+            let row = row("vid-fit", "arrow.down.to.line", L("Videoyu \(FileTools.bytes(limit)) altına indir", "Get the video under \(FileTools.bytes(limit))"),
+                          videos.count == 1 ? L("şimdi \(FileTools.bytes(total)) · MP4, gerekirse görüntü küçülür",
+                                                "now \(FileTools.bytes(total)) · MP4, the picture gets smaller if needed")
+                              : L("her biri ayrı ayrı · \(videos.count) video", "each one on its own · \(videos.count) videos")) { [weak self] in
+                self?.close()
+                FileJobs.runAsync(videos, label: L("Video küçültülüyor", "Making the video smaller"), work: { try await FileJobs.fitVideo($0, under: limit, progress: $1) })
+            }
+            if let index = sections.firstIndex(where: { $0.id == "ft-fit" }) {
+                sections[index].items.append(row)
+            } else {
+                sections.append(LauncherSection(id: "ft-fit", title: L("Dosya boyutu", "File size"), items: [row]))
+            }
+        }
+        // A hash pasted: does the file match it?
+        if let expected = FileHash.expected(query) {
+            sections.append(LauncherSection(id: "ft-check", title: L("Doğrula", "Check"), items: [hashCheckRow(selection.all, expected, from: L("yazdığın", "the one typed"))]))
+        }
         // A size typed: resize the pictures to it.
         if !selection.images.isEmpty, let size = ImageTools.Resize.parse(query) {
             sections.append(LauncherSection(id: "ft-size", title: L("Boyut", "Size"), items: [resizeRow(selection.images, size)]))
@@ -130,6 +151,12 @@ extension LauncherModel {
             let rows = matching(imageRows(selection))
             if !rows.isEmpty { sections.append(LauncherSection(id: "ft-image", title: L("Görsel", "Picture"), items: rows)) }
         }
+        if !selection.videos.isEmpty {
+            let rows = matching(videoRows(selection.videos))
+            if !rows.isEmpty { sections.append(LauncherSection(id: "ft-video", title: "Video", items: rows)) }
+        }
+        let fileRows = matching(fileRows(selection.all, query: query))
+        if !fileRows.isEmpty { sections.append(LauncherSection(id: "ft-file", title: L("Dosya", "File"), items: fileRows)) }
         if sections.isEmpty {
             sections.append(LauncherSection(id: "ft-none", title: selection.title, items: [
                 LauncherItem(id: "ft:none", icon: .symbol("questionmark.circle"), title: L("Bu adla bir araç yok", "No tool by that name"),
@@ -431,6 +458,11 @@ extension LauncherModel {
             self?.close()
             FileJobs.copyText(images, read: ImageTools.recognizeText)
         }, "ocr text read metin oku yazı"))
+        rows.append((row("qr", "qrcode.viewfinder", L("QR kodunu oku", "Read the QR code"),
+                         L("içindekini kopyalar · 2FA kurulumuysa kodu verir", "copies what it holds · gives the code for a 2FA setup")) { [weak self] in
+            self?.close()
+            FileJobs.readCodes(images[0])
+        }, "qr barcode code scan 2fa otp barkod tara kod oku"))
         if images.count == 1 {
             rows.append((row("colors", "paintpalette", L("Renklerini kopyala", "Copy its colours"),
                              L("en çok kullanılan 6 renk, hex olarak", "the 6 most used colours, as hex")) { [weak self] in
@@ -445,6 +477,74 @@ extension LauncherModel {
         }
         if images.count == 1, let toPDF { rows.append(toPDF) }
         return rows
+    }
+
+    private func videoRows(_ videos: [URL]) -> [(LauncherItem, String)] {
+        let total = videos.map(FileTools.size).reduce(0, +)
+        let names = count(videos, one: "", many: { L("\($0) video", "\($0) videos") })
+        var rows: [(LauncherItem, String)] = []
+        rows.append((row("vid-compress", "arrow.down.right.and.arrow.up.left", L("Küçült", "Make smaller"),
+                         L("MP4, her yerde açılır · en çok 1080p · \(FileTools.bytes(total))",
+                           "MP4, opens everywhere · 1080p at most · \(FileTools.bytes(total))")) { [weak self] in
+            self?.close()
+            FileJobs.runAsync(videos, label: L("Video küçültülüyor", "Making the video smaller"), work: FileJobs.compressVideo)
+        }, "compress smaller shrink mp4 küçült sıkıştır"))
+        rows.append((row("vid-size-hint", "arrow.down.to.line", L("Belli bir boyutun altına indir", "Get it under a size"),
+                         L("yaz: 25mb, 10mb · e-posta, Discord, WhatsApp için", "type: 25mb, 10mb · for e-mail, Discord, WhatsApp")) {
+            Monitor.panelActions.flash(L("Boyutu yaz: 25mb", "Type the size: 25mb"))
+        }, "size limit mb boyut sınır discord whatsapp mail"))
+        rows.append((row("vid-gif", "photo.stack", L("GIF yap", "Make a GIF"),
+                         L("döngülü, en çok ilk 30 saniye", "looping, the first 30 seconds at most")) { [weak self] in
+            self?.close()
+            FileJobs.runAsync(videos, label: L("GIF yapılıyor", "Making the GIF"), work: FileJobs.videoGIF)
+        }, "gif animation animasyon hareketli"))
+        rows.append((row("vid-audio", "waveform", L("Sesini ayır", "Save its sound"), L("M4A olarak · \(names)", "as M4A · \(names)")) { [weak self] in
+            self?.close()
+            FileJobs.runAsync(videos, label: L("Ses ayrılıyor", "Saving the sound"), work: FileJobs.videoAudio)
+        }, "audio sound extract m4a mp3 music ses müzik ayır çıkar"))
+        rows.append((row("vid-mute", "speaker.slash", L("Sesini kaldır", "Remove its sound"),
+                         L("görüntü olduğu gibi kalır", "the picture stays as it is")) { [weak self] in
+            self?.close()
+            FileJobs.runAsync(videos, label: L("Ses kaldırılıyor", "Removing the sound"), work: FileJobs.muteVideo)
+        }, "mute silent remove audio sessiz sesi kaldır sil"))
+        return rows
+    }
+
+    /// Every file: its fingerprint, to check a download against the one its site shows.
+    private func fileRows(_ files: [URL], query: String) -> [(LauncherItem, String)] {
+        var rows: [(LauncherItem, String)] = []
+        // A hash copied from a website: offer the check first.
+        if let copied = NSPasteboard.general.string(forType: .string), copied.count < 300, let expected = FileHash.expected(copied) {
+            rows.append((hashCheckRow(files, expected, from: L("panodaki", "the copied one")), "hash check verify checksum doğrula karşılaştır"))
+        }
+        rows.append((row("sha256", "number", L("SHA-256'yı kopyala", "Copy the SHA-256"),
+                         files.count == 1 ? L("dosyanın parmak izi · indirilen dosyayı doğrulamak için hash'i yapıştır",
+                                              "the file's fingerprint · paste a hash to check a download")
+                             : L("\(files.count) dosya, her biri bir satır", "\(files.count) files, one line each")) { [weak self] in
+            self?.close()
+            FileJobs.copyHash(files, .sha256)
+        }, "hash checksum sha256 sha-256 fingerprint verify parmak izi doğrula"))
+        // The older kinds only when asked for by name.
+        if !query.isEmpty {
+            for kind in [DevUtils.HashKind.md5, .sha1, .sha512] {
+                let name = kind == .md5 ? "MD5" : kind == .sha1 ? "SHA-1" : "SHA-512"
+                rows.append((row("hash-\(kind.rawValue)", "number", L("\(name) kopyala", "Copy the \(name)"), nil) { [weak self] in
+                    self?.close()
+                    FileJobs.copyHash(files, kind)
+                }, "hash checksum \(kind.rawValue) \(name)"))
+            }
+        }
+        return rows
+    }
+
+    private func hashCheckRow(_ files: [URL], _ expected: (kind: DevUtils.HashKind, hex: String), from: String) -> LauncherItem {
+        let name = expected.kind.rawValue.uppercased().replacingOccurrences(of: "SHA", with: "SHA-")
+        return row("hash-check", "checkmark.shield", L("\(from.prefix(1).uppercased() + from.dropFirst()) \(name) ile karşılaştır",
+                                                       "Check against \(from) \(name)"),
+                   "\(expected.hex.prefix(12))…\(expected.hex.suffix(6)) · " + (files.count == 1 ? files[0].lastPathComponent : L("\(files.count) dosya", "\(files.count) files"))) { [weak self] in
+            self?.close()
+            FileJobs.checkHash(files, expected)
+        }
     }
 
     private func resizeRow(_ images: [URL], _ size: ImageTools.Resize) -> LauncherItem {
@@ -470,7 +570,10 @@ extension LauncherModel {
 
     func fileToolAction(for url: URL, group: String) -> LauncherAction? {
         guard !FileTools.Selection([url]).isEmpty else { return nil }
-        return LauncherAction(id: "fileTools", title: url.pathExtension.lowercased() == "pdf" ? L("PDF araçları…", "PDF tools…") : L("Görsel araçları…", "Picture tools…"),
+        let title = url.pathExtension.lowercased() == "pdf" ? L("PDF araçları…", "PDF tools…")
+            : ImageTools.isImage(url) ? L("Görsel araçları…", "Picture tools…")
+            : VideoTools.isVideo(url) ? L("Video araçları…", "Video tools…") : L("Dosya araçları…", "File tools…")
+        return LauncherAction(id: "fileTools", title: title,
                               symbol: "wand.and.stars", group: group) { [weak self] in
             self?.paletteOpen = false
             self?.enterArgument(.files([url]))
@@ -552,6 +655,40 @@ enum FileJobs {
                     return Result { try work(input) }
                 }
             }.value
+            finish(results, started: started, label: label)
+        }
+    }
+
+    /// Jobs still running, so a late progress line doesn't cover the result.
+    private static var running = Set<UUID>()
+
+    /// For slow work that reports how far it got (videos): "Making the video smaller… 42%" in the menu bar.
+    static func runAsync(_ inputs: [URL], label: String,
+                         work: @escaping @Sendable (URL, @escaping @Sendable (Double) -> Void) async throws -> Made) {
+        Monitor.panelActions.flash(label + "…")
+        let started = Date()
+        let job = UUID()
+        running.insert(job)
+        Task {
+            var results: [Result<Made, Error>] = []
+            for (number, input) in inputs.enumerated() {
+                let title = inputs.count > 1 ? "\(label) \(number + 1)/\(inputs.count)" : label
+                let result = await Task.detached(priority: .userInitiated) { () -> Result<Made, Error> in
+                    do {
+                        return .success(try await work(input) { fraction in
+                            let percent = Int(fraction * 100)
+                            Task { @MainActor in
+                                guard running.contains(job) else { return }
+                                Monitor.panelActions.flash(L("\(title)… %\(percent)", "\(title)… \(percent)%"))
+                            }
+                        })
+                    } catch {
+                        return .failure(error)
+                    }
+                }.value
+                results.append(result)
+            }
+            running.remove(job)
             finish(results, started: started, label: label)
         }
     }
@@ -783,6 +920,33 @@ enum FileJobs {
         return Made(outputs: [output], note: L("Filigran eklendi", "Watermark added"))
     }
 
+    /// What the QR code holds, copied; for a 2FA setup link, the code for now instead (the key isn't kept).
+    static func readCodes(_ input: URL) {
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { Result { try ImageTools.readCodes(input) } }.value
+            switch result {
+            case .success(let codes):
+                guard let first = codes.first else {
+                    Monitor.panelActions.flash(FileToolError.noCodes.localizedDescription)
+                    return
+                }
+                if let otp = TOTP.parse(first), first.lowercased().hasPrefix("otpauth://") {
+                    let code = otp.code()
+                    ClipboardHistory.shared.writeOwn(code)
+                    let who = otp.issuer ?? otp.account ?? "2FA"
+                    Monitor.panelActions.flash(L("\(who) kodu kopyalandı: \(TOTP.spaced(code)) · \(otp.secondsLeft()) sn",
+                                                 "\(who) code copied: \(TOTP.spaced(code)) · \(otp.secondsLeft()) s"))
+                } else {
+                    ClipboardHistory.shared.writeOwn(codes.joined(separator: "\n"))
+                    let shown = first.count > 60 ? String(first.prefix(60)) + "…" : first
+                    Monitor.panelActions.flash(L("Kopyalandı: \(shown)", "Copied: \(shown)"))
+                }
+            case .failure(let error):
+                Monitor.panelActions.flash(error.localizedDescription)
+            }
+        }
+    }
+
     /// The pictures joined into one, next to the first.
     static func join(_ inputs: [URL], _ layout: ImageTools.Layout) {
         guard let first = inputs.first else { return }
@@ -798,6 +962,89 @@ enum FileJobs {
                 }
             }.value
             finish([result], started: started, label: L("Birleştir", "Join"))
+        }
+    }
+
+    // MARK: Videos
+
+    nonisolated static func compressVideo(_ input: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> Made {
+        let output = FileTools.output(for: input, note: L("küçük", "smaller"), ext: "mp4")
+        let made = try await VideoTools.compress(input, output: output, progress: progress)
+        return Made(outputs: [output], note: FileTools.saving(before: made.before, after: made.after))
+    }
+
+    nonisolated static func fitVideo(_ input: URL, under limit: Int64, progress: @escaping @Sendable (Double) -> Void) async throws -> Made {
+        let output = FileTools.output(for: input, note: FileTools.bytes(limit), ext: "mp4")
+        let made = try await VideoTools.fit(input, under: limit, output: output, progress: progress)
+        return Made(outputs: [output], note: FileTools.saving(before: made.before, after: made.after))
+    }
+
+    nonisolated static func videoGIF(_ input: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> Made {
+        let output = FileTools.output(for: input, note: nil, ext: "gif")
+        let made = try await VideoTools.gif(input, output: output, progress: progress)
+        let seconds = Int(made.seconds.rounded())
+        return Made(outputs: [output], note: L("GIF hazır · \(seconds) sn · \(FileTools.bytes(FileTools.size(output)))",
+                                                "GIF ready · \(seconds) s · \(FileTools.bytes(FileTools.size(output)))")
+            + (made.cut ? L(" · ilk 30 saniye", " · the first 30 seconds") : ""))
+    }
+
+    nonisolated static func videoAudio(_ input: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> Made {
+        let output = FileTools.output(for: input, note: nil, ext: "m4a")
+        try await VideoTools.extractAudio(input, output: output)
+        return Made(outputs: [output], note: L("Ses ayrıldı · \(FileTools.bytes(FileTools.size(output)))", "Sound saved · \(FileTools.bytes(FileTools.size(output)))"))
+    }
+
+    nonisolated static func muteVideo(_ input: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> Made {
+        let ext = ["mp4", "m4v"].contains(input.pathExtension.lowercased()) ? "mp4" : "mov"
+        let output = FileTools.output(for: input, note: L("sessiz", "no sound"), ext: ext)
+        try await VideoTools.removeAudio(input, output: output)
+        return Made(outputs: [output], note: L("Ses kaldırıldı", "Sound removed"))
+    }
+
+    // MARK: Fingerprints
+
+    /// One file's hash, or "hash  name" lines for several, copied.
+    static func copyHash(_ inputs: [URL], _ kind: DevUtils.HashKind) {
+        let name = kind == .md5 ? "MD5" : kind == .sha1 ? "SHA-1" : kind == .sha256 ? "SHA-256" : "SHA-512"
+        Monitor.panelActions.flash(L("\(name) hesaplanıyor…", "Working out the \(name)…"))
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try inputs.map { (name: $0.lastPathComponent, hash: try FileHash.of($0, kind)) } }
+            }.value
+            switch result {
+            case .success(let hashes):
+                ClipboardHistory.shared.writeOwn(hashes.count == 1 ? hashes[0].hash : FileHash.listing(hashes))
+                Monitor.panelActions.flash(hashes.count == 1 ? L("\(name) kopyalandı: \(hashes[0].hash.prefix(16))…", "\(name) copied: \(hashes[0].hash.prefix(16))…")
+                                                             : L("\(hashes.count) dosyanın \(name)'sı kopyalandı", "\(name) of \(hashes.count) files copied"))
+            case .failure(let error):
+                Monitor.panelActions.flash(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Says whether a file's hash is the expected one; with several files, which one is.
+    static func checkHash(_ inputs: [URL], _ expected: (kind: DevUtils.HashKind, hex: String)) {
+        Monitor.panelActions.flash(L("Karşılaştırılıyor…", "Checking…"))
+        let started = Date()
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try inputs.first { try FileHash.of($0, expected.kind) == expected.hex } }
+            }.value
+            let message: String
+            switch result {
+            case .success(let match?):
+                message = inputs.count == 1 ? L("Eşleşiyor: dosya sağlam", "It matches: the file is intact")
+                    : L("\(match.lastPathComponent) eşleşiyor", "\(match.lastPathComponent) matches")
+            case .success(nil):
+                message = inputs.count == 1 ? L("Eşleşmiyor! Dosya farklı ya da bozuk", "It doesn't match! The file is different or damaged")
+                    : L("Hiçbiri eşleşmiyor", "None of them match")
+            case .failure(let error):
+                message = error.localizedDescription
+            }
+            Monitor.panelActions.flash(message)
+            if Date().timeIntervalSince(started) > 5 {
+                Notifier.shared.post(id: "filetools-\(UUID().uuidString)", title: L("Hash karşılaştırma", "Hash check"), body: message, sound: false)
+            }
         }
     }
 

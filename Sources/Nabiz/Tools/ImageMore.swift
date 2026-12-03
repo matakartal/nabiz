@@ -365,6 +365,16 @@ extension ImageTools {
     /// Every face in the picture turned into big blocks (which, unlike a blur, can't be sharpened back). Location
     /// and camera details are left out. Returns how many faces there were; throws `noFaces` when there's none.
     @discardableResult
+    /// What the QR codes and barcodes in the picture hold, top one first.
+    static func readCodes(_ input: URL) throws -> [String] {
+        let image = try load(input)
+        let request = VNDetectBarcodesRequest()
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        let found = (request.results ?? []).sorted { $0.boundingBox.maxY > $1.boundingBox.maxY }.compactMap(\.payloadStringValue)
+        var seen = Set<String>()
+        return found.filter { seen.insert($0).inserted }
+    }
+
     static func hideFaces(_ input: URL, output: URL) throws -> Int {
         let image = try load(input)
         let request = VNDetectFaceRectanglesRequest()

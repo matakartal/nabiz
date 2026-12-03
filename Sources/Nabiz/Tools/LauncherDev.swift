@@ -116,6 +116,7 @@ extension LauncherModel {
             }
             sections.append(LauncherSection(id: "base64", title: "Base64", items: items))
         }
+        sections += twoFactorSections(query, head: Fuzzy.fold(head), rest: rest)
         sections += textToolSections(query)
         sections += fileEntrySections(query)
         // A web link after "url" is taken apart instead (see textToolSections).
@@ -126,6 +127,44 @@ extension LauncherModel {
             if !items.isEmpty { sections.append(LauncherSection(id: "url", title: "URL", items: items)) }
         }
         return sections
+    }
+
+    /// "2fa KEY", "otp KEY", an `otpauth://` link, or "2fa" alone with a key copied: the code for now.
+    private func twoFactorSections(_ query: String, head: String, rest: String) -> [LauncherSection] {
+        let heads = ["2fa", "otp", "totp", "mfa", "dogrulama", "dogrulama kodu"]
+        let whole = Fuzzy.fold(query.trimmingCharacters(in: .whitespaces))
+        var source: String?
+        if query.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("otpauth://") {
+            source = query
+        } else if heads.contains(head), !rest.isEmpty {
+            source = rest
+        } else if heads.contains(whole) {
+            source = NSPasteboard.general.string(forType: .string).flatMap { $0.count < 600 ? $0 : nil }
+        } else {
+            return []
+        }
+        let title = L("2FA kodu", "2FA code")
+        guard let source, let otp = TOTP.parse(source) else {
+            return [LauncherSection(id: "2fa", title: title, items: [
+                LauncherItem(id: "dev:2fa-how", icon: .symbol("lock.shield"), title: L("Kurulum anahtarını yaz", "Type the setup key"),
+                             subtitle: L("“2fa JBSW Y3DP…” ya da otpauth:// bağlantısı · QR kodu için görseli Nabız ile düzenle → QR kodunu oku",
+                                         "“2fa JBSW Y3DP…” or an otpauth:// link · for a QR code, edit its picture with Nabız → Read the QR code"),
+                             primaryTitle: L("Tamam", "OK"), primary: {}, remember: false),
+            ])]
+        }
+        var item = copyItem("2fa", "lock.shield", TOTP.spaced(otp.code()))
+        let who = [otp.issuer, otp.account].compactMap { $0 }.joined(separator: " · ")
+        let left = L("\(otp.secondsLeft()) sn sonra değişir", "changes in \(otp.secondsLeft()) s")
+        item.subtitle = who.isEmpty ? left : "\(who) · \(left)"
+        // Worked out again when chosen: the one shown may have changed by then.
+        item.primary = { [weak self] in
+            let code = otp.code()
+            ClipboardHistory.shared.writeOwn(code)
+            self?.close()
+            Monitor.panelActions.flash(L("Kod kopyalandı: \(TOTP.spaced(code)) · \(otp.secondsLeft()) sn", "Code copied: \(TOTP.spaced(code)) · \(otp.secondsLeft()) s"))
+        }
+        if item.secondary != nil { item.secondary = { [weak self] in self?.paste(text: otp.code()) } }
+        return [LauncherSection(id: "2fa", title: title, items: [item])]
     }
 
     // MARK: Rows

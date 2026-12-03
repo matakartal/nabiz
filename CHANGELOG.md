@@ -30,6 +30,16 @@
   that can't be undone), copy its main colours as hex, add a slanted watermark over the whole picture
   (`watermark DRAFT`), or open it in the screenshot editor to crop, draw and black out. Pictures open there from
   Finder's "Open With → Nabız" too.
+- **Video tools:** Edit with Nabız on a video: **Make smaller** (an MP4 that opens everywhere, full HD at most; a
+  400 MB screen recording came out at 31 MB looking the same), type `25mb` to get it under a size for e-mail,
+  Discord or WhatsApp (the picture gets smaller only when needed), **Make a GIF** (looping, the first 30 seconds at
+  most), save its sound as M4A, or remove the sound without touching the picture. The menu bar shows how far along it
+  is.
+- **Check a download:** every file now has **Copy the SHA-256** (MD5, SHA-1 and SHA-512 when typed). Paste or copy the
+  hash a website gives and the tools say whether the file matches it.
+- **2FA codes:** type `2fa` and a site's setup key (or paste its `otpauth://` link, or type `2fa` with the key
+  copied) for the code of the moment. **Read the QR code** in the picture tools copies what a QR code holds, and the
+  code itself for a 2FA setup. The key is used and forgotten, never kept.
 - **Arrange PDF pages:** a window with every page as a picture: drag to reorder (several at once), rotate or delete
   only the pages you pick, duplicate, drop in more PDFs or pictures, undo, then save as a new PDF or save only the
   selected pages. Asks before closing with changes.

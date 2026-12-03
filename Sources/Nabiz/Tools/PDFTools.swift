@@ -20,6 +20,11 @@ enum FileToolError: LocalizedError, Equatable {
     case cantWrite(String)
     case noFaces
     case noColors
+    case noVideo
+    case noCodes
+    case noAudio
+    /// The size asked for is too small for this long a video; the smallest that works.
+    case limitTooSmall(String)
 
     var errorDescription: String? {
         switch self {
@@ -38,6 +43,11 @@ enum FileToolError: LocalizedError, Equatable {
         case .cantWrite(let name): L("\(name) kaydedilemedi", "Couldn't save \(name)")
         case .noFaces: L("Yüz bulunamadı", "No faces found")
         case .noColors: L("Renk bulunamadı; görsel tamamen saydam", "No colours found; the picture is all see-through")
+        case .noVideo: L("İçinde görüntü yok", "There's no picture in it")
+        case .noCodes: L("QR kodu ya da barkod bulunamadı", "No QR code or barcode found")
+        case .noAudio: L("İçinde ses yok", "There's no sound in it")
+        case .limitTooSmall(let least): L("Bu uzunlukta bir video için çok küçük; en az \(least) olabilir",
+                                          "Too small for a video this long; it can be \(least) at the least")
         }
     }
 }

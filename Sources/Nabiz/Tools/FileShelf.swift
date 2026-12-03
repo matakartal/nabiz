@@ -168,7 +168,7 @@ private struct FileShelfView: View {
                         Button(L("Kopyala", "Copy")) { shelf.copy() }
                         Button(L("Finder'da göster", "Show in Finder")) { shelf.reveal() }
                         if !FileTools.Selection(shelf.files).isEmpty {
-                            Button(L("PDF ve görsel araçları…", "PDF and picture tools…")) { LauncherModel.openFileTools(shelf.files) }
+                            Button(L("Dosya araçları…", "File tools…")) { LauncherModel.openFileTools(shelf.files) }
                         }
                         Divider()
                         Button(L("Rafı boşalt", "Empty the shelf")) { shelf.clear() }

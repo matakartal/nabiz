@@ -8,6 +8,8 @@ enum FileTools {
     struct Selection: Equatable {
         let pdfs: [URL]
         let images: [URL]
+        let videos: [URL]
+        /// Every file, of any kind: each one can at least be checked (SHA-256).
         let all: [URL]
 
         init(_ urls: [URL]) {
@@ -19,7 +21,8 @@ enum FileTools {
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
             pdfs = files.filter { $0.pathExtension.lowercased() == "pdf" }
             images = files.filter(ImageTools.isImage)
-            all = files.filter { $0.pathExtension.lowercased() == "pdf" || ImageTools.isImage($0) }
+            videos = files.filter(VideoTools.isVideo)
+            all = files
         }
 
         var isEmpty: Bool { all.isEmpty }
