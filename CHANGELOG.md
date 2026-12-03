@@ -2,6 +2,12 @@
 
 ## 1.19.0
 
+- **Edit a PDF:** "Edit the PDF…" (first in the PDF tools) opens it to change: click a line of its own text and
+  retype it (in a matching font; the old words are taken out of the page, so they can't be found or copied any
+  more), add text, highlight, underline, strike out, draw, add rectangles, ovals, arrows and notes, place a picture or
+  your signature (drawn once, kept for next time), black out areas for good, and fill in forms. Everything can be
+  moved, resized, deleted and undone; it saves a new PDF next to the original, and highlights, drawings and notes
+  stay changeable in Preview.
 - **Text tools in the launcher:** type `json` to check the copied JSON (it says the line and column where it breaks),
   format it, make it one line, flatten it or get a TypeScript type; `json $.user.name` picks one value out. `regex`
   tests a pattern on the copied text with its matches and groups, and `regex s/old/new/g` replaces. A pasted link

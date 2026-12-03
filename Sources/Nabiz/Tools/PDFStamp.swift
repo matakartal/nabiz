@@ -67,10 +67,13 @@ extension PDFTools {
             context.endPDFPage()
         }
         context.closePDF()
+        try rebuild(output, like: document) { _, old in draw == .content ? old.annotations : [] }
+    }
 
-        // The new pages keep the old ones' turn, crop, notes, links and form fields, and the bookmarks come along.
-        // Read whole into memory (it is written over below), and moved into a fresh document: PDFKit doesn't save
-        // bookmarks given to a document it read from a file.
+    /// The pages just drawn to `output` get back the old ones' turn, crop, notes, links and form fields (those
+    /// `annotations` gives for each page), and the bookmarks come along. Read whole into memory (it is written over),
+    /// and moved into a fresh document: PDFKit doesn't save bookmarks given to a document it read from a file.
+    static func rebuild(_ output: URL, like document: PDFDocument, annotations: (Int, PDFPage) -> [PDFAnnotation]) throws {
         guard let data = try? Data(contentsOf: output), let drawn = PDFDocument(data: data) else { throw FileToolError.cantWrite(output.lastPathComponent) }
         let made = PDFDocument()
         for index in 0..<drawn.pageCount {
@@ -80,18 +83,16 @@ extension PDFTools {
             guard let old = document.page(at: index), let new = made.page(at: index) else { continue }
             new.rotation = old.rotation
             new.setBounds(old.bounds(for: .cropBox), for: .cropBox)
-            if draw == .content {
-                for annotation in old.annotations {
-                    guard let copy = annotation.copy() as? PDFAnnotation else { continue }
-                    // A copy loses where a link goes: a web address is set again, a jump inside the PDF is pointed at
-                    // the same page of the new one.
-                    if let url = annotation.url ?? (annotation.action as? PDFActionURL)?.url { copy.url = url }
-                    if let goTo = annotation.action as? PDFActionGoTo, let page = goTo.destination.page,
-                       let target = made.page(at: document.index(for: page)) {
-                        copy.action = PDFActionGoTo(destination: PDFDestination(page: target, at: goTo.destination.point))
-                    }
-                    new.addAnnotation(copy)
+            for annotation in annotations(index, old) {
+                guard let copy = annotation.copy() as? PDFAnnotation else { continue }
+                // A copy loses where a link goes: a web address is set again, a jump inside the PDF is pointed at
+                // the same page of the new one.
+                if let url = annotation.url ?? (annotation.action as? PDFActionURL)?.url { copy.url = url }
+                if let goTo = annotation.action as? PDFActionGoTo, let page = goTo.destination.page,
+                   let target = made.page(at: document.index(for: page)) {
+                    copy.action = PDFActionGoTo(destination: PDFDestination(page: target, at: goTo.destination.point))
                 }
+                new.addAnnotation(copy)
             }
         }
         if let outline = document.outlineRoot, outline.numberOfChildren > 0 {
@@ -101,6 +102,21 @@ extension PDFTools {
         }
         if let attributes = document.documentAttributes { made.documentAttributes = attributes }
         guard made.write(to: output) else { throw FileToolError.cantWrite(output.lastPathComponent) }
+    }
+
+    /// Text nobody sees, stretched over `rect` (page coordinates): it can be found, selected and copied there.
+    static func drawInvisible(_ text: String, in rect: CGRect, context: CGContext) {
+        guard rect.height > 1, rect.width > 1, !text.isEmpty else { return }
+        let words = line(text, size: rect.height * 0.85, color: CGColor(gray: 0, alpha: 1))
+        let width = max(1, CTLineGetTypographicBounds(words, nil, nil, nil))
+        context.saveGState()
+        context.setTextDrawingMode(.invisible)
+        context.textMatrix = .identity
+        context.translateBy(x: rect.minX, y: rect.minY + rect.height * 0.15)
+        context.scaleBy(x: rect.width / width, y: 1)
+        context.textPosition = .zero
+        CTLineDraw(words, context)
+        context.restoreGState()
     }
 
     /// The page's visible rectangle in its own coordinates, and which way is up on screen.
@@ -125,7 +141,7 @@ extension PDFTools {
         }
     }
 
-    private static func line(_ text: String, size: CGFloat, color: CGColor, weight: NSFont.Weight = .regular) -> CTLine {
+    static func line(_ text: String, size: CGFloat, color: CGColor, weight: NSFont.Weight = .regular) -> CTLine {
         // CoreText's own colour key: AppKit's would be ignored when the line is drawn straight into a CGContext.
         let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: size, weight: weight),
                                                          NSAttributedString.Key(kCTForegroundColorAttributeName as String): color]
@@ -195,20 +211,9 @@ extension PDFTools {
             guard let lines = found[index] else { return }
             context.saveGState()
             let page = upright(context, box: box, rotation: rotations[index])
-            context.setTextDrawingMode(.invisible)
             for found in lines {
-                let item = Found(text: found.text, rect: CGRect(x: page.minX + found.rect.minX * page.width, y: page.minY + found.rect.minY * page.height,
-                                                                width: found.rect.width * page.width, height: found.rect.height * page.height))
-                guard item.rect.height > 1, item.rect.width > 1 else { continue }
-                // Each line stretched to exactly cover the words it was read from, so a selection matches the picture.
-                let text = line(item.text, size: item.rect.height * 0.85, color: CGColor(gray: 0, alpha: 1))
-                let width = max(1, CTLineGetTypographicBounds(text, nil, nil, nil))
-                context.saveGState()
-                context.translateBy(x: item.rect.minX, y: item.rect.minY + item.rect.height * 0.15)
-                context.scaleBy(x: item.rect.width / width, y: 1)
-                context.textPosition = .zero
-                CTLineDraw(text, context)
-                context.restoreGState()
+                drawInvisible(found.text, in: CGRect(x: page.minX + found.rect.minX * page.width, y: page.minY + found.rect.minY * page.height,
+                                                     width: found.rect.width * page.width, height: found.rect.height * page.height), context: context)
             }
             context.restoreGState()
         }

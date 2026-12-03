@@ -143,6 +143,11 @@ extension LauncherModel {
         guard !open.isEmpty else { return rows }
         let pages = open.compactMap { FileFacts.pdf($0)?.pages }.reduce(0, +)
 
+        rows.append((row("edit", "pencil.and.outline", L("PDF'i düzenle…", "Edit the PDF…"),
+                         L("metni değiştir, yaz, vurgula, çiz, imzala, karart", "change the text, write, highlight, draw, sign, black out")) { [weak self] in
+            self?.close()
+            for url in open.filter({ !locked.contains($0) }).prefix(4) { PDFEditor.show(url) }
+        }, "edit editor change text write sign signature draw highlight redact düzenle değiştir yaz imza çiz vurgula karart"))
         rows.append((row("organize", "square.grid.3x3", L("Sayfaları düzenle…", "Arrange the pages…"),
                          L("\(pages) sayfa: sürükle, döndür, sil, ayır", "\(pages) pages: drag, rotate, delete, pick")) { [weak self] in
             self?.close()
