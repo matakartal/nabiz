@@ -5,28 +5,51 @@ import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Laid out like the screenshot editor: the tools along the top bar (level with the window buttons), the pages in
+/// the middle, the current tool's colour and size along the bottom.
 struct EditorView: View {
     @Bindable var model: EditorModel
     let save: () -> Void
+    let saveAs: () -> Void
     @State private var signing = false
     @AppStorage("editorThumbnails") private var thumbnails = true
+    @AppStorage("panelStyle") private var style = "material"
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            bar
-            Rectangle().fill(Theme.hairline).frame(height: 1)
-            HStack(spacing: 0) {
-                if thumbnails {
-                    HostedView(view: model.thumbnails).frame(width: 116)
-                    Rectangle().fill(Theme.hairline).frame(width: 1)
+        GeometryReader { geometry in
+            let bar = max(geometry.safeAreaInsets.top, 38)
+            VStack(spacing: 0) {
+                topBar.frame(height: bar)
+                Rectangle().fill(Theme.hairline).frame(height: 1)
+                HStack(spacing: 0) {
+                    if thumbnails {
+                        HostedView(view: model.thumbnails).frame(width: 116)
+                        Rectangle().fill(Theme.hairline).frame(width: 1)
+                    }
+                    ZStack(alignment: .top) {
+                        HostedView(view: model.canvas)
+                            .background(style == "opaque" ? Theme.track : Theme.track.opacity(0.6))
+                        if let toast = model.toast {
+                            Text(verbatim: toast)
+                                .font(Theme.smallStrong)
+                                .foregroundStyle(Theme.text)
+                                .padding(.horizontal, Theme.Spacing.m)
+                                .padding(.vertical, Theme.Spacing.xs + 2)
+                                .background(MenuMaterial(blending: .withinWindow).clipShape(Capsule()))
+                                .overlay(Capsule().strokeBorder(Theme.hairline))
+                                .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+                                .padding(.top, Theme.Spacing.m)
+                                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                        }
+                    }
+                    .animation(reduceMotion ? nil : .spring(duration: 0.3), value: model.toast)
                 }
-                HostedView(view: model.canvas)
+                Rectangle().fill(Theme.hairline).frame(height: 1)
+                bottomBar.frame(height: 44)
             }
-            Rectangle().fill(Theme.hairline).frame(height: 1)
-            footer
+            .ignoresSafeArea(.container, edges: .top)
         }
-        // The bar sits in the title bar, next to the window buttons; the window itself is see-through.
-        .ignoresSafeArea(.container, edges: .top)
         .background(MenuMaterial().ignoresSafeArea())
         .appearanceRoot(opaqueFill: Theme.surface)
         .background(shortcuts)
@@ -39,93 +62,122 @@ struct EditorView: View {
         }
     }
 
-    private var bar: some View {
-        HStack(spacing: BarButton.spacing) {
+    // MARK: Top bar
+
+    private var topBar: some View {
+        HStack(spacing: 2) { // nabiz-ui: ignore — the screenshot editor's own spacing, so both bars match
             Color.clear.frame(width: WindowChrome.trafficLights)
-            BarButton(symbol: "sidebar.left", help: L("Sayfalar", "Pages"), active: thumbnails) { thumbnails.toggle() }
-            Text(verbatim: model.title).font(Theme.bodyStrong).lineLimit(1).truncationMode(.middle)
-                .padding(.leading, Theme.Spacing.xs)
-            Spacer(minLength: Theme.Spacing.m)
+            ShotToolButton(symbol: "sidebar.left", help: L("Sayfalar\nSoldaki sayfa listesini aç ya da kapat; bir sayfaya tıklayınca oraya gider.",
+                                                          "Pages\nShow or hide the page list on the left; click a page to go there."),
+                           active: thumbnails) { thumbnails.toggle() }
+            barDivider
             ForEach(EditTool.allCases) { tool in
-                BarButton(symbol: tool.symbol, help: tool.title, active: model.tool == tool) { model.tool = tool }
-                    .background(model.tool == tool ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
-                    .accessibilityAddTraits(model.tool == tool ? .isSelected : [])
+                ShotToolButton(symbol: tool.symbol, help: tool.help, active: model.tool == tool) { model.tool = tool }
+                if tool.endsGroup { barDivider }
             }
-            separator
-            BarButton(symbol: "photo", help: L("Görsel ekle…", "Add a picture…")) { model.choosePicture() }
-            BarButton(symbol: "signature", help: L("İmza ekle…", "Add a signature…")) { signing = true }
-            separator
+            barDivider
+            ShotToolButton(symbol: "photo", help: L("Görsel ekle…\nBir resmi sayfaya koy; sonra taşı ya da köşesinden büyüt.",
+                                                   "Add a picture…\nPut an image on the page, then move it or resize it from its corner.")) { model.choosePicture() }
+            ShotToolButton(symbol: "signature", help: L("İmza ekle…\nİmzanı bir kez çiz; sonraki seferler için saklanır.",
+                                                       "Add a signature…\nDraw it once; it's kept for next time.")) { signing = true }
+            Spacer(minLength: Theme.Spacing.s)
             BarButton(symbol: "arrow.uturn.backward", help: L("Geri al  ⌘Z", "Undo  ⌘Z")) { model.performUndo() }
-                .disabled(!model.canUndo)
+                .disabled(!model.canUndo).opacity(model.canUndo ? 1 : 0.4)
             BarButton(symbol: "arrow.uturn.forward", help: L("Yinele  ⇧⌘Z", "Redo  ⇧⌘Z")) { model.performRedo() }
-                .disabled(!model.canRedo)
+                .disabled(!model.canRedo).opacity(model.canRedo ? 1 : 0.4)
+            barDivider
+            if model.output != nil {
+                BarButton(symbol: "folder", help: L("Finder'da göster\nKaydedilen dosyayı gösterir.", "Show in Finder\nShows the saved file.")) {
+                    model.revealSaved()
+                }
+            }
+            Button(action: saveAs) {
+                Text(L("Farklı kaydet…", "Save as…")).font(Theme.bodyStrong).foregroundStyle(Theme.text)
+                    .padding(.horizontal, Theme.Spacing.m).frame(height: 24)
+                    .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .help(L("Yerini ve adını seçerek kaydet  ⇧⌘S", "Pick where and under what name  ⇧⌘S"))
+            Button(action: save) {
+                Text(L("Kaydet", "Save")).font(Theme.bodyStrong).foregroundStyle(.white)
+                    .padding(.horizontal, Theme.Spacing.m).frame(height: 24)
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .help(L("Asıl dosyanın yanına yeni bir PDF olarak kaydet; asıl dosya değişmez  ⌘S",
+                    "Save as a new PDF next to the original; the original stays as it was  ⌘S"))
         }
         .padding(.trailing, Theme.Spacing.m)
-        .frame(height: 38)
     }
 
-    private var separator: some View {
-        Rectangle().fill(Theme.hairline).frame(width: 1, height: 16).padding(.horizontal, Theme.Spacing.xs)
+    private var barDivider: some View {
+        Rectangle().fill(Theme.hairline).frame(width: 1, height: 18).padding(.horizontal, Theme.Spacing.xs)
     }
 
-    private var footer: some View {
+    // MARK: Bottom bar
+
+    private var bottomBar: some View {
         HStack(spacing: Theme.Spacing.m) {
-            if let palette = model.tool.palette {
-                HStack(spacing: Theme.Spacing.xs) {
-                    ForEach(EditorModel.colors, id: \.self) { color in
-                        let picked = model.color(for: palette).isEqual(color)
-                        Button { model.setColor(color, for: palette) } label: {
-                            Circle()
-                                .fill(Color(nsColor: color)) // nabiz-ui: ignore — the pen's own colour
-                                .frame(width: 14, height: 14)
-                                .overlay(Circle().strokeBorder(picked ? Theme.text : Theme.hairline, lineWidth: picked ? 2 : 1))
-                                .frame(width: 18, height: 18)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(L("Renk", "Colour"))
-                        .accessibilityAddTraits(picked ? .isSelected : [])
+            if let palette = model.activePalette {
+                HStack(spacing: 6) { // nabiz-ui: ignore — the screenshot editor's own spacing, so both bars match
+                    ForEach(Array(EditorModel.colors.enumerated()), id: \.offset) { index, color in
+                        ShotSwatch(fill: AnyShapeStyle(Color(nsColor: color)), selected: model.color(for: palette).isEqual(color),
+                                   help: "\(ShotInk.paletteNames[index])  \(index + 1)") { model.setColor(color, for: palette) }
                     }
                 }
-            }
-            if model.tool == .addText {
-                Stepper(value: $model.fontSize, in: 6...96, step: 2) {
-                    Text(verbatim: "\(Int(model.fontSize)) pt").font(Theme.small).monospacedDigit()
+                if palette != .marker {
+                    barDivider
+                    HStack(spacing: 2) { // nabiz-ui: ignore — the screenshot editor's own spacing, so both bars match
+                        ForEach(ShotSize.allCases) { option in
+                            Button { model.setSize(option) } label: {
+                                Circle().fill(option == model.size ? Theme.accent : Theme.textMuted)
+                                    .frame(width: CGFloat(3 + option.rawValue * 3), height: CGFloat(3 + option.rawValue * 3))
+                                    .frame(width: 26, height: 24)
+                                    .background(option == model.size ? Theme.accent.opacity(0.15) : .clear,
+                                                in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(option.title + (palette == .text ? L(" yazı", " text") : L(" çizgi", " line")) + "  [ ]")
+                            .accessibilityLabel(option.title)
+                        }
+                    }
                 }
-                .controlSize(.small)
-                .fixedSize()
+                barDivider
             }
-            if [.draw, .rectangle, .oval, .arrow, .underline, .strike].contains(model.tool) {
-                Picker(L("Kalınlık", "Width"), selection: $model.lineWidth) {
-                    Text(verbatim: L("İnce", "Thin")).tag(CGFloat(1))
-                    Text(verbatim: L("Orta", "Medium")).tag(CGFloat(2))
-                    Text(verbatim: L("Kalın", "Thick")).tag(CGFloat(4))
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .fixedSize()
+            if model.selected != nil {
+                BarButton(symbol: "trash", help: L("Sil  ⌫", "Delete  ⌫")) { model.deleteSelected() }
             }
-            Text(verbatim: model.tool.hint).font(Theme.small).foregroundStyle(Theme.textMuted)
+            Text(verbatim: hint)
+                .font(Theme.small).foregroundStyle(Theme.textMuted)
                 .lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(-1)
+            Text(verbatim: L("Sayfa \(model.pageIndex + 1) / \(model.pageCount)", "Page \(model.pageIndex + 1) of \(model.pageCount)"))
+                .font(Theme.small).foregroundStyle(Theme.textMuted).monospacedDigit()
+                .fixedSize()
             HStack(spacing: 0) {
                 BarButton(symbol: "minus.magnifyingglass", help: L("Uzaklaştır  ⌘−", "Zoom out  ⌘−")) { model.zoom(by: 1 / 1.25) }
                 Button { model.fitWidth() } label: {
-                    Text(verbatim: "\(Int((model.zoom * 100).rounded()))%").font(Theme.small).monospacedDigit().frame(minWidth: 40)
+                    Text(verbatim: "\(Int((model.zoom * 100).rounded()))%").font(Theme.small).monospacedDigit()
+                        .foregroundStyle(Theme.textMuted).frame(minWidth: 40)
                 }
                 .buttonStyle(.plain)
-                .help(L("Sığdır  ⌘0", "Fit  ⌘0"))
+                .help(L("Pencereye sığdır  ⌘0", "Fit to the window  ⌘0"))
                 BarButton(symbol: "plus.magnifyingglass", help: L("Yakınlaştır  ⌘+", "Zoom in  ⌘+")) { model.zoom(by: 1.25) }
             }
-            Text(verbatim: "\(model.pageIndex + 1) / \(model.pageCount)").font(Theme.small).foregroundStyle(Theme.textMuted).monospacedDigit()
-            Button(L("Kaydet", "Save")) { save() }
-                .buttonStyle(.borderedProminent)
-                .help(L("Yeni bir PDF olarak, asıl dosyanın yanına  ⌘S", "As a new PDF next to the original  ⌘S"))
         }
         .padding(.horizontal, Theme.Spacing.l)
-        .frame(height: 44)
+    }
+
+    private var hint: String {
+        guard let selected = model.selected else { return model.tool.hint }
+        if selected is TextEditMark || selected.type == "FreeText" {
+            return L("Sürükle: taşı · çift tık: yazıyı değiştir · ⌫: sil", "Drag: move · double-click: change the text · ⌫: delete")
+        }
+        if selected.type == "Text" { return L("Çift tık: notu değiştir · sürükle: taşı · ⌫: sil", "Double-click: change the note · drag: move · ⌫: delete") }
+        return EditorCanvas.resizable(selected) ? L("Sürükle: taşı · köşeden: büyüt · oklar: kaydır · ⌫: sil", "Drag: move · corner: resize · arrows: nudge · ⌫: delete")
+            : L("Sürükle: taşı · oklar: kaydır · ⌫: sil", "Drag: move · arrows: nudge · ⌫: delete")
     }
 
     /// Keys with no button of their own.
@@ -134,6 +186,7 @@ struct EditorView: View {
             Button("") { model.performUndo() }.keyboardShortcut("z", modifiers: .command)
             Button("") { model.performRedo() }.keyboardShortcut("z", modifiers: [.command, .shift])
             Button("") { save() }.keyboardShortcut("s", modifiers: .command)
+            Button("") { saveAs() }.keyboardShortcut("s", modifiers: [.command, .shift])
             Button("") { model.zoom(by: 1.25) }.keyboardShortcut("+", modifiers: .command)
             Button("") { model.zoom(by: 1.25) }.keyboardShortcut("=", modifiers: .command)
             Button("") { model.zoom(by: 1 / 1.25) }.keyboardShortcut("-", modifiers: .command)

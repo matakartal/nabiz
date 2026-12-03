@@ -72,6 +72,51 @@ enum EditTool: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The letter that picks it (no ⌘), as in the screenshot editor where the tools are the same.
+    var key: Character {
+        switch self {
+        case .select: "v"
+        case .editText: "e"
+        case .addText: "t"
+        case .highlight: "h"
+        case .underline: "u"
+        case .strike: "s"
+        case .draw: "p"
+        case .rectangle: "r"
+        case .oval: "o"
+        case .arrow: "a"
+        case .note: "n"
+        case .redact: "b"
+        }
+    }
+
+    /// A line under the tool's name in its tooltip: what it is for.
+    var purpose: String {
+        switch self {
+        case .select: L("Bir işarete tıkla: taşı, köşesinden büyüt, ⌫ ile sil. Formları da buradan doldur.",
+                        "Click a mark to move it, resize it from its corner or delete it with ⌫. Fill in forms here too.")
+        case .editText: L("Sayfanın kendi yazısını değiştir: bir satıra tıkla, yaz, ↩. Eski yazı sayfadan gerçekten silinir.",
+                          "Change the page's own text: click a line, type, ↩. The old words really leave the page.")
+        case .addText: L("Sayfaya yeni yazı koy: bir yere tıkla ve yaz.", "Put new text on the page: click somewhere and type.")
+        case .highlight: L("Metnin üstünden sürükle: fosforlu kalemle işaretler.", "Drag over text to mark it like a highlighter.")
+        case .underline: L("Metnin üstünden sürükle: altını çizer.", "Drag over text to underline it.")
+        case .strike: L("Metnin üstünden sürükle: üstünü çizer.", "Drag over text to strike it out.")
+        case .draw: L("Elle serbestçe çiz ya da not düş.", "Draw freely, or scribble a note by hand.")
+        case .rectangle: L("Bir yeri kutu içine al · ⇧ ile kare.", "Box something in · ⇧ for a square.")
+        case .oval: L("Bir yeri daire içine al · ⇧ ile tam daire.", "Circle something · ⇧ for a round circle.")
+        case .arrow: L("Bir yeri göster · ⇧ ile düz ya da 45°.", "Point at something · ⇧ for straight or 45°.")
+        case .note: L("Yapışkan not ekle; üstüne gelince ya da çift tıklayınca okunur.", "Add a sticky note; read it by hovering or double-clicking.")
+        case .redact: L("Gizlenecek alanı siyahla kapat. Kaydedince altındaki yazı ve görseller kalıcı olarak silinir.",
+                        "Cover an area in black. When saved, the text and pictures under it are gone for good.")
+        }
+    }
+
+    /// The tooltip: name, key, and what it does.
+    var help: String { "\(title)  \(String(key).uppercased())\n\(purpose)" }
+
+    /// A thin line after it in the bar, between groups of tools.
+    var endsGroup: Bool { [.select, .addText, .strike, .arrow].contains(self) }
+
     /// What to do with it, shown at the bottom.
     var hint: String {
         switch self {
@@ -105,26 +150,23 @@ enum EditTool: String, CaseIterable, Identifiable {
 final class EditorModel {
     enum Palette { case marker, ink, text }
 
-    /// The colours to pick from: the paper's black and the usual pens.
-    static let colors: [NSColor] = [
-        NSColor(srgbRed: 0.1, green: 0.1, blue: 0.1, alpha: 1),
-        NSColor(srgbRed: 0.9, green: 0.22, blue: 0.21, alpha: 1),
-        NSColor(srgbRed: 0.16, green: 0.4, blue: 0.9, alpha: 1),
-        NSColor(srgbRed: 0.13, green: 0.65, blue: 0.35, alpha: 1),
-        NSColor(srgbRed: 1, green: 0.84, blue: 0.04, alpha: 1),
-        NSColor(srgbRed: 1, green: 0.45, blue: 0.75, alpha: 1),
-    ]
+    /// The screenshot editor's colours, so both editors pick from the same pens.
+    static var colors: [NSColor] { ShotInk.palette.map(\.nsColor) }
 
     let url: URL
     let document: PDFDocument
     var tool: EditTool = .select {
         didSet { canvas.toolChanged() }
     }
-    var markerColor = colors[4]
-    var inkColor = colors[1]
-    var textColor = colors[0]
-    var fontSize: CGFloat = 14
-    var lineWidth: CGFloat = 2
+    var markerColor = ShotInk.palette[2].nsColor
+    var inkColor = ShotInk.palette[0].nsColor
+    var textColor = ShotInk.palette[6].nsColor
+    /// Thin, medium or thick: lines and new text move together, as in the screenshot editor.
+    var size: ShotSize = .medium
+    var lineWidth: CGFloat { [1, 2, 3.5][size.rawValue - 1] }
+    var fontSize: CGFloat { [11, 14, 20][size.rawValue - 1] }
+    /// A short message over the page ("Saved"), gone after a moment.
+    private(set) var toast: String?
     private(set) var selected: PDFAnnotation?
     private(set) var edited = false
     private(set) var canUndo = false
@@ -156,6 +198,50 @@ final class EditorModel {
     }
 
     var title: String { url.deletingPathExtension().lastPathComponent }
+
+    func say(_ text: String) {
+        toast = text
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2.2))
+            if self?.toast == text { self?.toast = nil }
+        }
+    }
+
+    /// The size for the selected mark too: a line's width, a text box's letters.
+    func setSize(_ new: ShotSize) {
+        size = new
+        guard let selected, let page = selected.page else { return }
+        if selected.type == "FreeText" {
+            let font = NSFont(descriptor: (selected.font ?? .systemFont(ofSize: 14)).fontDescriptor, size: fontSize)
+            change(selected) {
+                $0.font = font
+                if let font {
+                    let width = (($0.contents ?? "") as NSString).size(withAttributes: [.font: font]).width
+                    let height = ceil(font.ascender - font.descender + font.leading) + 4
+                    $0.bounds = CGRect(x: $0.bounds.minX, y: $0.bounds.maxY - height, width: ceil(width) + 10, height: height)
+                }
+            }
+        } else if ["Square", "Circle", "Line", "Ink", "Underline", "StrikeOut"].contains(selected.type ?? "") {
+            let border = PDFBorder()
+            border.lineWidth = lineWidth
+            selected.border = border
+            canvas.annotationsChanged(on: page)
+            edited = true
+        }
+    }
+
+    /// The colour the bottom bar shows: the selected mark's kind, else the tool's.
+    var activePalette: Palette? {
+        if let type = selected?.type {
+            switch type {
+            case "Highlight": return .marker
+            case "FreeText": return .text
+            case "Square", "Circle", "Line", "Ink", "Underline", "StrikeOut": return .ink
+            default: break
+            }
+        }
+        return tool.palette
+    }
     var pageCount: Int { document.pageCount }
 
     func color(for palette: Palette) -> NSColor {
@@ -332,7 +418,7 @@ final class EditorModel {
         panel.directoryURL = url.deletingLastPathComponent()
         guard panel.runModal() == .OK, let picked = panel.url else { return }
         guard let image = try? ImageTools.load(picked, maxPixels: 2400) else {
-            Monitor.panelActions.flash(L("\(picked.lastPathComponent) açılamadı", "Couldn't open \(picked.lastPathComponent)"))
+            say(L("\(picked.lastPathComponent) açılamadı", "Couldn't open \(picked.lastPathComponent)"))
             return
         }
         place(image)
@@ -351,22 +437,45 @@ final class EditorModel {
 
     // MARK: Saving
 
-    /// Writes a new file next to the original (the same one again after the first save) and returns it.
-    func save() -> URL? {
+    /// Writes a new file next to the original (the same one again after the first save), or to `target`.
+    @discardableResult
+    func save(to target: URL? = nil) -> URL? {
         canvas.endEditing(commit: true)
-        let target = output ?? FileTools.output(for: url, note: L("düzenlenmiş", "edited"), ext: "pdf")
+        let target = target ?? output ?? FileTools.output(for: url, note: L("düzenlenmiş", "edited"), ext: "pdf")
         do {
             let leftovers = try PDFTools.saveEdited(document, original: url, to: target)
             output = target
             edited = false
-            if leftovers > 0 {
-                Monitor.panelActions.flash(L("Kaydedildi · \(leftovers) satırın eskisi yalnızca örtüldü", "Saved · \(leftovers) old lines could only be covered"))
-            }
+            say(leftovers > 0 ? L("Kaydedildi · \(leftovers) satırın eskisi yalnızca örtüldü", "Saved · \(leftovers) old lines could only be covered")
+                              : L("Kaydedildi: \(target.lastPathComponent)", "Saved: \(target.lastPathComponent)"))
             return target
         } catch {
-            Monitor.panelActions.flash(L("Kaydedilemedi: \(error.localizedDescription)", "Couldn't save: \(error.localizedDescription)"))
+            say(L("Kaydedilemedi: \(error.localizedDescription)", "Couldn't save: \(error.localizedDescription)"))
             return nil
         }
+    }
+
+    /// Asks where to save.
+    func saveAs(in window: NSWindow?) {
+        canvas.endEditing(commit: true)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.directoryURL = (output ?? url).deletingLastPathComponent()
+        panel.nameFieldStringValue = (output ?? FileTools.output(for: url, note: L("düzenlenmiş", "edited"), ext: "pdf")).lastPathComponent
+        let done: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, let picked = panel.url else { return }
+            // The original stays as it was: writing over it would read and write the same file at once.
+            if picked.standardizedFileURL == self?.url.standardizedFileURL {
+                self?.say(L("Asıl dosyanın üstüne yazılamaz; başka bir ad seç", "Can't write over the original; pick another name"))
+                return
+            }
+            self?.save(to: picked)
+        }
+        if let window { panel.beginSheetModal(for: window, completionHandler: done) } else { done(panel.runModal()) }
+    }
+
+    func revealSaved() {
+        if let output { NSWorkspace.shared.activateFileViewerSelecting([output]) }
     }
 }
 
@@ -385,14 +494,15 @@ final class EditorController: NSObject, NSWindowDelegate {
             window.makeKeyAndOrderFront(nil)
             return
         }
-        let view = EditorView(model: model) { [weak self] in self?.save() }
+        let view = EditorView(model: model, save: { [weak self] in self?.save() },
+                              saveAs: { [weak self] in self?.model.saveAs(in: self?.window) })
         let window = NSWindow(contentViewController: NSHostingController(rootView: view))
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         WindowChrome.apply(window)
         window.title = model.title
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.minSize = NSSize(width: 760, height: 480)
+        window.minSize = NSSize(width: 960, height: 520)
         let screen = (NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let size = NSSize(width: min(1180, screen.width * 0.9), height: min(880, screen.height * 0.9))
@@ -411,9 +521,7 @@ final class EditorController: NSObject, NSWindowDelegate {
     }
 
     private func save() {
-        guard let output = model.save() else { return }
-        Monitor.panelActions.flash(L("Kaydedildi: \(output.lastPathComponent)", "Saved: \(output.lastPathComponent)"))
-        NSWorkspace.shared.activateFileViewerSelecting([output])
+        model.save()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

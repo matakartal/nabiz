@@ -28,6 +28,8 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
         displayMode = .singlePageContinuous
         displaysPageBreaks = true
         pageShadowsEnabled = true
+        // Room around the pages, as the screenshot editor leaves around its image.
+        pageBreakMargins = NSEdgeInsets(top: 20, left: 28, bottom: 20, right: 28)
         backgroundColor = .clear
         overlay.canvas = self
         overlay.autoresizingMask = [.width, .height]
@@ -122,7 +124,7 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
                 return
             }
             guard let (mark, caret) = textLine(at: point, on: page) else {
-                Monitor.panelActions.flash(L("Burada değiştirilecek metin yok", "No text to change here"))
+                model.say(L("Burada değiştirilecek metin yok: bir satırın üstüne tıkla", "No text to change here: click on a line"))
                 return
             }
             page.addAnnotation(mark)
@@ -273,6 +275,21 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
             model.select(nil)
             clearSelection()
             model.tool = .select
+        case _ where event.modifierFlags.intersection([.command, .control, .option]).isEmpty && !(123...126).contains(event.keyCode):
+            // One letter picks a tool, a number a colour, [ and ] the size: as in the screenshot editor.
+            let typed = event.charactersIgnoringModifiers?.lowercased().first
+            if let typed, let tool = EditTool.allCases.first(where: { $0.key == typed }) {
+                model.tool = tool
+            } else if let typed, let digit = typed.wholeNumberValue, (1...EditorModel.colors.count).contains(digit),
+                      let palette = model.activePalette {
+                model.setColor(EditorModel.colors[digit - 1], for: palette)
+            } else if typed == "[" {
+                model.setSize(ShotSize(rawValue: max(1, model.size.rawValue - 1)) ?? .small)
+            } else if typed == "]" {
+                model.setSize(ShotSize(rawValue: min(3, model.size.rawValue + 1)) ?? .large)
+            } else {
+                super.keyDown(with: event)
+            }
         case 123, 124, 125, 126 where model.selected.map { movable($0) } == true:
             // Arrows nudge the selected mark by a point (ten with ⇧).
             guard let selected = model.selected else { return }
