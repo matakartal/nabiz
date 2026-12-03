@@ -394,6 +394,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { NSApp.activate() }
     }
 
+    /// Finder's Open With → Nabız: a PDF opens in the PDF editor (never made the default app for PDFs).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.pathExtension.lowercased() == "pdf" { PDFEditor.show(url) }
+    }
+
     /// Clicking the Dock icon with no window open opens Komuta (or the panel, by the setting).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard !flag else { return true }

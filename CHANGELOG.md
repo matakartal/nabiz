@@ -7,7 +7,10 @@
   more), add text, highlight, underline, strike out, draw, add rectangles, ovals, arrows and notes, place a picture or
   your signature (drawn once, kept for next time), black out areas for good, and fill in forms. Everything can be
   moved, resized, deleted and undone; it saves a new PDF next to the original, and highlights, drawings and notes
-  stay changeable in Preview.
+  stay changeable in Preview. A changed line keeps the file's own font, size and place (even when PDFKit only
+  names a stand-in), the old words are taken out even when they sit in a drawing the page reuses (Word, Chrome and
+  most invoice makers write them so), and nothing is painted over them. PDFs open in the editor from Finder's
+  "Open With → Nabız" too.
 - **Text tools in the launcher:** type `json` to check the copied JSON (it says the line and column where it breaks),
   format it, make it one line, flatten it or get a TypeScript type; `json $.user.name` picks one value out. `regex`
   tests a pattern on the copied text with its matches and groups, and `regex s/old/new/g` replaces. A pasted link

@@ -71,6 +71,63 @@ import Testing
         return Data(bytes)
     }
 
+    /// A page whose words sit in a form it draws (as Word, Chrome and many invoice makers write them), set at size 1
+    /// and made big by the text matrix, on a page whose corner isn't at 0,0.
+    private func formPDF() -> Data {
+        var bytes = Array("%PDF-1.4\n".utf8)
+        var offsets: [Int: Int] = [:]
+        func add(_ number: Int, _ body: String) {
+            offsets[number] = bytes.count
+            bytes += Array("\(number) 0 obj\n\(body)\nendobj\n".utf8)
+        }
+        let form = "BT /F1 1 Tf 18 0 0 18 40 420 Tm (Total: 100 TL) Tj 0 -2 Td (Thank you) Tj ET"
+        add(1, "<< /Type /Catalog /Pages 2 0 R >>")
+        add(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 /Resources << /XObject << /X1 6 0 R >> >> >>")
+        add(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 8 400 508] /Contents 4 0 R >>")
+        add(4, "<< /Length 12 >>\nstream\nq /X1 Do Q\n\nendstream")
+        add(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
+        add(6, "<< /Type /XObject /Subtype /Form /BBox [0 0 400 508] /Matrix [1 0 0 1 0 10] /Resources << /Font << /F1 5 0 R >> >> /Length \(form.utf8.count) >>\nstream\n\(form)\nendstream")
+        let xref = bytes.count
+        var table = "xref\n0 7\n0000000000 65535 f \n"
+        for number in 1...6 { table += String(format: "%010d 00000 n \n", offsets[number]!) }
+        bytes += Array((table + "trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n").utf8)
+        return Data(bytes)
+    }
+
+    @Test func changesTextInsideForms() throws {
+        let data = formPDF()
+        let url = folder.appendingPathComponent("form.pdf")
+        try data.write(to: url)
+        let raw = try PDFRaw(data)
+        // Where the line starts, how big it really is, and its font, as the file says (PDFKit says size 1 Helvetica).
+        let total = try #require(raw.textRuns(ofPage: 0).first)
+        #expect(abs(total.origin.x - 40) < 0.01 && abs(total.origin.y - 430) < 0.01)
+        #expect(abs(total.size - 18) < 0.01)
+        #expect(total.font?["BaseFont"]?.name == "Helvetica-Bold")
+        let font = PDFTools.pdfFont(try #require(total.font), in: raw, size: total.size, letters: "Total: 100 TL")
+        #expect(font.fontName == "Helvetica-Bold")
+
+        let document = try #require(PDFDocument(url: url))
+        let page = try #require(document.page(at: 0))
+        let rect = try #require(lineRect("Total", in: document))
+        let highlight = PDFAnnotation(bounds: try #require(lineRect("Thank", in: document)), forType: .highlight, withProperties: nil)
+        page.addAnnotation(highlight)
+        let mark = TextEditMark(line: rect, before: "Total: 100 TL", font: font, textColor: .black, fill: .white, origin: total.origin, sameFont: true)
+        mark.text = "Total: 250 TL"
+        page.addAnnotation(mark)
+        let output = folder.appendingPathComponent("form-edited.pdf")
+        #expect(try PDFTools.saveEdited(document, original: url, to: output) == 0)
+        let saved = try #require(PDFDocument(url: output))
+        let text = saved.string ?? ""
+        #expect(text.contains("250") && !text.contains("100") && text.contains("Thank you"))
+        // The page moved to 0,0 when drawn again: the highlight moved with it and still covers its line.
+        let savedPage = try #require(saved.page(at: 0))
+        let kept = try #require(savedPage.annotations.first)
+        let thank = try #require(lineRect("Thank", in: saved))
+        #expect(kept.bounds.intersects(thank))
+        #expect(abs(kept.bounds.midY - thank.midY) < 2)
+    }
+
     @Test func readsCrossReferenceStreams() throws {
         let data = streamPDF()
         let document = try #require(PDFDocument(data: data))

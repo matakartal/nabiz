@@ -82,9 +82,13 @@ extension PDFTools {
         for index in 0..<min(made.pageCount, document.pageCount) {
             guard let old = document.page(at: index), let new = made.page(at: index) else { continue }
             new.rotation = old.rotation
-            new.setBounds(old.bounds(for: .cropBox), for: .cropBox)
+            // Drawing a page again puts its corner at 0,0: what was placed on the old page moves with it.
+            let oldBox = old.bounds(for: .mediaBox), newBox = new.bounds(for: .mediaBox)
+            let dx = newBox.minX - oldBox.minX, dy = newBox.minY - oldBox.minY
+            new.setBounds(old.bounds(for: .cropBox).offsetBy(dx: dx, dy: dy), for: .cropBox)
             for annotation in annotations(index, old) {
                 guard let copy = annotation.copy() as? PDFAnnotation else { continue }
+                copy.bounds = annotation.bounds.offsetBy(dx: dx, dy: dy)
                 // A copy loses where a link goes: a web address is set again, a jump inside the PDF is pointed at
                 // the same page of the new one.
                 if let url = annotation.url ?? (annotation.action as? PDFActionURL)?.url { copy.url = url }

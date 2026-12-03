@@ -179,6 +179,18 @@ final class EditorModel {
     @ObservationIgnored let undo = UndoManager()
     @ObservationIgnored let canvas = EditorCanvas()
     @ObservationIgnored let thumbnails = PDFThumbnailView()
+    /// The file read by our own reader, for where each line's letters sit and which font they are in.
+    @ObservationIgnored private lazy var raw: PDFRaw? = (try? Data(contentsOf: url)).flatMap { try? PDFRaw($0) }
+    @ObservationIgnored private var runs: [Int: [PDFRaw.TextRun]] = [:]
+
+    /// The pieces of text page `index` draws, as the file itself says.
+    func fileText(onPage index: Int) -> (raw: PDFRaw, runs: [PDFRaw.TextRun])? {
+        guard let raw else { return nil }
+        if let known = runs[index] { return (raw, known) }
+        let found = raw.textRuns(ofPage: index)
+        runs[index] = found
+        return (raw, found)
+    }
 
     init(url: URL, document: PDFDocument) {
         self.url = url

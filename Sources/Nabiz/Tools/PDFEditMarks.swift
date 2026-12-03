@@ -34,15 +34,23 @@ final class TextEditMark: PageMark {
     var fill: NSColor
     /// Paint over the old line too (it couldn't be taken out of the page).
     var covers = true
+    /// Where the old line's first letter sat on its baseline, when the page's own instructions tell.
+    let origin: CGPoint?
 
-    init(line: CGRect, before: String, font: NSFont, textColor: NSColor, fill: NSColor) {
+    /// `sameFont`: the very font the line was set in, which needs no squeezing.
+    init(line: CGRect, before: String, font: NSFont, textColor: NSColor, fill: NSColor, origin: CGPoint? = nil, sameFont: Bool = false) {
         self.line = line
         self.before = before
+        self.origin = origin
         self.text = before
         self.typeface = font
         self.textColor = textColor
         self.fill = fill
         super.init(bounds: line)
+        // A stand-in font runs wider or narrower than the old one: squeezed or spread a little so the old words
+        // would fill the old line, which keeps the line about as long as it was.
+        let wanted = line.maxX - start, natural = width(of: before)
+        if !sameFont, natural > 1, wanted > 1 { stretch = min(1.15, max(0.85, wanted / natural)) }
         fit()
     }
 
@@ -51,12 +59,20 @@ final class TextEditMark: PageMark {
     override var resizable: Bool { false }
 
     /// Where the letters sit: the old line's bottom is its lowest letter's tail.
-    var baseline: CGFloat { line.minY - typeface.descender }
+    var baseline: CGFloat { origin?.y ?? line.minY - typeface.descender }
+    private var start: CGFloat { origin?.x ?? line.minX }
 
-    var textWidth: CGFloat { CTLineGetTypographicBounds(PDFTools.line(text, size: typeface.pointSize, color: textColor.cgColor, font: typeface), nil, nil, nil) }
+    /// How much wider (above 1) or narrower the letters are drawn than the font has them.
+    private(set) var stretch: CGFloat = 1
+
+    var textWidth: CGFloat { width(of: text) * stretch }
+
+    private func width(of words: String) -> CGFloat {
+        CTLineGetTypographicBounds(PDFTools.line(words, size: typeface.pointSize, color: textColor.cgColor, font: typeface), nil, nil, nil)
+    }
 
     private func fit() {
-        bounds = CGRect(x: line.minX - 1, y: line.minY - 1, width: max(line.width, textWidth) + 2, height: line.height + 2)
+        bounds = CGRect(x: line.minX - 1, y: line.minY - 1, width: max(line.width, start - line.minX + textWidth) + 2, height: line.height + 2)
     }
 
     override func draw(with box: PDFDisplayBox, in context: CGContext) {
@@ -66,7 +82,9 @@ final class TextEditMark: PageMark {
             context.fill(bounds)
         }
         context.textMatrix = .identity
-        context.textPosition = CGPoint(x: line.minX, y: baseline)
+        context.translateBy(x: start, y: baseline)
+        context.scaleBy(x: stretch, y: 1)
+        context.textPosition = .zero
         CTLineDraw(PDFTools.line(text, size: typeface.pointSize, color: textColor.cgColor, font: typeface), context)
         context.restoreGState()
     }
@@ -106,34 +124,103 @@ final class RedactMark: PageMark {
 
 extension PDFTools {
     static func line(_ text: String, size: CGFloat, color: CGColor, font: NSFont) -> CTLine {
-        let attributes: [NSAttributedString.Key: Any] = [.font: font.pointSize == size ? font : NSFont(descriptor: font.fontDescriptor, size: size) ?? font,
+        let attributes: [NSAttributedString.Key: Any] = [.font: resized(font, to: size),
                                                          NSAttributedString.Key(kCTForegroundColorAttributeName as String): color]
         return CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
     }
 
-    /// The font a PDF's text was set in, or the nearest one this Mac has: embedded fonts carry a made-up prefix
-    /// ("ABCDEF+Arial-BoldMT"), and some only exist inside the file.
+    /// The same font at another size; also for fonts read from inside a file, which have no name to look up.
+    static func resized(_ font: NSFont, to size: CGFloat) -> NSFont {
+        font.pointSize == size ? font : CTFontCreateCopyWithAttributes(font as CTFont, size, nil, nil) as NSFont
+    }
+
+    /// A font's name without the made-up prefix of an embedded one ("ABCDEF+Arial-BoldMT").
+    static func plainName(_ name: String) -> String {
+        guard let plus = name.firstIndex(of: "+"), name.distance(from: name.startIndex, to: plus) == 6 else { return name }
+        return String(name[name.index(after: plus)...])
+    }
+
+    /// The nearest font this Mac has to one a PDF names.
     static func matchingFont(_ font: NSFont?, size: CGFloat) -> NSFont {
+        nearestFont(named: font?.fontName ?? "", flags: 0, weight: nil, size: size)
+    }
+
+    /// The font this Mac has that is closest to `name` ("ABCDEF+Roboto-Bold": embedded fonts carry a made-up
+    /// prefix): the same one when installed, otherwise the same kind (plain, serif or typewriter) at the same
+    /// weight and slant. `flags` and `weight` are the file's own description of the font.
+    static func nearestFont(named name: String, flags: Int, weight: Double?, size: CGFloat) -> NSFont {
         let size = max(4, size)
-        guard let font else { return NSFont(name: "Helvetica", size: size) ?? .systemFont(ofSize: size) }
-        var name = font.fontName
-        if let plus = name.firstIndex(of: "+"), name.distance(from: name.startIndex, to: plus) == 6 { name = String(name[name.index(after: plus)...]) }
-        if let exact = NSFont(name: name, size: size), !exact.fontName.hasPrefix(".") { return exact }
+        let name = plainName(name)
+        if !name.isEmpty, let exact = NSFont(name: name, size: size), !exact.fontName.hasPrefix(".") { return exact }
         let lower = name.lowercased()
-        let family: String
-        if ["courier", "mono", "consol", "menlo", "code"].contains(where: lower.contains) {
-            family = "Courier"
-        } else if ["times", "serif", "georgia", "garamond", "roman", "cambria", "minion", "book", "palatino", "baskerville"].contains(where: lower.contains)
-                    && !lower.contains("sans") {
-            family = "Times New Roman"
-        } else {
-            family = "Helvetica"
+        let italic = lower.contains("italic") || lower.contains("oblique") || flags & 64 != 0
+        let heavy: NSFont.Weight? = switch true {
+        case lower.contains("extrabold") || lower.contains("ultrabold") || lower.contains("heavy"): .heavy
+        case lower.contains("black"): .black
+        case lower.contains("semibold") || lower.contains("demibold") || lower.contains("demi"): .semibold
+        case lower.contains("bold"): .bold
+        case lower.contains("medium"): .medium
+        case lower.contains("light"): .light
+        case lower.contains("thin") || lower.contains("hairline"): .thin
+        // "MuseoSans-300": the weight as a number.
+        case lower.contains("100") || lower.contains("200"): .thin
+        case lower.contains("300"): .light
+        case lower.contains("500"): .medium
+        case lower.contains("600"): .semibold
+        case lower.contains("700"): .bold
+        case lower.contains("800") || lower.contains("900"): .heavy
+        default: nil
         }
-        var traits: NSFontTraitMask = []
-        if lower.contains("bold") || lower.contains("black") || lower.contains("heavy") || lower.contains("semibold") { traits.insert(.boldFontMask) }
-        if lower.contains("italic") || lower.contains("oblique") { traits.insert(.italicFontMask) }
-        return NSFontManager.shared.font(withFamily: family, traits: traits, weight: 5, size: size)
-            ?? NSFont(name: family, size: size) ?? .systemFont(ofSize: size)
+        let weight: NSFont.Weight = heavy ?? {
+            if flags & 262_144 != 0 { return .bold }
+            guard let weight else { return .regular }
+            return weight >= 800 ? .heavy : weight >= 650 ? .bold : weight >= 550 ? .semibold : weight >= 450 ? .medium : weight <= 300 ? .light : .regular
+        }()
+        let bold = weight.rawValue >= NSFont.Weight.semibold.rawValue
+        var font: NSFont
+        if flags & 1 != 0 || ["courier", "mono", "consol", "menlo", "code"].contains(where: lower.contains) {
+            font = NSFont(name: lower.contains("courier") ? (bold ? "Courier-Bold" : "Courier") : "Menlo", size: size)
+                ?? .monospacedSystemFont(ofSize: size, weight: weight)
+            if bold, !lower.contains("courier") { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
+        } else if (flags & 2 != 0 || ["times", "serif", "georgia", "garamond", "roman", "cambria", "minion", "book", "palatino", "baskerville"].contains(where: lower.contains))
+                    && !lower.contains("sans") {
+            font = NSFontManager.shared.font(withFamily: "Times New Roman", traits: bold ? .boldFontMask : [], weight: 5, size: size)
+                ?? NSFont(name: "Times New Roman", size: size) ?? .systemFont(ofSize: size)
+        } else if ["arial", "helvetica", "liberation"].contains(where: lower.contains) || lower.isEmpty {
+            font = NSFontManager.shared.font(withFamily: "Helvetica", traits: bold ? .boldFontMask : [], weight: 5, size: size)
+                ?? .systemFont(ofSize: size, weight: weight)
+        } else {
+            // Roboto, Open Sans, Inter, Calibri and the like are nearest to the Mac's own.
+            font = .systemFont(ofSize: size, weight: weight)
+        }
+        if italic { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+        return font
+    }
+
+    /// The font a piece of a PDF's text is set in (`dict` is its description in the file): the very one inside the
+    /// file when it has the line's letters, with the nearest Mac font standing in for letters it lacks (files
+    /// usually keep only the letters they use); otherwise the nearest Mac font.
+    static func pdfFont(_ dict: PDFRaw.Dict, in raw: PDFRaw, size: CGFloat, letters: String) -> NSFont {
+        var name = dict["BaseFont"]?.name ?? ""
+        var described = dict
+        if dict["Subtype"]?.name == "Type0", let first = (try? raw.resolve(dict["DescendantFonts"]))?.array?.first,
+           let child = (try? raw.resolve(first))?.dict {
+            described = child
+            if name.isEmpty { name = child["BaseFont"]?.name ?? "" }
+        }
+        let descriptor = (try? raw.resolve(described["FontDescriptor"]))?.dict
+        let similar = nearestFont(named: name, flags: descriptor?["Flags"]?.int ?? 0, weight: descriptor?["FontWeight"]?.number, size: size)
+        let needed = Array(letters.filter { !$0.isWhitespace }.utf16)
+        guard let descriptor, !needed.isEmpty else { return similar }
+        for key in ["FontFile2", "FontFile3", "FontFile"] {
+            guard let stream = try? raw.resolve(descriptor[key]), let bytes = try? raw.decode(stream),
+                  let provider = CGDataProvider(data: Data(bytes) as CFData), let graphics = CGFont(provider) else { continue }
+            let cascade = CTFontDescriptorCreateWithAttributes([kCTFontCascadeListAttribute: [similar.fontDescriptor]] as CFDictionary)
+            let embedded = CTFontCreateWithGraphicsFont(graphics, max(4, size), nil, cascade)
+            var glyphs = [CGGlyph](repeating: 0, count: needed.count)
+            if CTFontGetGlyphsForCharacters(embedded, needed, &glyphs, needed.count), !glyphs.contains(0) { return embedded as NSFont }
+        }
+        return similar
     }
 
     /// The colour of the paper around `rect`: the most common colour just outside it.
@@ -150,18 +237,20 @@ extension PDFTools {
         context.translateBy(x: -area.minX, y: -area.minY)
         if let ref = page.pageRef { context.drawPDFPage(ref) }
         guard let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return .white }
-        var counts: [UInt32: Int] = [:]
+        // Rounded a little, so the paper's faint noise counts as one colour; the colour itself is the average of
+        // the pixels counted.
+        var counts: [UInt32: (count: Int, red: Int, green: Int, blue: Int)] = [:]
         func sample(_ x: Int, _ y: Int) {
             let at = (y * width + x) * 4
-            // Rounded a little, so the paper's faint noise counts as one colour.
             let key = UInt32(data[at] & 0xF8) << 16 | UInt32(data[at + 1] & 0xF8) << 8 | UInt32(data[at + 2] & 0xF8)
-            counts[key, default: 0] += 1
+            let old = counts[key] ?? (0, 0, 0, 0)
+            counts[key] = (old.count + 1, old.red + Int(data[at]), old.green + Int(data[at + 1]), old.blue + Int(data[at + 2]))
         }
         for x in 0..<width { sample(x, 0); sample(x, 1); sample(x, height - 1); sample(x, height - 2) }
         for y in 0..<height { sample(0, y); sample(1, y); sample(width - 1, y); sample(width - 2, y) }
-        guard let common = counts.max(by: { $0.value < $1.value })?.key else { return .white }
-        let channel = { (shift: UInt32) in CGFloat((common >> shift) & 0xFF | 0x04) / 255 }
-        return NSColor(srgbRed: channel(16), green: channel(8), blue: channel(0), alpha: 1)
+        guard let common = counts.values.max(by: { $0.count < $1.count }) else { return .white }
+        let total = CGFloat(common.count) * 255
+        return NSColor(srgbRed: CGFloat(common.red) / total, green: CGFloat(common.green) / total, blue: CGFloat(common.blue) / total, alpha: 1)
     }
 
     /// The page's text outside `rects`, in pieces with where each sits, so it can be written again invisibly.

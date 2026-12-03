@@ -421,9 +421,23 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
             font = attributes[.font] as? NSFont
             if let found = attributes[.foregroundColor] as? NSColor { color = found }
         }
-        let size = font?.pointSize ?? bounds.height * 0.8
-        let mark = TextEditMark(line: bounds, before: text, font: PDFTools.matchingFont(font, size: size), textColor: color,
-                                fill: PDFTools.paperColor(around: bounds, on: page))
+        var size = font?.pointSize ?? bounds.height * 0.8
+        // PDFKit names a stand-in font ("Helvetica") for most files: the file itself tells the real one, its size and
+        // where the line's first letter sits.
+        var typeface: NSFont?
+        var origin: CGPoint?
+        var fileFont = ""
+        if let index = document?.index(for: page), index != NSNotFound, let (raw, runs) = model?.fileText(onPage: index),
+           let first = runs.filter({ $0.size > 0.5 && $0.origin.y >= bounds.minY - 2 && $0.origin.y <= bounds.maxY + 1
+                                     && $0.origin.x >= bounds.minX - 3 && $0.origin.x <= bounds.maxX - 1 }).min(by: { $0.origin.x < $1.origin.x }) {
+            origin = first.origin
+            size = first.size
+            typeface = first.font.map { PDFTools.pdfFont($0, in: raw, size: size, letters: text) }
+            fileFont = PDFTools.plainName(first.font?["BaseFont"]?.name ?? "")
+        }
+        let mark = TextEditMark(line: bounds, before: text, font: typeface ?? PDFTools.matchingFont(font, size: size), textColor: color,
+                                fill: PDFTools.paperColor(around: bounds, on: page), origin: origin,
+                                sameFont: !fileFont.isEmpty && typeface?.fontName == fileFont)
         let range = line.range(at: 0, on: page)
         let clicked = page.characterIndex(at: point)
         let caret = range.location != NSNotFound && clicked >= range.location ? min(clicked - range.location, text.count) : text.count
@@ -499,7 +513,7 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
         field.drawsBackground = true
         field.backgroundColor = mark?.fill ?? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.92)
         field.textColor = mark?.textColor ?? annotation.fontColor ?? .black
-        field.font = NSFont(descriptor: font.fontDescriptor, size: font.pointSize * scaleFactor) ?? font
+        field.font = PDFTools.resized(font, to: font.pointSize * scaleFactor)
         field.cell?.wraps = false
         field.cell?.isScrollable = true
         field.lineBreakMode = .byClipping

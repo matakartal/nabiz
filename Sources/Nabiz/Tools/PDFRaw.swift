@@ -329,13 +329,25 @@ struct PDFRaw {
     // MARK: Writing
 
     /// The file with these pages drawing new content, added at its end.
-    func replacingContents(_ contents: [Int: [UInt8]]) throws -> Data {
+    /// The first object number the file doesn't use yet.
+    var nextNumber: Int { max(trailer["Size"]?.int ?? 0, (entries.keys.max() ?? 0) + 1) }
+
+    /// The file with these pages drawing new content (and, when given, with new resources), plus new forms, added
+    /// at its end. `next` is the first object number free after the forms.
+    func replacingContents(_ contents: [Int: (content: [UInt8], resources: Dict?)], adding forms: [AddedForm] = [], next: Int? = nil) throws -> Data {
         let pageList = try pages()
         var output = bytes
         if output.last != 10 { output.append(10) }
-        var size = max(trailer["Size"]?.int ?? 0, (entries.keys.max() ?? 0) + 1)
+        var size = next ?? nextNumber
         var written: [(number: Int, generation: Int, offset: Int)] = []
-        for (index, content) in contents.sorted(by: { $0.key < $1.key }) where index < pageList.count {
+        for form in forms {
+            written.append((form.number, 0, output.count))
+            output += Array("\(form.number) 0 obj\n".utf8) + Self.serialize(.dict(form.dict)) + Array("\nstream\n".utf8)
+            output += form.stream
+            output += Array("\nendstream\nendobj\n".utf8)
+        }
+        for (index, change) in contents.sorted(by: { $0.key < $1.key }) where index < pageList.count {
+            let content = change.content
             let page = pageList[index]
             guard var dict = try object(page.number).dict else { continue }
             let packed = Self.deflate(content)
@@ -346,6 +358,7 @@ struct PDFRaw {
             output += packed
             output += Array("\nendstream\nendobj\n".utf8)
             dict["Contents"] = .ref(number, 0)
+            if let resources = change.resources { dict["Resources"] = .dict(resources) }
             written.append((page.number, page.generation, output.count))
             output += Array("\(page.number) \(page.generation) obj\n".utf8)
             output += Self.serialize(.dict(dict))
@@ -719,37 +732,100 @@ extension PDFRaw {
 // MARK: - Taking text out of a page
 
 extension PDFRaw {
-    /// The drawing instructions without the text that starts inside `rects` (page coordinates). Returns the new
-    /// instructions and how many pieces of text were taken out.
-    static func removingText(from content: [UInt8], inside rects: [CGRect]) -> (content: [UInt8], removed: Int) {
-        var scanner = Scanner(content, at: 0)
+    /// A piece of text a page draws: where its first letter sits on the page (on the baseline), how tall the letters
+    /// are there, and the font's description in the file.
+    struct TextRun {
+        var origin: CGPoint
+        var size: CGFloat
+        var font: Dict?
+    }
+
+    /// A form (a drawing kept apart and drawn by name) written again without some of its text.
+    struct AddedForm {
+        var number: Int
+        var dict: Dict
+        var stream: [UInt8]
+    }
+
+    /// What one pass over drawing instructions found, and what it takes out.
+    fileprivate struct Walk {
         var cuts: [(range: Range<Int>, replacement: String)] = []
+        var runs: [TextRun] = []
+        var resources: Dict
+        var resourcesChanged = false
+        var removed = 0
+    }
+
+    /// The resources a page draws with, which may come from a page tree node above it.
+    func resources(ofPage number: Int) -> Dict {
+        var node = try? object(number).dict
+        for _ in 0..<32 {
+            guard let current = node else { break }
+            if let found = (try? resolve(current["Resources"]))?.dict { return found }
+            node = (try? resolve(current["Parent"]))?.dict
+        }
+        return Dict()
+    }
+
+    /// Every piece of text the page draws, its forms' too.
+    func textRuns(ofPage index: Int) -> [TextRun] {
+        guard let list = try? pages(), index < list.count, let content = try? content(ofPage: list[index].number) else { return [] }
+        var added: [AddedForm] = []
+        var next = nextNumber
+        return walk(content, resources: resources(ofPage: list[index].number), ctm: .identity, rects: [], depth: 0, added: &added, next: &next).runs
+    }
+
+    /// Goes through drawing instructions and the forms they draw, noting each piece of text; the text starting inside
+    /// `rects` (page coordinates) is taken out, forms holding some of it are copied without it into `added`.
+    fileprivate func walk(_ content: [UInt8], resources: Dict, ctm start: CGAffineTransform, rects: [CGRect], depth: Int,
+                          added: inout [AddedForm], next: inout Int) -> Walk {
+        var result = Walk(resources: resources)
+        var scanner = Scanner(content, at: 0)
         var operandStart: Int?
         var operands: [Object] = []
-        var ctm = CGAffineTransform.identity
+        var ctm = start
         var stack: [CGAffineTransform] = []
         var textMatrix = CGAffineTransform.identity
         var lineMatrix = CGAffineTransform.identity
         var leading = 0.0
+        var fontName: String?
+        var fontSize = 0.0
+        var fonts: [String: Dict] = [:]
 
         func move(_ x: Double, _ y: Double) {
             lineMatrix = CGAffineTransform(translationX: x, y: y).concatenating(lineMatrix)
             textMatrix = lineMatrix
         }
-        func inside() -> Bool {
-            let point = CGPoint(x: textMatrix.tx, y: textMatrix.ty).applying(ctm)
+        func font(_ name: String?) -> Dict? {
+            guard let name else { return nil }
+            if let known = fonts[name] { return known }
+            let found = (try? resolve((try? resolve(result.resources["Font"]))?.dict?[name]))?.dict
+            fonts[name] = found
+            return found
+        }
+        /// Notes the text about to be drawn; true when it starts inside one of `rects`.
+        func text() -> Bool {
+            let matrix = textMatrix.concatenating(ctm)
+            let point = CGPoint(x: matrix.tx, y: matrix.ty)
+            let tall = CGSize(width: 0, height: fontSize).applying(matrix)
+            result.runs.append(TextRun(origin: point, size: hypot(tall.width, tall.height), font: font(fontName)))
             return rects.contains { point.y >= $0.minY - 2 && point.y <= $0.maxY + 1 && point.x >= $0.minX - 3 && point.x <= $0.maxX - 1 }
+        }
+
+        func finish() -> Walk {
+            result.removed += result.cuts.count
+            return result
         }
 
         while true {
             scanner.skip()
-            let start = scanner.position
+            let tokenStart = scanner.position
             guard let token = try? scanner.token() else { break }
             switch token {
             case .end:
-                return (apply(cuts, to: content), cuts.count)
+                return finish()
             case .object, .keyword("<<"), .keyword("["):
-                if operandStart == nil { operandStart = start }
+                if operandStart == nil { operandStart = tokenStart }
                 if let value = try? scanner.object(from: token) { operands.append(value) }
                 continue
             case .keyword("BI"):
@@ -767,15 +843,18 @@ extension PDFRaw {
                 }
             case .keyword(let op):
                 let numbers = operands.compactMap(\.number)
-                let range = (operandStart ?? start)..<scanner.position
+                let range = (operandStart ?? tokenStart)..<scanner.position
                 switch op {
                 case "q": stack.append(ctm)
-                case "Q": ctm = stack.popLast() ?? .identity
+                case "Q": ctm = stack.popLast() ?? start
                 case "cm" where numbers.count == 6:
                     ctm = CGAffineTransform(a: numbers[0], b: numbers[1], c: numbers[2], d: numbers[3], tx: numbers[4], ty: numbers[5]).concatenating(ctm)
                 case "BT":
                     textMatrix = .identity
                     lineMatrix = .identity
+                case "Tf" where operands.count == 2:
+                    fontName = operands[0].name
+                    fontSize = operands[1].number ?? fontSize
                 case "Td" where numbers.count == 2: move(numbers[0], numbers[1])
                 case "TD" where numbers.count == 2:
                     leading = -numbers[1]
@@ -786,15 +865,36 @@ extension PDFRaw {
                 case "TL" where numbers.count == 1: leading = numbers[0]
                 case "T*": move(0, -leading)
                 case "Tj", "TJ":
-                    if inside() { cuts.append((range, " ")) }
+                    if text() { result.cuts.append((range, " ")) }
                 case "'":
                     move(0, -leading)
-                    if inside() { cuts.append((range, " T* ")) }
+                    if text() { result.cuts.append((range, " T* ")) }
                 case "\"":
                     move(0, -leading)
-                    if inside(), numbers.count >= 2 {
-                        cuts.append((range, " \(number(numbers[0])) Tw \(number(numbers[1])) Tc T* "))
+                    if text(), numbers.count >= 2 {
+                        result.cuts.append((range, " \(Self.number(numbers[0])) Tw \(Self.number(numbers[1])) Tc T* "))
                     }
+                case "Do" where depth < 8:
+                    guard let name = operands.first?.name, var forms = (try? resolve(result.resources["XObject"]))?.dict,
+                          let form = try? resolve(forms[name]), case .stream(var dict, _, _) = form, dict["Subtype"]?.name == "Form",
+                          let inside = try? decode(form) else { break }
+                    let m = (dict["Matrix"]?.array ?? []).compactMap(\.number)
+                    let matrix = m.count == 6 ? CGAffineTransform(a: m[0], b: m[1], c: m[2], d: m[3], tx: m[4], ty: m[5]) : .identity
+                    let own = (try? resolve(dict["Resources"]))?.dict ?? result.resources
+                    let drawn = walk(inside, resources: own, ctm: matrix.concatenating(ctm), rects: rects, depth: depth + 1, added: &added, next: &next)
+                    result.runs += drawn.runs
+                    guard drawn.removed > 0 else { break }
+                    let packed = Self.deflate(Self.apply(drawn.cuts, to: inside))
+                    dict["DecodeParms"] = nil
+                    dict["Filter"] = .name("FlateDecode")
+                    dict["Length"] = .int(packed.count)
+                    if drawn.resourcesChanged { dict["Resources"] = .dict(drawn.resources) }
+                    added.append(AddedForm(number: next, dict: dict, stream: packed))
+                    forms[name] = .ref(next, 0)
+                    next += 1
+                    result.resources["XObject"] = .dict(forms)
+                    result.resourcesChanged = true
+                    result.removed += drawn.removed
                 default: break
                 }
             default:
@@ -803,10 +903,10 @@ extension PDFRaw {
             operandStart = nil
             operands = []
         }
-        return (apply(cuts, to: content), cuts.count)
+        return finish()
     }
 
-    private static func apply(_ cuts: [(range: Range<Int>, replacement: String)], to content: [UInt8]) -> [UInt8] {
+    fileprivate static func apply(_ cuts: [(range: Range<Int>, replacement: String)], to content: [UInt8]) -> [UInt8] {
         var result: [UInt8] = []
         var at = 0
         for cut in cuts.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) where cut.range.lowerBound >= at {
@@ -821,19 +921,24 @@ extension PDFRaw {
 
 extension PDFTools {
     /// Takes the text drawn at `lines` (page index → rectangles in page coordinates) out of the pages themselves,
-    /// so it can't be found, copied or read any more. Returns the new file and how many pieces were taken out.
+    /// forms they draw included, so it can't be found, copied or read any more. Returns the new file and how many
+    /// pieces were taken out.
     static func removeText(_ data: Data, lines: [Int: [CGRect]]) throws -> (data: Data, removed: Int) {
         let raw = try PDFRaw(data)
         let pages = try raw.pages()
-        var contents: [Int: [UInt8]] = [:]
+        var changes: [Int: (content: [UInt8], resources: PDFRaw.Dict?)] = [:]
+        var added: [PDFRaw.AddedForm] = []
+        var next = raw.nextNumber
         var removed = 0
         for (index, rects) in lines where index < pages.count && !rects.isEmpty {
-            let result = PDFRaw.removingText(from: try raw.content(ofPage: pages[index].number), inside: rects)
+            let number = pages[index].number
+            let content = try raw.content(ofPage: number)
+            let result = raw.walk(content, resources: raw.resources(ofPage: number), ctm: .identity, rects: rects, depth: 0, added: &added, next: &next)
             guard result.removed > 0 else { continue }
-            contents[index] = result.content
+            changes[index] = (PDFRaw.apply(result.cuts, to: content), result.resourcesChanged ? result.resources : nil)
             removed += result.removed
         }
-        guard !contents.isEmpty else { return (data, 0) }
-        return (try raw.replacingContents(contents), removed)
+        guard !changes.isEmpty else { return (data, 0) }
+        return (try raw.replacingContents(changes, adding: added, next: next), removed)
     }
 }
