@@ -84,8 +84,10 @@ final class OrganizerModel {
         guard !added.isEmpty else { return failed }
         if !pages.isEmpty { remember() }
         let at = before.flatMap { id in pages.firstIndex { $0.id == id } } ?? pages.count
+        let first = pages.isEmpty
         pages.insert(contentsOf: added, at: at)
-        selection = Set(added.map(\.id))
+        // Pages added later are picked, so they can be moved at once; the file opened first starts with none.
+        selection = first ? [] : Set(added.map(\.id))
         return failed
     }
 
@@ -309,7 +311,11 @@ struct OrganizerView: View {
             Rectangle().fill(Theme.hairline).frame(height: 1)
             footer
         }
-        .appearanceRoot()
+        // The bar sits in the title bar, next to the window buttons; the window itself is see-through, so the
+        // view paints its own background.
+        .ignoresSafeArea(.container, edges: .top)
+        .background(MenuMaterial().ignoresSafeArea())
+        .appearanceRoot(opaqueFill: Theme.surface)
         .background(shortcuts)
     }
 
