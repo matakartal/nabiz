@@ -315,7 +315,7 @@ enum SettingsIndex {
         .init(.developer, "developer.homebrew", "Panelde güncellenecek paketleri göster", "Show packages to update in the panel", "homebrew brew paket package güncelle update upgrade outdated eski"),
         .init(.developer, "developer.homebrew", "Yeni sürümlere günde bir kez bak", "Look for new versions once a day", "homebrew brew update günlük daily kontrol check"),
         .init(.developer, "developer.notary", "Notarize bitince haber ver", "Tell me when notarization finishes", "notarytool apple imza sign release"),
-        .init(.developer, "developer.launcher", "Launcher'da geliştirici araçları", "Developer tools in the launcher", "port jwt unix epoch zaman timestamp hash sha md5 uuid ulid case camel snake renk color hex cron http base64"),
+        .init(.developer, "developer.launcher", "Launcher'da geliştirici araçları", "Developer tools in the launcher", "port jwt unix epoch zaman timestamp hash sha md5 uuid ulid case camel snake renk color hex cron http base64 json regex regexp url link bağlantı utm diff compare karşılaştır fark typescript"),
         .init(.extensions, "extensions.files", "Aramada dosyaları göster", "Show files in searches", "spotlight dosya file"),
         .init(.extensions, "extensions.files", "Kestirmeler (Shortcuts)", "Shortcuts app", "kestirme otomasyon automation"),
         .init(.extensions, "extensions.files", "Betikler", "Scripts", "script sh python bash"),

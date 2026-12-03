@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.19.0
+
+- **Text tools in the launcher:** type `json` to check the copied JSON (it says the line and column where it breaks),
+  format it, make it one line, flatten it or get a TypeScript type; `json $.user.name` picks one value out. `regex`
+  tests a pattern on the copied text with its matches and groups, and `regex s/old/new/g` replaces. A pasted link
+  with parameters is taken apart, and a clean copy without tracking (utm, fbclid, YouTube's si…) is one tap away.
+  `diff` compares the last two texts you copied, line by line; two JSONs are compared by content. Everything stays
+  on your Mac.
+
 ## 1.18.0
 
 - **Homebrew in one tap:** the panel (and Komuta's Developer page) lists the packages with a newer version; Update

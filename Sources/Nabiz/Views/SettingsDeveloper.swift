@@ -133,6 +133,10 @@ struct DeveloperPage: View {
             ("*/5 * * * 1-5", L("Cron ifadesini açıkla", "Explain a cron expression")),
             ("http 429", L("HTTP durum kodu", "HTTP status code")),
             ("base64 … · url …", L("Kodla ve çöz", "Encode and decode")),
+            ("json · json $.user.name", L("Panodaki JSON: kontrol, düzen, tek satır, TypeScript", "Copied JSON: check, format, minify, TypeScript")),
+            ("regex \\d+ · regex s/a/b/g", L("Deseni panodaki metinde dene ya da değiştir", "Test a pattern on the copied text, or replace")),
+            ("https://…?utm_source=…", L("Bağlantıyı parçala, takipsiz kopyala", "Take a link apart, copy it without tracking")),
+            ("diff", L("Son kopyalanan iki metni karşılaştır", "Compare the last two copied texts")),
         ]
     }
 }

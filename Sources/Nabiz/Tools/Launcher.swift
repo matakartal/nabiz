@@ -37,6 +37,8 @@ enum LauncherPreview {
     case file(URL)
     case note(UUID)
     case snippet(Snippet)
+    /// A tool's full answer (formatted JSON, a comparison, every match), with a few facts above it.
+    case text(String, info: [(title: String, value: String)])
 }
 
 /// What a full-output script printed, and how it ended.

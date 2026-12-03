@@ -1,7 +1,8 @@
 // Nabız — © 2026 Mehmet Ata Kartal. Licensed under GPL-3.0-or-later; see LICENSE.
 import AppKit
 
-/// The launcher's developer answers: ports, projects, JWTs, Unix time, hashes, ids, cases, colours, cron, HTTP codes.
+/// The launcher's developer answers: ports, projects, JWTs, Unix time, hashes, ids, cases, colours, cron, HTTP codes,
+/// and the text tools (JSON, regex, links, compare).
 extension LauncherModel {
     func devSections(_ query: String) -> [LauncherSection] {
         var sections: [LauncherSection] = []
@@ -115,7 +116,9 @@ extension LauncherModel {
             }
             sections.append(LauncherSection(id: "base64", title: "Base64", items: items))
         }
-        if ["url", "urlencode", "urldecode"].contains(head), !rest.isEmpty {
+        sections += textToolSections(query)
+        // A web link after "url" is taken apart instead (see textToolSections).
+        if ["url", "urlencode", "urldecode"].contains(head), !rest.isEmpty, head != "url" || TextTools.webURL(rest) == nil {
             var items: [LauncherItem] = []
             if let encoded = TextTransform.urlEncode.apply(rest) { items.append(copyItem("url-enc", "link", encoded, subtitle: L("URL için kodlandı", "URL-encoded"))) }
             if let decoded = TextTransform.urlDecode.apply(rest) { items.append(copyItem("url-dec", "link", decoded, subtitle: L("URL kodu çözüldü", "URL-decoded"))) }

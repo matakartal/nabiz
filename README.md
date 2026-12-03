@@ -186,7 +186,8 @@ Dock icon — or let it open each morning.
 - **Homebrew** updates in one tap, without opening Terminal.
 - **Docker**, **simulator** tools, careful **clean-up** that shows what it frees, and **notarization** in the panel.
 - **MCP server:** Claude Code, Claude Desktop and Cursor read your Mac's status, ports and projects.
-- Launcher answers: JWT, Unix time, hashes, UUIDs, colours, cron, HTTP codes, Base64.
+- Launcher answers: JWT, Unix time, hashes, UUIDs, colours, cron, HTTP codes, Base64, JSON (check, format,
+  TypeScript), regex, links without tracking and comparing two copied texts.
 
 </td>
 </tr>

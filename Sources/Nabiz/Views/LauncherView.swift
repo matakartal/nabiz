@@ -913,6 +913,12 @@ private struct ItemPreview: View {
                 // As written, placeholders and all, so it's clear what will be asked and filled in.
                 Text(verbatim: snippet.text).font(Theme.code).foregroundStyle(Theme.text).textSelection(.enabled)
             }
+        case .text(let text, let info):
+            PreviewPane(info: info) {
+                // Only the start of a very long answer: all of it is still copied.
+                Text(verbatim: text.count > 20_000 ? String(text.prefix(20_000)) + "\n…" : text)
+                    .font(Theme.code).foregroundStyle(Theme.text).textSelection(.enabled)
+            }
         }
     }
 }
