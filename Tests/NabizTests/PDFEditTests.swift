@@ -207,6 +207,9 @@ import Testing
         let spot = CGPoint(x: word.bounds(for: page).midX, y: word.bounds(for: page).midY)
         model.tool = .editText
         model.canvas.mouseDown(with: event(.leftMouseDown, at: spot, on: page, in: model, window: window))
+        // The typing box opens as the mouse is let go.
+        #expect(model.canvas.subviews.compactMap { $0 as? NSTextField }.isEmpty)
+        model.canvas.mouseUp(with: event(.leftMouseUp, at: spot, on: page, in: model, window: window))
         let field = try #require(model.canvas.subviews.compactMap { $0 as? NSTextField }.first)
         #expect(field.stringValue == "The price is 100 TL")
         field.stringValue = "The price is 250 TL"
@@ -225,6 +228,30 @@ import Testing
         #expect(page.annotations.isEmpty)
         model.performRedo()
         #expect(page.annotations.count == 1)
+    }
+
+    /// A whole click (press and release), then real keys: the typing box keeps the keys, letters don't pick tools,
+    /// and backspace deletes letters, not the mark.
+    @Test func keepsTypingAfterTheClick() throws {
+        let (model, window, _) = try editor()
+        window.makeKeyAndOrderFront(nil)
+        let page = try #require(model.document.page(at: 0))
+        let word = try #require(model.document.findString("price", withOptions: []).first)
+        let spot = CGPoint(x: word.bounds(for: page).maxX + 30, y: word.bounds(for: page).midY)
+        model.tool = .editText
+        model.canvas.mouseDown(with: event(.leftMouseDown, at: spot, on: page, in: model, window: window))
+        model.canvas.mouseUp(with: event(.leftMouseUp, at: spot, on: page, in: model, window: window))
+        let field = try #require(model.canvas.subviews.compactMap { $0 as? NSTextField }.first)
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        #expect(window.firstResponder === editor)
+        editor.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
+        editor.deleteBackward(nil)
+        editor.deleteBackward(nil)
+        editor.insertText("EUR", replacementRange: editor.selectedRange())
+        #expect(model.tool == .editText)
+        #expect(field.stringValue == "The price is 100 EUR")
+        model.canvas.endEditing(commit: true)
+        #expect(page.annotations.compactMap { ($0 as? TextEditMark)?.text }.first == "The price is 100 EUR")
     }
 
     @Test func drawsShapesAndMovesThem() throws {

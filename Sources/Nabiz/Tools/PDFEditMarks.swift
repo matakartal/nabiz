@@ -9,6 +9,8 @@ import PDFKit
 class PageMark: PDFAnnotation {
     init(bounds: CGRect) {
         super.init(bounds: bounds, forType: .stamp, withProperties: nil)
+        // The editor's overlay draws it, sharp at any zoom; PDFKit would draw it blurred.
+        shouldDisplay = false
     }
 
     required init?(coder: NSCoder) { nil }

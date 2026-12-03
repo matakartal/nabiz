@@ -18,6 +18,10 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
     }
 
     private var drag: Drag?
+    /// The press went to PDFKit (selecting text, filling a form, following a link), so the release goes there too.
+    private var passedDown = false
+    /// A click that opens a typing box: opened when the mouse is let go, so nothing takes the keys away from it.
+    private var pendingEdit: (annotation: PDFAnnotation, page: PDFPage, new: Bool, caret: Int?)?
     private var field: NSTextField?
     private var editing: (annotation: PDFAnnotation, page: PDFPage, before: EditorModel.Snapshot, new: Bool)?
     private var watching: [NSObjectProtocol] = []
@@ -92,7 +96,12 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
 
     override func mouseDown(with event: NSEvent) {
         if field != nil { endEditing(commit: true) }
-        guard let model, let (page, point) = spot(event) else { return super.mouseDown(with: event) }
+        passedDown = false
+        pendingEdit = nil
+        guard let model, let (page, point) = spot(event) else {
+            passedDown = true
+            return super.mouseDown(with: event)
+        }
         switch model.tool {
         case .select:
             if let selected = model.selected, selected.page == page, Self.resizable(selected),
@@ -103,7 +112,7 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
             if let hit = movable(at: point, on: page) {
                 model.select(hit)
                 if event.clickCount == 2 {
-                    if hit is TextEditMark || hit.type == "FreeText" { beginEditing(hit, on: page, new: false) }
+                    if hit is TextEditMark || hit.type == "FreeText" { pendingEdit = (hit, page, false, nil) }
                     if hit.type == "Text" { editNote(hit) }
                     return
                 }
@@ -116,11 +125,12 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
             }
             model.select(nil)
             window?.makeFirstResponder(self)
+            passedDown = true
             super.mouseDown(with: event)
         case .editText:
-            if let hit = page.annotation(at: point), hit is TextEditMark || hit.type == "FreeText" {
+            if let hit = typed(at: point, on: page) {
                 model.select(nil)
-                beginEditing(hit, on: page, new: false)
+                pendingEdit = (hit, page, false, nil)
                 return
             }
             guard let (mark, caret) = textLine(at: point, on: page) else {
@@ -128,10 +138,10 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
                 return
             }
             page.addAnnotation(mark)
-            beginEditing(mark, on: page, new: true, caret: caret)
+            pendingEdit = (mark, page, true, caret)
         case .addText:
-            if let hit = page.annotation(at: point), hit.type == "FreeText" {
-                beginEditing(hit, on: page, new: false)
+            if let hit = typed(at: point, on: page), hit.type == "FreeText" {
+                pendingEdit = (hit, page, false, nil)
                 return
             }
             let font = NSFont(name: "Helvetica", size: model.fontSize) ?? .systemFont(ofSize: model.fontSize)
@@ -144,10 +154,12 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
             border.lineWidth = 0
             box.border = border
             box.contents = ""
+            box.alignment = .left
             page.addAnnotation(box)
-            beginEditing(box, on: page, new: true)
+            pendingEdit = (box, page, true, nil)
         case .highlight, .underline, .strike:
             window?.makeFirstResponder(self)
+            passedDown = true
             super.mouseDown(with: event)
             // PDFKit may follow the mouse to its release itself.
             if NSEvent.pressedMouseButtons & 1 == 0 { markSelection() }
@@ -170,7 +182,10 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let drag else { return super.mouseDragged(with: event) }
+        guard let drag else {
+            if passedDown { super.mouseDragged(with: event) }
+            return
+        }
         let shift = event.modifierFlags.contains(.shift)
         switch drag {
         case .move(let annotation, let before, let start):
@@ -223,9 +238,17 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if let pending = pendingEdit {
+            pendingEdit = nil
+            beginEditing(pending.annotation, on: pending.page, new: pending.new, caret: pending.caret)
+            return
+        }
         guard let model, let current = drag else {
-            super.mouseUp(with: event)
-            if [.highlight, .underline, .strike].contains(model?.tool) { markSelection() }
+            if passedDown {
+                super.mouseUp(with: event)
+                if [.highlight, .underline, .strike].contains(model?.tool) { markSelection() }
+            }
+            passedDown = false
             return
         }
         drag = nil
@@ -278,7 +301,7 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
         case _ where event.modifierFlags.intersection([.command, .control, .option]).isEmpty && !(123...126).contains(event.keyCode):
             // One letter picks a tool, a number a colour, [ and ] the size: as in the screenshot editor.
             let typed = event.charactersIgnoringModifiers?.lowercased().first
-            if let typed, let tool = EditTool.allCases.first(where: { $0.key == typed }) {
+            if let typed, model.tool != .editText, model.tool != .addText, let tool = EditTool.allCases.first(where: { $0.key == typed }) {
                 model.tool = tool
             } else if let typed, let digit = typed.wholeNumberValue, (1...EditorModel.colors.count).contains(digit),
                       let palette = model.activePalette {
@@ -450,6 +473,18 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
     }
 
     var isEditingText: Bool { field != nil }
+    /// The mark under the typing box, which the overlay leaves out while it is typed in.
+    var editingAnnotation: PDFAnnotation? { editing?.annotation }
+
+    /// A changed line or a text box under the point.
+    private func typed(at point: CGPoint, on page: PDFPage) -> PDFAnnotation? {
+        page.annotations.reversed().first { ($0 is TextEditMark || $0.type == "FreeText") && $0.bounds.insetBy(dx: -2, dy: -2).contains(point) }
+    }
+
+    override func annotationsChanged(on page: PDFPage) {
+        super.annotationsChanged(on: page)
+        overlay.needsDisplay = true
+    }
 
     // MARK: Typing
 
@@ -469,15 +504,22 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
         field.cell?.isScrollable = true
         field.lineBreakMode = .byClipping
         field.delegate = self
-        annotation.shouldDisplay = false
+        if !(annotation is PageMark) { annotation.shouldDisplay = false }
         annotationsChanged(on: page)
         editing = (annotation, page, .init(annotation), new)
         self.field = field
         addSubview(field, positioned: .below, relativeTo: overlay)
         placeField()
+        let caretAt = NSRange(location: min(caret ?? text.utf16.count, text.utf16.count), length: 0)
         window?.makeFirstResponder(field)
-        if let editor = field.currentEditor() {
-            editor.selectedRange = NSRange(location: min(caret ?? text.utf16.count, text.utf16.count), length: 0)
+        field.currentEditor()?.selectedRange = caretAt
+        // Should anything take the keys back as the click ends, they come back to the box (with the caret kept).
+        DispatchQueue.main.async { [weak self, weak field] in
+            guard let self, let field, self.field === field, let window = self.window else { return }
+            if (window.firstResponder as? NSTextView)?.delegate as? NSTextField !== field {
+                window.makeFirstResponder(field)
+                field.currentEditor()?.selectedRange = caretAt
+            }
         }
         overlay.needsDisplay = true
     }
@@ -526,7 +568,7 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
         let text = field.stringValue
         field.delegate = nil
         field.removeFromSuperview()
-        annotation.shouldDisplay = true
+        if !(annotation is PageMark) { annotation.shouldDisplay = true }
         if window?.firstResponder == nil || window?.firstResponder is NSText { window?.makeFirstResponder(self) }
         defer {
             annotationsChanged(on: page)
@@ -574,6 +616,30 @@ final class EditorOverlay: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
+        drawMarks()
+        drawSelection()
+    }
+
+    /// Changed text, pictures, signatures and blacked-out areas, drawn here at the screen's own sharpness (PDFKit
+    /// would draw them from a small picture, blurred when zoomed in).
+    private func drawMarks() {
+        guard let canvas, let context = NSGraphicsContext.current?.cgContext else { return }
+        for page in canvas.visiblePages {
+            let marks = page.annotations.compactMap { $0 as? PageMark }.filter { $0 !== canvas.editingAnnotation }
+            guard !marks.isEmpty else { continue }
+            // Page coordinates to this view's, from where three points of the page land.
+            let origin = convert(canvas.convert(CGPoint.zero, from: page), from: canvas)
+            let x = convert(canvas.convert(CGPoint(x: 1, y: 0), from: page), from: canvas)
+            let y = convert(canvas.convert(CGPoint(x: 0, y: 1), from: page), from: canvas)
+            context.saveGState()
+            context.clip(to: convert(canvas.convert(page.bounds(for: .cropBox), from: page), from: canvas))
+            context.concatenate(CGAffineTransform(a: x.x - origin.x, b: x.y - origin.y, c: y.x - origin.x, d: y.y - origin.y, tx: origin.x, ty: origin.y))
+            for mark in marks { mark.draw(with: .cropBox, in: context) }
+            context.restoreGState()
+        }
+    }
+
+    private func drawSelection() {
         guard let canvas, !canvas.isEditingText, let selected = canvas.model?.selected, let page = selected.page,
               canvas.document?.index(for: page) != NSNotFound else { return }
         let accent = NSColor(Theme.accent)
@@ -589,3 +655,4 @@ final class EditorOverlay: NSView {
         handle.fill()
     }
 }
+
