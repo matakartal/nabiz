@@ -15,6 +15,15 @@
   AVIF or TIFF, resize (`50%`, `1200`, `800x600`), remove the location and camera details without losing quality,
   rotate without saving again, cut out the background, copy the text in it, make an app icon (.icns, favicon) or one
   PDF. Each makes a new file next to the original, never over it, and shows it in Finder. Nothing is uploaded.
+- **Arrange PDF pages:** a window with every page as a picture: drag to reorder (several at once), rotate or delete
+  only the pages you pick, duplicate, drop in more PDFs or pictures, undo, then save as a new PDF or save only the
+  selected pages. Asks before closing with changes.
+- **More PDF tools:** scanned PDFs can be read and copied, and **Make it searchable** adds an invisible text layer
+  so you can search and select their words in Preview; page numbers (`1 / 12`); a watermark typed as
+  `watermark DRAFT`; split every few pages (`every 5`); two levels of making smaller (to print, or for e-mail);
+  remove printing and copying restrictions; flatten filled-in forms and notes. Merged PDFs get a bookmark per file
+  and keep each file's own bookmarks; picking pages and unlocking keep them too; links and form fields survive page
+  numbers and watermarks.
 
 ## 1.18.0
 

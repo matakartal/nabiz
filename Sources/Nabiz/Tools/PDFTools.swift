@@ -16,6 +16,7 @@ enum FileToolError: LocalizedError, Equatable {
     case noSubject
     case tooSmall(Int)
     case alreadyThatSmall
+    case alreadySearchable
     case cantWrite(String)
 
     var errorDescription: String? {
@@ -31,6 +32,7 @@ enum FileToolError: LocalizedError, Equatable {
         case .noSubject: L("Ayrılacak bir şey bulunamadı", "Couldn't find anything to cut out")
         case .tooSmall(let size): L("Görsel en az \(size) px olmalı", "The image needs to be at least \(size) px")
         case .alreadyThatSmall: L("Zaten bu boyuttan küçük", "It's already smaller than that")
+        case .alreadySearchable: L("Bütün sayfalarda zaten metin var", "Every page already has text")
         case .cantWrite(let name): L("\(name) kaydedilemedi", "Couldn't save \(name)")
         }
     }
@@ -61,21 +63,62 @@ enum PDFTools {
     }
 
     /// One PDF from PDFs and pictures, in the order given; each picture becomes a page of its own size.
+    /// Each file gets a bookmark in the sidebar of Preview and other readers, with its own bookmarks inside it.
     static func merge(_ inputs: [URL], to output: URL) throws {
         let merged = PDFDocument()
+        let root = PDFOutline()
         for input in inputs {
+            let start = merged.pageCount
+            var sourceOutline: PDFOutline?
+            var source: PDFDocument?
             if input.pathExtension.lowercased() == "pdf" {
                 let document = try openUnlocked(input)
                 for index in 0..<document.pageCount {
                     // A copy: a page can only belong to one document.
                     if let page = document.page(at: index)?.copy() as? PDFPage { merged.insert(page, at: merged.pageCount) }
                 }
+                sourceOutline = document.outlineRoot
+                source = document
             } else {
                 guard let image = NSImage(contentsOf: input), let page = imagePage(image) else { throw FileToolError.unreadable(input.lastPathComponent) }
                 merged.insert(page, at: merged.pageCount)
             }
+            guard inputs.count > 1, let first = merged.page(at: start) else { continue }
+            let mark = PDFOutline()
+            mark.label = input.deletingPathExtension().lastPathComponent
+            mark.destination = PDFDestination(page: first, at: CGPoint(x: 0, y: first.bounds(for: .mediaBox).maxY))
+            if let sourceOutline, let source { copyOutline(sourceOutline, from: source, into: mark, in: merged, offset: start) }
+            root.insertChild(mark, at: root.numberOfChildren)
         }
+        if root.numberOfChildren > 0 { merged.outlineRoot = root }
         try write(merged, to: output)
+    }
+
+    /// A file's own bookmarks, pointed at the same pages in `merged`: page n there is `offset` + n, or `map(n)`. A
+    /// bookmark whose page is gone (and has nothing under it) is left out.
+    static func copyOutline(_ outline: PDFOutline, from source: PDFDocument, into parent: PDFOutline, in merged: PDFDocument, offset: Int = 0,
+                            map: ((Int) -> Int?)? = nil) {
+        for index in 0..<outline.numberOfChildren {
+            guard let child = outline.child(at: index) else { continue }
+            let copy = PDFOutline()
+            copy.label = child.label
+            if let destination = child.destination, let page = destination.page,
+               let at = map.map({ $0(source.index(for: page)) }) ?? offset + source.index(for: page), let target = merged.page(at: at) {
+                copy.destination = PDFDestination(page: target, at: destination.point)
+            }
+            copyOutline(child, from: source, into: copy, in: merged, offset: offset, map: map)
+            if copy.destination != nil || copy.numberOfChildren > 0 { parent.insertChild(copy, at: parent.numberOfChildren) }
+        }
+    }
+
+    /// The source's bookmarks on a new document made of some of its pages (`order[n]` = old page of new page n).
+    private static func carryOutline(from source: PDFDocument, to result: PDFDocument, order: [Int]) {
+        guard let outline = source.outlineRoot, outline.numberOfChildren > 0 else { return }
+        var position: [Int: Int] = [:]
+        for (new, old) in order.enumerated() where position[old] == nil { position[old] = new }
+        let root = PDFOutline()
+        copyOutline(outline, from: source, into: root, in: result, map: { position[$0] })
+        if root.numberOfChildren > 0 { result.outlineRoot = root }
     }
 
     /// A page as big as the picture at 72 dpi, so it prints at its real size.
@@ -104,6 +147,24 @@ enum PDFTools {
         return outputs
     }
 
+    /// The pages in parts of `every` pages: "<base> 1-5.pdf", "<base> 6-10.pdf"…
+    static func split(_ input: URL, into folder: URL, base: String, every: Int) throws -> [URL] {
+        let document = try openUnlocked(input)
+        guard every >= 1 else { return [] }
+        var outputs: [URL] = []
+        for start in stride(from: 0, to: document.pageCount, by: every) {
+            let end = min(start + every, document.pageCount)
+            let part = PDFDocument()
+            for index in start..<end {
+                if let page = document.page(at: index)?.copy() as? PDFPage { part.insert(page, at: part.pageCount) }
+            }
+            let output = folder.appendingPathComponent(end - start == 1 ? "\(base) \(start + 1).pdf" : "\(base) \(start + 1)-\(end).pdf")
+            try write(part, to: output)
+            outputs.append(output)
+        }
+        return outputs
+    }
+
     /// Only these pages (0-based), in the order given.
     static func keep(_ input: URL, pages: [Int], to output: URL) throws {
         let document = try openUnlocked(input)
@@ -112,6 +173,7 @@ enum PDFTools {
         for index in pages {
             if let page = document.page(at: index)?.copy() as? PDFPage { result.insert(page, at: result.pageCount) }
         }
+        carryOutline(from: document, to: result, order: pages)
         try write(result, to: output)
     }
 
@@ -141,26 +203,28 @@ enum PDFTools {
 
     /// macOS's own "Reduce File Size" filter, a little sharper: pictures inside become JPEGs at 150 dpi and at most
     /// 2400 px; text and drawings stay as they are.
-    private static var smallerFilter: QuartzFilter? {
+    private static func smallerFilter(strong: Bool) -> QuartzFilter? {
         let properties: [String: Any] = [
             "Domains": ["Applications": true],
             "FilterType": 1,
             "Name": "Nabız",
             "FilterData": ["ColorSettings": ["ImageSettings": [
-                "Compression Quality": 0.65,
+                "Compression Quality": strong ? 0.5 : 0.65,
                 "ImageCompression": "ImageJPEGCompress",
-                "ImageScaleSettings": ["ImageResolution": 150, "ImageScaleInterpolate": true, "ImageSizeMax": 2400, "ImageSizeMin": 0],
+                "ImageScaleSettings": ["ImageResolution": strong ? 100 : 150, "ImageScaleInterpolate": true,
+                                       "ImageSizeMax": strong ? 1600 : 2400, "ImageSizeMin": 0],
             ]]],
         ]
         return QuartzFilter(properties: properties)
     }
 
-    /// Pictures inside made lighter (see `smallerFilter`). Throws `notSmaller` (and removes the copy) when that
-    /// doesn't help, so a text-only PDF isn't replaced by a bigger one.
+    /// Pictures inside made lighter (see `smallerFilter`); `strong` for e-mail and upload limits, still readable on a
+    /// screen. Throws `notSmaller` (and removes the copy) when that doesn't help, so a text-only PDF isn't replaced by
+    /// a bigger one.
     @discardableResult
-    static func compress(_ input: URL, to output: URL) throws -> (before: Int64, after: Int64) {
+    static func compress(_ input: URL, to output: URL, strong: Bool = false) throws -> (before: Int64, after: Int64) {
         let document = try openUnlocked(input)
-        guard let filter = smallerFilter else { throw FileToolError.cantWrite(output.lastPathComponent) }
+        guard let filter = smallerFilter(strong: strong) else { throw FileToolError.cantWrite(output.lastPathComponent) }
         try write(document, to: output, options: [PDFDocumentWriteOption(rawValue: "QuartzFilter"): filter])
         let before = FileTools.size(input), after = FileTools.size(output)
         // Less than 5% isn't worth a second file.
@@ -171,13 +235,25 @@ enum PDFTools {
         return (before, after)
     }
 
-    /// The text layer, page by page.
-    static func text(_ input: URL) throws -> String {
+    /// The text, page by page. A scanned page (a picture of text) is read with Vision, so scans work too.
+    static func text(_ input: URL, readScans: Bool = true) throws -> String {
         let document = try openUnlocked(input)
-        let pages = (0..<document.pageCount).compactMap { document.page(at: $0)?.string?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let pages = (0..<document.pageCount).compactMap { index -> String? in
+            guard let page = document.page(at: index) else { return nil }
+            let own = page.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !own.isEmpty || !readScans { return own }
+            return (try? recognize(page).map(\.text).joined(separator: "\n")) ?? ""
+        }
         let text = pages.filter { !$0.isEmpty }.joined(separator: "\n\n")
         guard !text.isEmpty else { throw FileToolError.noText }
         return text
+    }
+
+    /// Pages with no text of their own: scans or photos of paper.
+    static func scannedPages(_ document: PDFDocument) -> [Int] {
+        (0..<document.pageCount).filter { index in
+            (document.page(at: index)?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").count < 3
+        }
     }
 
     /// Every page as a PNG, sharp enough to read and print (`scale` × 72 dpi).
@@ -228,6 +304,8 @@ enum PDFTools {
         for index in 0..<document.pageCount {
             if let page = document.page(at: index)?.copy() as? PDFPage { copy.insert(page, at: copy.pageCount) }
         }
+        carryOutline(from: document, to: copy, order: Array(0..<document.pageCount))
+        if let attributes = document.documentAttributes { copy.documentAttributes = attributes }
         try write(copy, to: output)
     }
 

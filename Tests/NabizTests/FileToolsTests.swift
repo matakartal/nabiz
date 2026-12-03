@@ -300,6 +300,220 @@ private struct Fixtures {
         #expect(throws: FileToolError.tooSmall(512)) { try ImageTools.appIcon(tiny, into: files.out("tiny icon")) }
     }
 
+    // MARK: More PDF
+
+    /// How many dark pixels a rendered page has in the band at its bottom middle (as it is seen).
+    private func darkAtBottom(_ url: URL, page: Int = 0) -> Int {
+        guard let pdfPage = PDFDocument(url: url)?.page(at: page), let image = PDFTools.render(pdfPage, scale: 2),
+              let data = image.dataProvider?.data as Data? else { return 0 }
+        var dark = 0
+        let rowBytes = image.bytesPerRow
+        // CGImage rows start at the top: the bottom band is the last 8% of rows.
+        for y in Int(Double(image.height) * 0.92)..<image.height {
+            for x in Int(Double(image.width) * 0.35)..<Int(Double(image.width) * 0.65) where data[y * rowBytes + x * 4] < 180 { dark += 1 }
+        }
+        return dark
+    }
+
+    @Test func numbersPagesUprightHoweverTheyTurn() throws {
+        let files = try Fixtures()
+        defer { files.clean() }
+        for rotation in [0, 90, 180, 270] {
+            let source = files.pdf("r\(rotation).pdf", pages: 2)
+            let turned = files.out("t\(rotation).pdf")
+            try PDFTools.rotate(source, by: rotation, to: turned)
+            #expect(darkAtBottom(turned) == 0)
+            let numbered = files.out("n\(rotation).pdf")
+            try PDFTools.addPageNumbers(turned, to: numbered)
+            #expect(darkAtBottom(numbered) > 10, "rotation \(rotation)")
+            #expect(PDFDocument(url: numbered)?.page(at: 0)?.rotation == rotation)
+            // The page's own text is still text.
+            #expect(try PDFTools.text(numbered, readScans: false).contains("Page 2"))
+        }
+    }
+
+    @Test func stampsAWatermarkAndKeepsLinksAndBookmarks() throws {
+        let files = try Fixtures()
+        defer { files.clean() }
+        let source = files.pdf("a.pdf", pages: 2)
+        // A link and a bookmark that must survive the redraw (in a fresh document: PDFKit only saves bookmarks of those).
+        let read = try #require(PDFDocument(url: source))
+        let document = PDFDocument()
+        for index in 0..<read.pageCount {
+            if let page = read.page(at: index)?.copy() as? PDFPage { document.insert(page, at: document.pageCount) }
+        }
+        let page = try #require(document.page(at: 0))
+        let link = PDFAnnotation(bounds: CGRect(x: 10, y: 10, width: 50, height: 20), forType: .link, withProperties: nil)
+        link.url = URL(string: "https://example.com")
+        page.addAnnotation(link)
+        let root = PDFOutline()
+        let mark = PDFOutline()
+        mark.label = "Intro"
+        mark.destination = PDFDestination(page: page, at: .zero)
+        root.insertChild(mark, at: 0)
+        document.outlineRoot = root
+        // Written to a new file: writing over the one it reads from would lose what it hasn't read yet.
+        let linked = files.out("linked.pdf")
+        #expect(document.write(to: linked))
+
+        // Picking pages keeps the bookmarks of the pages kept.
+        let picked = files.out("picked.pdf")
+        try PDFTools.keep(linked, pages: [1, 0], to: picked)
+        let pickedDocument = try #require(PDFDocument(url: picked))
+        let pickedMark = try #require(pickedDocument.outlineRoot?.child(at: 0)?.destination?.page)
+        #expect(pickedDocument.index(for: pickedMark) == 1)
+        let dropped = files.out("dropped.pdf")
+        try PDFTools.keep(linked, pages: [1], to: dropped)
+        #expect(PDFDocument(url: dropped)?.outlineRoot == nil)
+
+        let marked = files.out("marked.pdf")
+        try PDFTools.addWatermark(linked, text: "DRAFT", to: marked)
+        let result = try #require(PDFDocument(url: marked))
+        #expect(result.pageCount == 2)
+        #expect(result.page(at: 0)?.annotations.contains { $0.url?.host == "example.com" } == true)
+        #expect(result.outlineRoot?.child(at: 0)?.label == "Intro")
+        #expect(try PDFTools.text(marked, readScans: false).contains("Page 1"))
+    }
+
+    @Test func flattensNotes() throws {
+        let files = try Fixtures()
+        defer { files.clean() }
+        let source = files.pdf("form.pdf", pages: 1)
+        let document = try #require(PDFDocument(url: source))
+        let note = PDFAnnotation(bounds: CGRect(x: 20, y: 20, width: 120, height: 40), forType: .freeText, withProperties: nil)
+        note.contents = "Signed"
+        document.page(at: 0)?.addAnnotation(note)
+        let annotated = files.out("annotated.pdf")
+        #expect(document.write(to: annotated))
+        #expect(PDFDocument(url: annotated)?.page(at: 0)?.annotations.isEmpty == false)
+        let flat = files.out("flat.pdf")
+        try PDFTools.flatten(annotated, to: flat)
+        #expect(PDFDocument(url: flat)?.page(at: 0)?.annotations.isEmpty == true)
+    }
+
+    @Test func readsAndSearchesScans() throws {
+        let files = try Fixtures()
+        defer { files.clean() }
+        // A "scan": a picture of words, with no text layer.
+        let context = CGContext(data: nil, width: 1240, height: 1754, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 1240, height: 1754))
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        NSAttributedString(string: "Kira sözleşmesi 2026", attributes: [.font: NSFont.systemFont(ofSize: 60), .foregroundColor: NSColor.black])
+            .draw(at: CGPoint(x: 120, y: 1500))
+        NSGraphicsContext.current = nil
+        let picture = files.image("scan.png", context.makeImage()!)
+        let scan = files.out("scan.pdf")
+        try PDFTools.merge([picture], to: scan)
+        #expect(throws: FileToolError.noText) { try PDFTools.text(scan, readScans: false) }
+        #expect(try PDFTools.text(scan).contains("sözleşmesi"))
+
+        let searchable = files.out("searchable.pdf")
+        #expect(try PDFTools.makeSearchable(scan, to: searchable) == 1)
+        let found = try #require(PDFDocument(url: searchable)).findString("Kira", withOptions: .caseInsensitive)
+        #expect(!found.isEmpty)
+        // Where it was read is where it is selected: near the top of the page.
+        let selection = try #require(found.first)
+        let page = try #require(selection.pages.first)
+        #expect(selection.bounds(for: page).minY > page.bounds(for: .mediaBox).height * 0.7)
+        #expect(throws: FileToolError.alreadySearchable) { try PDFTools.makeSearchable(files.pdf("text.pdf", pages: 1), to: files.out("x.pdf")) }
+    }
+
+    @Test func splitsInPartsAndBookmarksMerges() throws {
+        let files = try Fixtures()
+        defer { files.clean() }
+        let a = files.pdf("a.pdf", pages: 7), b = files.pdf("b.pdf", pages: 2)
+        let parts = try PDFTools.split(a, into: files.out("parts"), base: "a", every: 3)
+        #expect(parts.map(\.lastPathComponent) == ["a 1-3.pdf", "a 4-6.pdf", "a 7.pdf"])
+        #expect(PDFTools.pageCount(parts[1]) == 3)
+        let merged = files.out("merged.pdf")
+        try PDFTools.merge([a, b], to: merged)
+        // Kept in a variable: the outline only points weakly at the document's pages.
+        let document = try #require(PDFDocument(url: merged))
+        let outline = try #require(document.outlineRoot)
+        #expect(outline.numberOfChildren == 2)
+        #expect(outline.child(at: 1)?.label == "b")
+        let target = try #require(outline.child(at: 1)?.destination?.page)
+        #expect(document.index(for: target) == 7)
+    }
+
+    @Test func liftsRestrictionsWithoutAPassword() throws {
+        let files = try Fixtures()
+        defer { files.clean() }
+        let url = files.out("restricted.pdf")
+        var box = CGRect(x: 0, y: 0, width: 200, height: 200)
+        let info: [CFString: Any] = [kCGPDFContextOwnerPassword: "owner", kCGPDFContextAllowsPrinting: false, kCGPDFContextAllowsCopying: false]
+        let context = CGContext(url as CFURL, mediaBox: &box, info as CFDictionary)!
+        context.beginPDFPage(nil)
+        context.endPDFPage()
+        context.closePDF()
+        let document = try #require(PDFDocument(url: url))
+        #expect(document.isEncrypted && !document.isLocked && !document.allowsPrinting)
+        let free = files.out("free.pdf")
+        try PDFTools.unlock(url, password: "", to: free)
+        #expect(PDFDocument(url: free)?.allowsPrinting == true)
+        #expect(PDFDocument(url: free)?.isEncrypted == false)
+    }
+
+    @Test func compressesHarderWhenAsked() throws {
+        let files = try Fixtures()
+        defer { files.clean() }
+        let heavy = files.out("heavy.pdf")
+        try PDFTools.merge([files.image("big.png", files.noise(width: 4000, height: 3000))], to: heavy)
+        let normal = try PDFTools.compress(heavy, to: files.out("normal.pdf"))
+        let strong = try PDFTools.compress(heavy, to: files.out("strong.pdf"), strong: true)
+        #expect(strong.after < normal.after)
+    }
+
+    @Test func readsTypedWatermarksAndParts() {
+        #expect(LauncherModel.watermarkText("filigran GİZLİ") == "GİZLİ")
+        #expect(LauncherModel.watermarkText("watermark Draft copy") == "Draft copy")
+        #expect(LauncherModel.watermarkText("filigran") == nil)
+        #expect(LauncherModel.splitEvery("her 5") == 5)
+        #expect(LauncherModel.splitEvery("every 10") == 10)
+        #expect(LauncherModel.splitEvery("3'er") == 3)
+        #expect(LauncherModel.splitEvery("2 sayfada bir") == 2)
+        #expect(LauncherModel.splitEvery("1-3") == nil)
+        #expect(PDFTools.pageSizeName(CGSize(width: 595, height: 842)) == "A4")
+        #expect(PDFTools.pageSizeName(CGSize(width: 792, height: 612)) == "Letter landscape")
+    }
+
+    // MARK: Arranging pages
+
+    @MainActor @Test func arrangesPages() throws {
+        let files = try Fixtures()
+        defer { files.clean() }
+        let model = OrganizerModel()
+        #expect(model.add([files.pdf("a.pdf", pages: 3), files.pdf("b.pdf", pages: 2), files.out("missing.pdf")]) == ["missing.pdf"])
+        #expect(model.pages.count == 5)
+        let ids = model.pages.map(\.id)
+        // Move b's first page to the front, then turn and delete.
+        model.selection = []
+        model.move([ids[3]], before: ids[0])
+        #expect(model.pages.map(\.id) == [ids[3], ids[0], ids[1], ids[2], ids[4]])
+        model.click(ids[0], modifiers: [])
+        model.click(ids[2], modifiers: .shift)
+        #expect(model.selection == [ids[0], ids[1], ids[2]])
+        model.rotate(1)
+        #expect(model.pages.filter { $0.turns == 1 }.count == 3)
+        model.deleteSelected()
+        #expect(model.pages.map(\.id) == [ids[3], ids[4]])
+        model.undo()
+        #expect(model.pages.count == 5)
+        model.selection = [ids[4]]
+        model.duplicateSelected()
+        #expect(model.pages.count == 6)
+
+        let saved = try #require(model.save(selectedOnly: false))
+        let document = try #require(PDFDocument(url: saved))
+        #expect(document.pageCount == 6)
+        #expect(document.page(at: 1)?.rotation == 90)
+        #expect(document.page(at: 0)?.string?.contains("Page 1") == true)
+        #expect(saved.lastPathComponent == "a (arranged).pdf")
+        #expect(!model.edited)
+    }
+
     @Test func namesWhatTheJobsMake() throws {
         let files = try Fixtures()
         defer { files.clean() }

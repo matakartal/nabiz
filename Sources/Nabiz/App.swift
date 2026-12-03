@@ -918,6 +918,13 @@ enum Snapshot {
             komuta.go(.reading)
             root = AnyView(KomutaView(state: komuta, monitor: monitor, reader: state)
                 .frame(width: value(after: "--width").flatMap(Double.init) ?? 1240, height: value(after: "--height").flatMap(Double.init) ?? 760))
+        } else if let paths = value(after: "--organizer") {
+            // `--organizer a.pdf,b.pdf`: the page grid; `--select 2` selects the first pages.
+            let model = OrganizerModel()
+            model.add(paths.split(separator: ",").map { URL(fileURLWithPath: String($0)) })
+            model.selection = Set(model.pages.prefix(value(after: "--select").flatMap { Int($0) } ?? 0).map(\.id))
+            root = AnyView(OrganizerView(model: model) { _ in }
+                .frame(width: value(after: "--width").flatMap(Double.init) ?? 1080, height: value(after: "--height").flatMap(Double.init) ?? 700))
         } else if let text = value(after: "--launcher") {
             AppIndex.shared.refreshIfNeeded()
             try? await Task.sleep(for: .milliseconds(600))

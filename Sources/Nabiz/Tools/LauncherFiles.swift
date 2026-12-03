@@ -49,8 +49,13 @@ extension LauncherModel {
 
     // MARK: Rows
 
-    /// The tools for these files, the ones the text asks for first.
+    /// The tools for these files, the ones the text asks for first. No preview beside them: the list stays wide so
+    /// each tool's one-line explanation shows.
     func fileToolSections(_ selection: FileTools.Selection, query: String) -> [LauncherSection] {
+        toolSections(selection, query: query)
+    }
+
+    private func toolSections(_ selection: FileTools.Selection, query: String) -> [LauncherSection] {
         var sections: [LauncherSection] = []
         let query = query.trimmingCharacters(in: .whitespaces)
 
@@ -58,6 +63,28 @@ extension LauncherModel {
         if selection.pdfs.count == 1, let count = FileFacts.pdf(selection.pdfs[0])?.pages,
            let pages = FileTools.pages(query, count: count) {
             sections.append(LauncherSection(id: "ft-pages", title: L("Sayfalar", "Pages"), items: pageRows(selection.pdfs[0], pages: pages, count: count)))
+        }
+        // "watermark DRAFT": stamp it on the PDFs.
+        let openPDFs = selection.pdfs.filter { FileFacts.pdf($0)?.locked == false }
+        if !openPDFs.isEmpty, let words = Self.watermarkText(query) {
+            sections.append(LauncherSection(id: "ft-mark", title: L("Filigran", "Watermark"), items: [
+                row("watermark", "drop.halffull", L("“\(words)” filigranını ekle", "Add “\(words)” as a watermark"),
+                    L("her sayfada çapraz, soluk", "across every page, faint")) { [weak self] in
+                    self?.close()
+                    FileJobs.run(openPDFs, label: L("Filigran ekleniyor", "Adding the watermark"), work: { try FileJobs.watermark($0, words) })
+                },
+            ]))
+        }
+        // "every 5": split into parts of five pages.
+        if !openPDFs.isEmpty, let every = Self.splitEvery(query) {
+            let biggest = openPDFs.compactMap { FileFacts.pdf($0)?.pages }.max() ?? 0
+            sections.append(LauncherSection(id: "ft-split", title: L("Böl", "Split"), items: [
+                row("split-every", "rectangle.split.3x1", L("\(every) sayfada bir böl", "Split every \(every) pages"),
+                    L("\(Int((Double(biggest) / Double(every)).rounded(.up))) parça, bir klasöre", "\(Int((Double(biggest) / Double(every)).rounded(.up))) parts, into a folder")) { [weak self] in
+                    self?.close()
+                    FileJobs.run(openPDFs, label: L("Bölünüyor", "Splitting"), work: { try FileJobs.split($0, every: every) })
+                },
+            ]))
         }
         // A size typed: resize the pictures to it.
         if !selection.images.isEmpty, let size = ImageTools.Resize.parse(query) {
@@ -114,51 +141,65 @@ extension LauncherModel {
             }, "unlock password şifre kilit"))
         }
         guard !open.isEmpty else { return rows }
+        let pages = open.compactMap { FileFacts.pdf($0)?.pages }.reduce(0, +)
 
+        rows.append((row("organize", "square.grid.3x3", L("Sayfaları düzenle…", "Arrange the pages…"),
+                         L("\(pages) sayfa: sürükle, döndür, sil, ayır", "\(pages) pages: drag, rotate, delete, pick")) { [weak self] in
+            self?.close()
+            PDFOrganizer.show(selection.all.filter { !locked.contains($0) })
+        }, "organize arrange reorder pages thumbnails düzenle sırala sayfa sürükle"))
         if selection.all.count >= 2 {
             let mixed = !selection.images.isEmpty
             let inputs = selection.all.filter { !locked.contains($0) }
             rows.append((row("merge", "doc.on.doc", mixed ? L("Tek PDF'te birleştir", "Merge into one PDF") : L("PDF'leri birleştir", "Merge the PDFs"),
-                             L("\(inputs.count) dosya, ad sırasıyla", "\(inputs.count) files, in name order")) { [weak self] in
+                             L("\(inputs.count) dosya, ad sırasıyla · her biri yer imiyle", "\(inputs.count) files, in name order · a bookmark each")) { [weak self] in
                 self?.close()
                 FileJobs.merge(inputs)
             }, "merge combine join birleştir tek"))
         }
         let total = facts.map(\.size).reduce(0, +)
         rows.append((row("pdf-compress", "arrow.down.right.and.arrow.up.left", L("Küçült", "Make smaller"),
-                         L("içindeki görseller ekran kalitesine · \(FileTools.bytes(total))", "pictures inside at screen quality · \(FileTools.bytes(total))")) { [weak self] in
+                         L("görseller 150 dpi, baskıya da yeter · şimdi \(FileTools.bytes(total))",
+                           "pictures at 150 dpi, still fine to print · now \(FileTools.bytes(total))")) { [weak self] in
             self?.close()
-            FileJobs.run(open, label: L("Küçültülüyor", "Making it smaller"), work: FileJobs.compressPDF)
+            FileJobs.run(open, label: L("Küçültülüyor", "Making it smaller"), work: { try FileJobs.compressPDF($0, strong: false) })
         }, "compress smaller shrink reduce küçült sıkıştır boyut"))
+        rows.append((row("pdf-compress-strong", "arrow.down.right.and.arrow.up.left.circle", L("Çok küçült", "Make much smaller"),
+                         L("e-posta ve yükleme sınırları için · ekranda net", "for e-mail and upload limits · sharp on screen")) { [weak self] in
+            self?.close()
+            FileJobs.run(open, label: L("Küçültülüyor", "Making it smaller"), work: { try FileJobs.compressPDF($0, strong: true) })
+        }, "compress strong email mail smaller küçült sıkıştır e-posta"))
 
-        if open.count == 1, let pages = FileFacts.pdf(open[0])?.pages {
-            if pages > 1 {
-                rows.append((row("split", "rectangle.split.3x1", L("Her sayfayı ayrı PDF yap", "Split into single pages"),
-                                 L("\(pages) sayfa, bir klasöre", "\(pages) pages, into a folder")) { [weak self] in
-                    self?.close()
-                    FileJobs.run(open, label: L("Bölünüyor", "Splitting"), work: FileJobs.split)
-                }, "split pages böl ayır sayfa"))
-                rows.append((row("pages-hint", "number", L("Sayfa seç ya da sil", "Pick or remove pages"),
-                                 L("numaralarını yaz: 1-3, 5 · son", "type the numbers: 1-3, 5 · last")) {
-                    Monitor.panelActions.flash(L("Sayfa numaralarını yaz, örneğin 1-3, 5", "Type the page numbers, like 1-3, 5"))
-                }, "pages extract delete remove sayfa seç sil çıkar"))
-                rows.append((row("reverse", "arrow.up.arrow.down", L("Sayfa sırasını ters çevir", "Reverse the page order"), names) { [weak self] in
-                    self?.close()
-                    FileJobs.run(open, label: L("Çevriliyor", "Reversing"), work: FileJobs.reversePDF)
-                }, "reverse order ters sıra"))
-            }
+        if open.count == 1, let count = FileFacts.pdf(open[0])?.pages, count > 1 {
+            rows.append((row("pages-hint", "number", L("Sayfa seç ya da çıkar", "Pick or remove pages"),
+                             L("numaralarını yaz: 1-3, 5 · son", "type the numbers: 1-3, 5 · last")) {
+                Monitor.panelActions.flash(L("Sayfa numaralarını yaz, örneğin 1-3, 5", "Type the page numbers, like 1-3, 5"))
+            }, "pages extract delete remove sayfa seç sil çıkar"))
+            rows.append((row("split", "rectangle.split.3x1", L("Her sayfayı ayrı PDF yap", "Split into single pages"),
+                             L("\(count) sayfa, bir klasöre · \"her 5\" yazarsan beşer beşer", "\(count) pages, into a folder · type \"every 5\" for fives")) { [weak self] in
+                self?.close()
+                FileJobs.run(open, label: L("Bölünüyor", "Splitting"), work: { try FileJobs.split($0, every: 1) })
+            }, "split pages böl ayır sayfa her every"))
+            rows.append((row("reverse", "arrow.up.arrow.down", L("Sayfa sırasını ters çevir", "Reverse the page order"), names) { [weak self] in
+                self?.close()
+                FileJobs.run(open, label: L("Çevriliyor", "Reversing"), work: FileJobs.reversePDF)
+            }, "reverse order ters sıra"))
         }
-        rows.append((row("pdf-right", "rotate.right", L("Sağa döndür", "Rotate right"), names) { [weak self] in
+        rows.append((row("pdf-right", "rotate.right", L("Sağa döndür", "Rotate right"), L("bütün sayfalar · tek sayfa için: Sayfaları düzenle", "every page · for one page: Arrange the pages")) { [weak self] in
             self?.close()
             FileJobs.run(open, label: L("Döndürülüyor", "Rotating"), work: { try FileJobs.rotatePDF($0, by: 90) })
         }, "rotate turn döndür çevir"))
-        rows.append((row("pdf-left", "rotate.left", L("Sola döndür", "Rotate left"), names) { [weak self] in
+        rows.append((row("pdf-left", "rotate.left", L("Sola döndür", "Rotate left"), L("bütün sayfalar", "every page")) { [weak self] in
             self?.close()
             FileJobs.run(open, label: L("Döndürülüyor", "Rotating"), work: { try FileJobs.rotatePDF($0, by: 270) })
         }, "rotate turn döndür çevir"))
-        var text = row("text", "text.quote", L("Metnini kopyala", "Copy its text"), L("⌘↩ metin dosyası olarak kaydeder", "⌘↩ saves it as a text file")) { [weak self] in
+
+        let scanned = open.contains { (FileFacts.pdf($0)?.scanned ?? 0) > 0 }
+        var text = row("text", "text.quote", L("Metnini kopyala", "Copy its text"),
+                       scanned ? L("taranmış sayfalar da okunur · ⌘↩ dosyaya kaydeder", "scanned pages are read too · ⌘↩ saves a file")
+                               : L("⌘↩ metin dosyası olarak kaydeder", "⌘↩ saves it as a text file")) { [weak self] in
             self?.close()
-            FileJobs.copyText(open, read: PDFTools.text)
+            FileJobs.copyText(open, read: { try PDFTools.text($0) })
         }
         text.secondaryTitle = L("Kaydet", "Save")
         text.secondary = { [weak self] in
@@ -166,6 +207,28 @@ extension LauncherModel {
             FileJobs.run(open, label: L("Metin çıkarılıyor", "Reading the text"), work: FileJobs.saveText)
         }
         rows.append((text, "text copy metin kopyala ocr txt"))
+        if scanned {
+            rows.append((row("ocr", "text.viewfinder", L("Aranabilir yap", "Make it searchable"),
+                             L("taranmış sayfalardaki yazı seçilir, aranır, kopyalanır", "text on scanned pages can be searched, selected and copied")) { [weak self] in
+                self?.close()
+                FileJobs.run(open, label: L("Yazılar okunuyor", "Reading the pages"), work: FileJobs.makeSearchable)
+            }, "ocr searchable scan aranabilir tara metin tanı"))
+        }
+        rows.append((row("numbers", "number.square", L("Sayfa numarası ekle", "Add page numbers"), L("altta ortada: 1 / \(max(1, pages))", "bottom middle: 1 / \(max(1, pages))")) { [weak self] in
+            self?.close()
+            FileJobs.run(open, label: L("Numaralanıyor", "Numbering"), work: FileJobs.pageNumbers)
+        }, "page numbers numara sayfa numarası"))
+        rows.append((row("watermark-hint", "drop.halffull", L("Filigran ekle", "Add a watermark"),
+                         L("yaz: filigran GİZLİ", "type: watermark DRAFT")) {
+            Monitor.panelActions.flash(L("Yaz: filigran ve yazısı, örneğin filigran TASLAK", "Type watermark and its words, like watermark DRAFT"))
+        }, "watermark stamp filigran damga taslak gizli"))
+        if open.contains(where: { FileFacts.pdf($0)?.hasAnnotations == true }) {
+            rows.append((row("flatten", "square.3.layers.3d.down.right", L("Formu ve notları sabitle", "Flatten forms and notes"),
+                             L("doldurulan alanlar sayfanın parçası olur", "filled-in fields become part of the page")) { [weak self] in
+                self?.close()
+                FileJobs.run(open, label: L("Sabitleniyor", "Flattening"), work: FileJobs.flatten)
+            }, "flatten form annotations sabitle düzleştir form not"))
+        }
         rows.append((row("pdf-png", "photo.on.rectangle", L("Sayfaları PNG yap", "Pages to PNG"),
                          L("her sayfa bir görsel, bir klasöre", "each page a picture, into a folder")) { [weak self] in
             self?.close()
@@ -175,6 +238,14 @@ extension LauncherModel {
             self?.close()
             FileJobs.protect(open)
         }, "password lock protect encrypt şifre kilit"))
+        let limited = open.filter { FileFacts.pdf($0)?.restricted == true }
+        if !limited.isEmpty {
+            rows.append((row("unrestrict", "lock.open", L("Kısıtlamaları kaldır", "Remove the restrictions"),
+                             L("yazdırma ve kopyalama yasağı kalkar", "printing and copying are allowed again")) { [weak self] in
+                self?.close()
+                FileJobs.run(limited, label: L("Kısıtlamalar kaldırılıyor", "Removing the restrictions"), work: { try FileJobs.unlockFile($0, password: "") })
+            }, "restrictions permissions unlock kısıtlama izin yazdır kopyala"))
+        }
         let details = open.count == 1 ? PDFTools.metadata(open[0]) : []
         rows.append((row("pdf-clean", "eye.slash", L("Gizli bilgileri sil", "Remove hidden details"),
                          details.isEmpty ? L("başlık, yazar, hazırlayan uygulama", "title, author, the app that made it")
@@ -183,6 +254,24 @@ extension LauncherModel {
             FileJobs.run(open, label: L("Temizleniyor", "Cleaning"), work: FileJobs.cleanPDF)
         }, "metadata author clean privacy gizli bilgi yazar temizle"))
         return rows
+    }
+
+    /// "watermark DRAFT", "filigran GİZLİ": the words, as typed.
+    nonisolated static func watermarkText(_ query: String) -> String? {
+        let words = query.split(separator: " ", maxSplits: 1).map(String.init)
+        guard words.count == 2, ["filigran", "watermark", "damga", "stamp"].contains(Fuzzy.fold(words[0])) else { return nil }
+        let text = words[1].trimmingCharacters(in: .whitespaces)
+        return text.isEmpty || text.count > 60 ? nil : text
+    }
+
+    /// "her 5", "every 5", "5'er", "5 sayfada bir": pages per part.
+    nonisolated static func splitEvery(_ query: String) -> Int? {
+        let folded = Fuzzy.fold(query.trimmingCharacters(in: .whitespaces))
+        let patterns = [/^(?:her|every|split|bol)\s+(\d+)(?:\s+sayfa(?:da)?(?:\s+bir)?)?$/, /^(\d+)\s*'?(?:er|ar|ser|sar)$/, /^(\d+)\s+sayfada\s+bir$/]
+        for pattern in patterns {
+            if let match = folded.firstMatch(of: pattern), let value = Int(match.1), value >= 1 { return value }
+        }
+        return nil
     }
 
     private func pageRows(_ pdf: URL, pages: [Int], count: Int) -> [LauncherItem] {
@@ -337,6 +426,12 @@ enum FileFacts {
         let pages: Int
         let locked: Bool
         let size: Int64
+        /// Opens without a password but forbids printing or copying.
+        var restricted = false
+        /// Pages with no text of their own, among the first ones looked at.
+        var scanned = 0
+        /// Notes, links or form fields.
+        var hasAnnotations = false
     }
 
     private static var pdfs: [String: (Date, PDF)] = [:]
@@ -350,7 +445,17 @@ enum FileFacts {
         let date = modified(url)
         if let kept = pdfs[url.path], kept.0 == date { return kept.1 }
         guard let document = try? PDFTools.open(url) else { return nil }
-        let facts = PDF(pages: document.pageCount, locked: document.isLocked, size: FileTools.size(url))
+        var facts = PDF(pages: document.pageCount, locked: document.isLocked, size: FileTools.size(url))
+        if !document.isLocked {
+            facts.restricted = document.isEncrypted && (!document.allowsCopying || !document.allowsPrinting)
+            // Enough to tell a scan from a text PDF without reading a whole book while typing.
+            for index in 0..<min(document.pageCount, 12) {
+                if let page = document.page(at: index) {
+                    if !page.annotations.filter({ $0.type != "Link" }).isEmpty { facts.hasAnnotations = true }
+                    if (page.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").count < 3 { facts.scanned += 1 }
+                }
+            }
+        }
         pdfs[url.path] = (date, facts)
         return facts
     }
@@ -379,7 +484,13 @@ enum FileJobs {
         let started = Date()
         Task {
             let results = await Task.detached(priority: .userInitiated) { () -> [Result<Made, Error>] in
-                inputs.map { input in Result { try work(input) } }
+                inputs.enumerated().map { number, input in
+                    // Several files: how far along, in the menu bar.
+                    if inputs.count > 1 {
+                        Task { @MainActor in Monitor.panelActions.flash("\(label)… \(number + 1)/\(inputs.count)") }
+                    }
+                    return Result { try work(input) }
+                }
             }.value
             finish(results, started: started, label: label)
         }
@@ -426,17 +537,54 @@ enum FileJobs {
         }
     }
 
-    nonisolated static func compressPDF(_ input: URL) throws -> Made {
-        let output = FileTools.output(for: input, note: L("küçük", "smaller"))
-        let sizes = try PDFTools.compress(input, to: output)
+    nonisolated static func compressPDF(_ input: URL, strong: Bool) throws -> Made {
+        let output = FileTools.output(for: input, note: strong ? L("çok küçük", "much smaller") : L("küçük", "smaller"))
+        let sizes = try PDFTools.compress(input, to: output, strong: strong)
         return Made(outputs: [output], note: FileTools.saving(before: sizes.before, after: sizes.after))
     }
 
-    nonisolated static func split(_ input: URL) throws -> Made {
+    nonisolated static func split(_ input: URL, every: Int = 1) throws -> Made {
         let name = input.deletingPathExtension().lastPathComponent
-        let folder = FileTools.unique(L("\(name) sayfalar", "\(name) pages"), nil, in: FileTools.folder(for: input))
-        let pages = try PDFTools.split(input, into: folder, base: name)
-        return Made(outputs: [folder], note: L("\(pages.count) sayfa ayrıldı", "\(pages.count) pages split"))
+        let folder = FileTools.unique(every == 1 ? L("\(name) sayfalar", "\(name) pages") : L("\(name) parçalar", "\(name) parts"), nil,
+                                      in: FileTools.folder(for: input))
+        if every == 1 {
+            let pages = try PDFTools.split(input, into: folder, base: name)
+            return Made(outputs: [folder], note: L("\(pages.count) sayfa ayrıldı", "\(pages.count) pages split"))
+        }
+        let parts = try PDFTools.split(input, into: folder, base: name, every: every)
+        return Made(outputs: [folder], note: L("\(parts.count) parça", "\(parts.count) parts"))
+    }
+
+    nonisolated static func makeSearchable(_ input: URL) throws -> Made {
+        let output = FileTools.output(for: input, note: L("aranabilir", "searchable"))
+        let pages = try PDFTools.makeSearchable(input, to: output) { done, total in
+            Task { @MainActor in Monitor.panelActions.flash(L("Yazılar okunuyor… \(done)/\(total)", "Reading the pages… \(done)/\(total)")) }
+        }
+        return Made(outputs: [output], note: L("\(pages) sayfa artık aranabilir", "\(pages) pages can now be searched"))
+    }
+
+    nonisolated static func pageNumbers(_ input: URL) throws -> Made {
+        let output = FileTools.output(for: input, note: L("numaralı", "numbered"))
+        try PDFTools.addPageNumbers(input, to: output)
+        return Made(outputs: [output], note: L("Sayfa numaraları eklendi", "Page numbers added"))
+    }
+
+    nonisolated static func watermark(_ input: URL, _ words: String) throws -> Made {
+        let output = FileTools.output(for: input, note: words)
+        try PDFTools.addWatermark(input, text: words, to: output)
+        return Made(outputs: [output], note: L("Filigran eklendi", "Watermark added"))
+    }
+
+    nonisolated static func flatten(_ input: URL) throws -> Made {
+        let output = FileTools.output(for: input, note: L("sabit", "flattened"))
+        try PDFTools.flatten(input, to: output)
+        return Made(outputs: [output], note: L("Form ve notlar sabitlendi", "Forms and notes flattened"))
+    }
+
+    nonisolated static func unlockFile(_ input: URL, password: String) throws -> Made {
+        let output = FileTools.output(for: input, note: L("şifresiz", "unlocked"))
+        try PDFTools.unlock(input, password: password, to: output)
+        return Made(outputs: [output], note: L("Şifre ve kısıtlamalar kaldırıldı", "Password and restrictions removed"))
     }
 
     nonisolated static func keepPages(_ input: URL, _ pages: [Int]) throws -> Made {
@@ -518,11 +666,7 @@ enum FileJobs {
         guard let password = askPassword(title: L("PDF'in şifresini kaldır", "Remove the PDF's password"),
                                           message: L("Şimdiki şifreyi yaz; şifresiz bir kopya kaydedilir.", "Type the current password; a copy without it is saved."),
                                           confirm: false) else { return }
-        run(inputs, label: L("Şifre kaldırılıyor", "Unlocking")) { input in
-            let output = FileTools.output(for: input, note: L("şifresiz", "unlocked"))
-            try PDFTools.unlock(input, password: password, to: output)
-            return Made(outputs: [output], note: L("Şifre kaldırıldı", "Password removed"))
-        }
+        run(inputs, label: L("Şifre kaldırılıyor", "Unlocking")) { input in try unlockFile(input, password: password) }
     }
 
     /// A password typed in a secure field (never in the launcher, whose text could be seen and remembered).
