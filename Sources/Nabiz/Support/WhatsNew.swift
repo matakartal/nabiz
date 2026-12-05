@@ -6,7 +6,7 @@ import Foundation
 /// version's major.minor: release.sh refuses a new minor version whose card wasn't written.
 @MainActor
 enum WhatsNew {
-    static let id = "1.18-homebrew"
+    static let id = "1.19-pdf-editor"
 
     struct Item: Identifiable {
         let id: String
@@ -24,18 +24,18 @@ enum WhatsNew {
 
     static var items: [Item] {
         [
-            Item(id: "homebrew", symbol: "mug", title: L("Homebrew tek tıkla güncel", "Homebrew up to date in one tap"),
-                 detail: L("Yeni sürümü olan paketler panelde listelenir; Terminal açmadan tek tek ya da hepsini güncelle.",
-                           "Packages with a newer version show in the panel; update one or all without opening Terminal."),
-                 keys: "") { SettingsWindow.show(.developer, anchor: "developer.homebrew") },
-            Item(id: "aichat", symbol: "bubble.left.and.text.bubble.right", title: L("Daha güvenilir AI sohbeti", "A more dependable AI chat"),
-                 detail: L("Yazdığın mesaj kaybolmaz, cevaplar düzgün görünür ve hızlı akar, hatalar ne olduğunu açıkça söyler.",
-                           "What you write is never lost, answers look right and stream fast, and errors say plainly what happened."),
-                 keys: "⌃⌥I") { AIChatWindow.show() },
-            Item(id: "usage", symbol: "chart.bar", title: L("Doğru AI limitleri ve maliyet", "Accurate AI limits and cost"),
-                 detail: L("Devam ettirilen Claude Code oturumları iki kez sayılmaz; sıfırlanan limitler eski rakamla kalmaz.",
-                           "Resumed Claude Code sessions aren't counted twice, and a limit that reset doesn't keep its old number."),
-                 keys: "") { AIChatWindow.showLimits() },
+            Item(id: "pdfeditor", symbol: "doc.richtext", title: L("PDF'i düzenle", "Edit a PDF"),
+                 detail: L("Satırı yeniden yaz, metin, işaret, imza ekle, karart. Finder'da sağ tık → Hizmetler → Nabız ile Düzenle.",
+                           "Retype a line, add text, marks or a signature, black out. In Finder: right-click → Services → Edit with Nabız."),
+                 keys: "") { LauncherPanel.shared.show(.all, text: "pdf") },
+            Item(id: "filetools", symbol: "photo.on.rectangle", title: L("Resim ve video araçları", "Picture and video tools"),
+                 detail: L("Küçült, \"25mb\" yazıp boyutun altına indir, dönüştür, GIF yap, yüzleri gizle. Hiçbir şey yüklenmez.",
+                           "Make smaller, type \"25mb\" to get under a size, convert, make a GIF, hide faces. Nothing is uploaded."),
+                 keys: "") { LauncherPanel.shared.show(.all, text: L("resim", "image")) },
+            Item(id: "texttools", symbol: "curlybraces", title: L("Metin araçları ve 2FA", "Text tools and 2FA"),
+                 detail: L("Başlatıcıda json, regex, diff yaz; 2fa ile kurulum anahtarından kodu al.",
+                           "Type json, regex or diff in the launcher; 2fa turns a setup key into the code."),
+                 keys: "") { LauncherPanel.shared.show(.all, text: "json") },
         ]
     }
 }
