@@ -153,6 +153,20 @@ enum Entry {
             }
             while true { RunLoop.main.run(until: .distantFuture) }
         }
+        // One Nabız at a time: a second copy (another install, the login item and a click together) hands over to the
+        // one already running, which shows its panel as if clicked, and quits. Relaunches wait for the old one to exit.
+        let me = NSRunningApplication.current
+        if let bundleID = Bundle.main.bundleIdentifier,
+           let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+               .first(where: { $0 != me && !$0.isTerminated }) {
+            if let url = running.bundleURL {
+                let open = Process()
+                open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                open.arguments = [url.path]
+                try? open.run()
+            }
+            exit(0)
+        }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

@@ -2,7 +2,7 @@
 # Builds Nabız.
 #
 #   ./build.sh              build/Nabiz.app (universal: Apple silicon + Intel)
-#   ./build.sh install      … and copy it to ~/Applications, then open it
+#   ./build.sh install      … and copy it to /Applications (the one place it lives), then open it
 #   ./build.sh dmg          … and package build/Nabiz-<version>.dmg
 #
 # Signing: ad-hoc by default (runs on this Mac). For a release others can open without warnings, set
@@ -52,13 +52,13 @@ echo "Built $APP $VERSION ($(lipo -archs "$APP/Contents/MacOS/Nabiz"))"
 
 case "${1:-}" in
 install)
-    mkdir -p "$HOME/Applications"
+    # One copy only: the updater and Homebrew put Nabız in /Applications, so an older one in ~/Applications goes.
     pkill -x Nabiz 2>/dev/null || true
-    sleep 0.5
-    rm -rf "$HOME/Applications/Nabiz.app"
-    cp -R "$APP" "$HOME/Applications/Nabiz.app"
-    open "$HOME/Applications/Nabiz.app"
-    echo "Installed to ~/Applications/Nabiz.app"
+    sleep 1
+    rm -rf "$HOME/Applications/Nabiz.app" /Applications/Nabiz.app
+    cp -R "$APP" /Applications/Nabiz.app
+    open /Applications/Nabiz.app
+    echo "Installed to /Applications/Nabiz.app"
     ;;
 dmg)
     DMG="build/Nabiz-$VERSION.dmg"
