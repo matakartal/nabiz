@@ -160,7 +160,7 @@ struct WelcomeView: View {
 
     private func registerAtLogin() {
         do {
-            try SMAppService.mainApp.register()
+            try LoginItem.set(true)
             loginError = nil
         } catch {
             loginError = error.localizedDescription

@@ -191,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         CrashReporter.shared.start()
+        LoginItem.follow()
         // Finder's right-click → Services → "Edit with Nabız", for PDFs and pictures.
         NSApp.servicesProvider = FileServices.shared
         NSUpdateDynamicServices()

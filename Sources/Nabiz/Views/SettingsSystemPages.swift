@@ -71,7 +71,7 @@ struct GeneralPage: View {
 
     private func setLogin(_ on: Bool) {
         do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            try LoginItem.set(on)
         } catch {
             NSSound.beep()
         }
