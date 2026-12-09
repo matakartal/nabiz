@@ -320,7 +320,7 @@ extension LauncherModel {
                 FileJobs.run(limited, label: L("Kısıtlamalar kaldırılıyor", "Removing the restrictions"), work: { try FileJobs.unlockFile($0, password: "") })
             }, "restrictions permissions unlock kısıtlama izin yazdır kopyala"))
         }
-        let details = open.count == 1 ? PDFTools.metadata(open[0]) : []
+        let details = open.count == 1 ? FileFacts.metadata(open[0]) : []
         rows.append((row("pdf-clean", "eye.slash", L("Gizli bilgileri sil", "Remove hidden details"),
                          details.isEmpty ? L("başlık, yazar, hazırlayan uygulama", "title, author, the app that made it")
                                          : details.prefix(3).joined(separator: " · ")) { [weak self] in
@@ -637,6 +637,7 @@ enum FileFacts {
 
     private static var pdfs: [String: (Date, PDF)] = [:]
     private static var images: [String: (Date, ImageTools.Info)] = [:]
+    private static var details: [String: (Date, [String])] = [:]
 
     private static func modified(_ url: URL) -> Date {
         (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date) ?? .distantPast
@@ -659,6 +660,15 @@ enum FileFacts {
         }
         pdfs[url.path] = (date, facts)
         return facts
+    }
+
+    /// A PDF's title, author and the app that made it, read once per file version, not again on every key.
+    static func metadata(_ url: URL) -> [String] {
+        let date = modified(url)
+        if let kept = details[url.path], kept.0 == date { return kept.1 }
+        let found = PDFTools.metadata(url)
+        details[url.path] = (date, found)
+        return found
     }
 
     static func image(_ url: URL) -> ImageTools.Info? {

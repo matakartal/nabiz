@@ -10,6 +10,10 @@
   bottom right of the last page (turned and cropped pages too), saves a new PDF next to the original, makes it
   smaller if it's over 10 MB and opens a new e-mail with it attached. "Sign" only saves it and shows it in Finder.
   No signature yet: the editor opens on the file so you can draw it once.
+- **Saving big PDFs no longer freezes the window:** the PDF editor and the page grid save in the background, with
+  "Saving… page 3 of 120" over the page; meanwhile nothing can be changed, and closing the window waits for the file
+  to be written. Blacking out on a poster-sized page no longer fails or saves the page blank, and typing in the
+  launcher no longer opens the copied PDF again on every key.
 
 ## 1.19.0
 

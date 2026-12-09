@@ -280,14 +280,18 @@ private func pixel(_ url: URL, x: Int, y: Int) -> [Int] {
 
         let model = OrganizerModel()
         model.add([linked])
-        let arranged = model.document(of: model.pages.reversed())
+        let plan = { (pages: [OrganizerModel.Page]) in
+            pages.map { OrganizerModel.Planned(url: model.sources[$0.source].url, index: $0.index, turns: $0.turns) }
+        }
         let output = files.out("arranged.pdf")
-        #expect(arranged.write(to: output))
+        #expect(OrganizerModel.write(plan(model.pages.reversed()), to: output))
         let result = try #require(PDFDocument(url: output))
         let target = result.page(at: 2)?.annotations.first { $0.type == "Link" }?.destination?.page
         #expect(target.map { result.index(for: $0) } ?? -1 == 0)
         // Saved twice: the window's own pages weren't changed by the first.
-        let again = model.document(of: model.pages)
+        let second = files.out("again.pdf")
+        #expect(OrganizerModel.write(plan(model.pages), to: second))
+        let again = try #require(PDFDocument(url: second))
         let first = try #require(again.page(at: 0)?.annotations.first { $0.type == "Link" }?.destination?.page)
         #expect(again.index(for: first) == 2)
     }

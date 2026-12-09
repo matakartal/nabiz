@@ -68,18 +68,9 @@ final class OrganizerModel {
         var failed: [String] = []
         var added: [Page] = []
         for url in urls {
-            if url.pathExtension.lowercased() == "pdf" {
-                guard let document = PDFDocument(url: url), !document.isLocked else { failed.append(url.lastPathComponent); continue }
-                sources.append(Source(url: url, document: document))
-                added += (0..<document.pageCount).map { Page(source: sources.count - 1, index: $0) }
-            } else if ImageTools.isImage(url), let image = NSImage(contentsOf: url), let page = PDFPage(image: image) {
-                let document = PDFDocument()
-                document.insert(page, at: 0)
-                sources.append(Source(url: url, document: document))
-                added.append(Page(source: sources.count - 1, index: 0))
-            } else {
-                failed.append(url.lastPathComponent)
-            }
+            guard let document = Self.open(url) else { failed.append(url.lastPathComponent); continue }
+            sources.append(Source(url: url, document: document))
+            added += (0..<document.pageCount).map { Page(source: sources.count - 1, index: $0) }
         }
         guard !added.isEmpty else { return failed }
         if !pages.isEmpty { remember() }
@@ -89,6 +80,18 @@ final class OrganizerModel {
         // Pages added later are picked, so they can be moved at once; the file opened first starts with none.
         selection = first ? [] : Set(added.map(\.id))
         return failed
+    }
+
+    /// A file as pages: a PDF (not locked), or a picture as a page of its own. Nil when it can't be read.
+    nonisolated static func open(_ url: URL) -> PDFDocument? {
+        if url.pathExtension.lowercased() == "pdf" {
+            guard let document = PDFDocument(url: url), !document.isLocked else { return nil }
+            return document
+        }
+        guard ImageTools.isImage(url), let image = NSImage(contentsOf: url), let page = PDFPage(image: image) else { return nil }
+        let document = PDFDocument()
+        document.insert(page, at: 0)
+        return document
     }
 
     func page(_ page: Page) -> PDFPage? { sources[page.source].document.page(at: page.index) }
@@ -195,33 +198,55 @@ final class OrganizerModel {
 
     // MARK: Saving
 
-    /// A new PDF of these pages, turned as shown, with their notes and links.
-    func document(of chosen: [Page]) -> PDFDocument {
-        let result = PDFDocument()
-        var placed: [Page] = []
-        for page in chosen {
-            guard let copy = self.page(page)?.copy() as? PDFPage else { continue }
-            copy.rotation = ((copy.rotation + page.turns * 90) % 360 + 360) % 360
-            result.insert(copy, at: result.pageCount)
-            placed.append(page)
-        }
-        // Links to other pages lead to where those pages are now (the first copy of a duplicated one).
-        for (number, page) in placed.enumerated() {
-            guard let copy = result.page(at: number), let original = self.page(page) else { continue }
-            PDFTools.retargetLinks(on: copy, copiedFrom: original, in: result) { old in
-                placed.firstIndex { $0.source == page.source && $0.index == old }
-            }
-        }
-        return result
+    /// One page to write: which file, which page of it, and how much more it is turned. Plain facts, so the
+    /// writing can run on another thread, which opens the files again for itself.
+    struct Planned: Sendable {
+        let url: URL
+        let index: Int
+        let turns: Int
     }
 
-    /// Writes the pages (or only the selected ones) to a new file next to the first one; returns it.
-    func save(selectedOnly: Bool) -> URL? {
+    /// How many pages are being saved; nil when not saving. Meanwhile the grid can't be changed.
+    private(set) var saving: Int?
+    var isSaving: Bool { saving != nil }
+
+    /// A new PDF of these pages, turned as shown, with their notes and links. False when a file couldn't be opened
+    /// again or the new one couldn't be written. Runs on any thread.
+    nonisolated static func write(_ plan: [Planned], to output: URL) -> Bool {
+        var opened: [URL: PDFDocument] = [:]
+        let result = PDFDocument()
+        var placed: [Planned] = []
+        for planned in plan {
+            guard let document = opened[planned.url] ?? open(planned.url) else { return false }
+            opened[planned.url] = document
+            guard let copy = document.page(at: planned.index)?.copy() as? PDFPage else { continue }
+            copy.rotation = ((copy.rotation + planned.turns * 90) % 360 + 360) % 360
+            result.insert(copy, at: result.pageCount)
+            placed.append(planned)
+        }
+        // Links to other pages lead to where those pages are now (the first copy of a duplicated one).
+        for (number, planned) in placed.enumerated() {
+            guard let copy = result.page(at: number), let original = opened[planned.url]?.page(at: planned.index) else { continue }
+            PDFTools.retargetLinks(on: copy, copiedFrom: original, in: result) { old in
+                placed.firstIndex { $0.url == planned.url && $0.index == old }
+            }
+        }
+        return result.write(to: output)
+    }
+
+    /// Writes the pages (or only the selected ones) to a new file next to the first one, on another thread; returns
+    /// it. Nil when a save is already under way or it couldn't be written.
+    func save(selectedOnly: Bool) async -> URL? {
+        guard saving == nil else { return nil }
         let chosen = selectedOnly ? pages.filter { selection.contains($0.id) } : pages
         guard !chosen.isEmpty, let first = sources.first?.url else { return nil }
         let note = selectedOnly ? L("\(chosen.count) sayfa", "\(chosen.count) pages") : L("düzenlenmiş", "arranged")
         let output = FileTools.output(for: first, note: note, ext: "pdf")
-        guard document(of: chosen).write(to: output) else {
+        let plan = chosen.map { Planned(url: sources[$0.source].url, index: $0.index, turns: $0.turns) }
+        saving = plan.count
+        let written = await Task.detached(priority: .userInitiated) { Self.write(plan, to: output) }.value
+        saving = nil
+        guard written else {
             Monitor.panelActions.flash(L("Kaydedilemedi", "Couldn't save"))
             return nil
         }
@@ -234,6 +259,8 @@ final class OrganizerModel {
 final class OrganizerController: NSObject, NSWindowDelegate {
     let model: OrganizerModel
     private var window: NSWindow?
+    /// Asked to close while saving: closes once the save is done.
+    private var closing = false
 
     init(model: OrganizerModel) {
         self.model = model
@@ -260,13 +287,29 @@ final class OrganizerController: NSObject, NSWindowDelegate {
     }
 
     private func save(selectedOnly: Bool) {
-        guard let output = model.save(selectedOnly: selectedOnly) else { return }
-        Monitor.panelActions.flash(L("Kaydedildi: \(output.lastPathComponent)", "Saved: \(output.lastPathComponent)"))
-        NSWorkspace.shared.activateFileViewerSelecting([output])
+        guard !model.isSaving else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            guard let output = await model.save(selectedOnly: selectedOnly) else {
+                closing = false
+                return
+            }
+            Monitor.panelActions.flash(L("Kaydedildi: \(output.lastPathComponent)", "Saved: \(output.lastPathComponent)"))
+            NSWorkspace.shared.activateFileViewerSelecting([output])
+            if closing {
+                closing = false
+                window?.performClose(nil)
+            }
+        }
     }
 
-    /// Unsaved changes: ask before throwing them away.
+    /// Unsaved changes: ask before throwing them away. While saving, the window waits for the file to be written
+    /// and closes then (it stays open if it couldn't be written).
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if model.isSaving {
+            closing = true
+            return false
+        }
         guard model.edited else { return true }
         let alert = NSAlert()
         alert.messageText = L("Değişiklikler kaydedilsin mi?", "Save the changes?")
@@ -276,8 +319,9 @@ final class OrganizerController: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: L("Kaydetme", "Don't save"))
         switch alert.runModal() {
         case .alertFirstButtonReturn:
+            closing = true
             save(selectedOnly: false)
-            return !model.edited
+            return false
         case .alertThirdButtonReturn: return true
         default: return false
         }
@@ -326,6 +370,8 @@ struct OrganizerView: View {
         .background(MenuMaterial().ignoresSafeArea())
         .appearanceRoot(opaqueFill: Theme.surface)
         .background(shortcuts)
+        // While saving, the grid shows what will be written and can't be changed.
+        .disabled(model.isSaving)
     }
 
     private var bar: some View {
@@ -349,6 +395,7 @@ struct OrganizerView: View {
 
     private var footer: some View {
         HStack(spacing: Theme.Spacing.m) {
+            if model.isSaving { ProgressView().controlSize(.small) }
             Text(verbatim: summary).font(Theme.small).foregroundStyle(Theme.textMuted).monospacedDigit()
             Slider(value: $thumb, in: 100...260).frame(width: 120).controlSize(.small)
                 .help(L("Küçük resim boyutu", "Thumbnail size"))
@@ -366,6 +413,7 @@ struct OrganizerView: View {
     }
 
     private var summary: String {
+        if let saving = model.saving { return L("\(saving) sayfa kaydediliyor…", "Saving \(saving) pages…") }
         let pages = L("\(model.pages.count) sayfa", "\(model.pages.count) pages")
         guard !model.selection.isEmpty else { return pages + L(" · sürükleyerek sırala, tıklayarak seç", " · drag to reorder, click to select") }
         return pages + L(" · \(model.selection.count) seçili", " · \(model.selection.count) selected")

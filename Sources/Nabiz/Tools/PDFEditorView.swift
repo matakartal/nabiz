@@ -19,7 +19,7 @@ struct EditorView: View {
         GeometryReader { geometry in
             let bar = max(geometry.safeAreaInsets.top, 38)
             VStack(spacing: 0) {
-                topBar.frame(height: bar)
+                topBar.frame(height: bar).disabled(model.isSaving)
                 Rectangle().fill(Theme.hairline).frame(height: 1)
                 HStack(spacing: 0) {
                     if thumbnails {
@@ -29,9 +29,9 @@ struct EditorView: View {
                     ZStack(alignment: .top) {
                         HostedView(view: model.canvas)
                             .background(style == "opaque" ? Theme.track : Theme.track.opacity(0.6))
-                        if let toast = model.toast {
+                        if let toast = model.message {
                             Text(verbatim: toast)
-                                .font(Theme.smallStrong)
+                                .font(Theme.smallStrong).monospacedDigit()
                                 .foregroundStyle(Theme.text)
                                 .padding(.horizontal, Theme.Spacing.m)
                                 .padding(.vertical, Theme.Spacing.xs + 2)
@@ -42,10 +42,10 @@ struct EditorView: View {
                                 .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                         }
                     }
-                    .animation(reduceMotion ? nil : .spring(duration: 0.3), value: model.toast)
+                    .animation(reduceMotion ? nil : .spring(duration: 0.3), value: model.message)
                 }
                 Rectangle().fill(Theme.hairline).frame(height: 1)
-                bottomBar.frame(height: 44)
+                bottomBar.frame(height: 44).disabled(model.isSaving)
             }
             .ignoresSafeArea(.container, edges: .top)
         }
