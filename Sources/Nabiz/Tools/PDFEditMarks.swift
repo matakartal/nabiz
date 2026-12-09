@@ -36,20 +36,28 @@ final class TextEditMark: PageMark {
     var covers = true
     /// Where the old line's first letter sat on its baseline, when the page's own instructions tell.
     let origin: CGPoint?
+    /// Which way the old line ran on the page (radians; 0 is left to right): a turned page's lines run up or down
+    /// it, so they read level on screen.
+    let angle: CGFloat
+    /// Where the mark sits when it hasn't been moved: over the old line, as long as the new words.
+    private(set) var home: CGRect
 
     /// `sameFont`: the very font the line was set in, which needs no squeezing.
-    init(line: CGRect, before: String, font: NSFont, textColor: NSColor, fill: NSColor, origin: CGPoint? = nil, sameFont: Bool = false) {
+    init(line: CGRect, before: String, font: NSFont, textColor: NSColor, fill: NSColor, origin: CGPoint? = nil, sameFont: Bool = false,
+         angle: CGFloat = 0) {
         self.line = line
         self.before = before
         self.origin = origin
+        self.angle = angle
         self.text = before
         self.typeface = font
         self.textColor = textColor
         self.fill = fill
+        self.home = line
         super.init(bounds: line)
         // A stand-in font runs wider or narrower than the old one: squeezed or spread a little so the old words
         // would fill the old line, which keeps the line about as long as it was.
-        let wanted = line.maxX - start, natural = width(of: before)
+        let wanted = line.applying(turn.inverted()).maxX, natural = width(of: before)
         if !sameFont, natural > 1, wanted > 1 { stretch = min(1.15, max(0.85, wanted / natural)) }
         fit()
     }
@@ -61,6 +69,10 @@ final class TextEditMark: PageMark {
     /// Where the letters sit: the old line's bottom is its lowest letter's tail.
     var baseline: CGFloat { origin?.y ?? line.minY - typeface.descender }
     private var start: CGFloat { origin?.x ?? line.minX }
+    /// From along the line (its first letter at 0,0, running to the right) to the page.
+    private var turn: CGAffineTransform { CGAffineTransform(translationX: start, y: baseline).rotated(by: angle) }
+    /// How far the mark was dragged from its line: the new words are written there.
+    var shift: CGVector { CGVector(dx: bounds.minX - home.minX, dy: bounds.minY - home.minY) }
 
     /// How much wider (above 1) or narrower the letters are drawn than the font has them.
     private(set) var stretch: CGFloat = 1
@@ -71,18 +83,26 @@ final class TextEditMark: PageMark {
         CTLineGetTypographicBounds(PDFTools.line(words, size: typeface.pointSize, color: textColor.cgColor, font: typeface), nil, nil, nil)
     }
 
+    /// As long as the old line or the new words, whichever is longer; worked out along the line, so a line running
+    /// up a turned page grows up it. Stays where it was dragged.
     private func fit() {
-        bounds = CGRect(x: line.minX - 1, y: line.minY - 1, width: max(line.width, start - line.minX + textWidth) + 2, height: line.height + 2)
+        let moved = shift
+        let level = line.applying(turn.inverted())
+        let box = CGRect(x: level.minX - 1, y: level.minY - 1, width: max(level.width, -level.minX + textWidth) + 2, height: level.height + 2)
+        home = box.applying(turn)
+        bounds = home.offsetBy(dx: moved.dx, dy: moved.dy)
     }
 
     override func draw(with box: PDFDisplayBox, in context: CGContext) {
         context.saveGState()
+        // The paper goes over the old line, even when the new words were dragged elsewhere.
         if covers {
             context.setFillColor(fill.cgColor)
-            context.fill(bounds)
+            context.fill(home)
         }
         context.textMatrix = .identity
-        context.translateBy(x: start, y: baseline)
+        context.translateBy(x: shift.dx, y: shift.dy)
+        context.concatenate(turn)
         context.scaleBy(x: stretch, y: 1)
         context.textPosition = .zero
         CTLineDraw(PDFTools.line(text, size: typeface.pointSize, color: textColor.cgColor, font: typeface), context)
@@ -93,9 +113,13 @@ final class TextEditMark: PageMark {
 /// A picture or a signature, placed on the page.
 final class ImageMark: PageMark {
     let image: CGImage
+    /// Quarter turns of the page it was put on (its rotation / 90): drawn turned back that much, so it stands
+    /// upright on screen as it was placed.
+    let turns: Int
 
-    init(image: CGImage, bounds: CGRect) {
+    init(image: CGImage, bounds: CGRect, turns: Int = 0) {
         self.image = image
+        self.turns = (turns % 4 + 4) % 4
         super.init(bounds: bounds)
     }
 
@@ -106,7 +130,10 @@ final class ImageMark: PageMark {
     override func draw(with box: PDFDisplayBox, in context: CGContext) {
         context.saveGState()
         context.interpolationQuality = .high
-        context.draw(image, in: bounds)
+        context.translateBy(x: bounds.midX, y: bounds.midY)
+        context.rotate(by: CGFloat(turns) * .pi / 2)
+        let size = turns % 2 == 0 ? bounds.size : CGSize(width: bounds.height, height: bounds.width)
+        context.draw(image, in: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height))
         context.restoreGState()
     }
 }
@@ -355,8 +382,9 @@ extension PDFTools {
                 for piece in textPieces(of: page, avoiding: black + list.compactMap { ($0 as? TextEditMark)?.line }) {
                     drawInvisible(piece.text, in: piece.rect, context: context)
                 }
-                for case let mark as TextEditMark in list where !black.contains(where: { $0.intersects(mark.line) }) {
-                    drawInvisible(mark.text, in: CGRect(x: mark.line.minX, y: mark.line.minY, width: mark.textWidth, height: mark.line.height), context: context)
+                for case let mark as TextEditMark in list where !black.contains(where: { $0.intersects(mark.bounds) }) {
+                    drawInvisible(mark.text, in: CGRect(x: mark.line.minX + mark.shift.dx, y: mark.line.minY + mark.shift.dy, width: mark.textWidth,
+                                                        height: mark.line.height), context: context)
                 }
             } else {
                 if let ref = page.pageRef { context.drawPDFPage(ref) }

@@ -222,7 +222,7 @@ final class EditorModel {
     /// The size for the selected mark too: a line's width, a text box's letters.
     func setSize(_ new: ShotSize) {
         size = new
-        guard let selected, let page = selected.page else { return }
+        guard let selected, selected.page != nil else { return }
         if selected.type == "FreeText" {
             let font = NSFont(descriptor: (selected.font ?? .systemFont(ofSize: 14)).fontDescriptor, size: fontSize)
             change(selected) {
@@ -234,11 +234,12 @@ final class EditorModel {
                 }
             }
         } else if ["Square", "Circle", "Line", "Ink", "Underline", "StrikeOut"].contains(selected.type ?? "") {
-            let border = PDFBorder()
-            border.lineWidth = lineWidth
-            selected.border = border
-            canvas.annotationsChanged(on: page)
-            edited = true
+            let width = lineWidth
+            change(selected) {
+                let border = ($0.border?.copy() as? PDFBorder) ?? PDFBorder()
+                border.lineWidth = width
+                $0.border = border
+            }
         }
     }
 
@@ -350,6 +351,7 @@ final class EditorModel {
         let fontColor: NSColor?
         let text: String?
         let font: NSFont?
+        let lineWidth: CGFloat?
 
         init(_ annotation: PDFAnnotation) {
             bounds = annotation.bounds
@@ -358,6 +360,7 @@ final class EditorModel {
             fontColor = annotation.fontColor
             text = (annotation as? TextEditMark)?.text
             font = (annotation as? TextEditMark)?.typeface ?? annotation.font
+            lineWidth = annotation.border?.lineWidth
         }
 
         func restore(_ annotation: PDFAnnotation) {
@@ -370,6 +373,11 @@ final class EditorModel {
             annotation.contents = contents
             annotation.color = color
             if let fontColor { annotation.fontColor = fontColor }
+            if let lineWidth, annotation.border?.lineWidth != lineWidth {
+                let border = (annotation.border?.copy() as? PDFBorder) ?? PDFBorder()
+                border.lineWidth = lineWidth
+                annotation.border = border
+            }
             annotation.bounds = bounds
         }
     }
@@ -414,11 +422,15 @@ final class EditorModel {
         let box = page.bounds(for: .cropBox)
         let visible = canvas.convert(canvas.bounds, to: page).intersection(box)
         let area = visible.isNull || visible.isEmpty ? box : visible
-        let aspect = CGFloat(image.height) / CGFloat(max(1, image.width))
-        var width = preferred ?? min(box.width * 0.5, CGFloat(image.width) * 0.75)
+        // On a turned page the picture lies on its side in the page's own coordinates, so it stands upright on screen.
+        let turns = page.rotation / 90
+        let sideways = turns % 2 != 0
+        let aspect = sideways ? CGFloat(image.width) / CGFloat(max(1, image.height)) : CGFloat(image.height) / CGFloat(max(1, image.width))
+        var width = preferred.map { sideways ? $0 / max(aspect, 0.01) : $0 } ?? min(box.width * 0.5, CGFloat(sideways ? image.height : image.width) * 0.75)
         width = min(width, area.width * 0.9, area.height * 0.9 / max(aspect, 0.01))
         let size = CGSize(width: width, height: width * aspect)
-        let mark = ImageMark(image: image, bounds: CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height))
+        let mark = ImageMark(image: image, bounds: CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height),
+                             turns: turns)
         add(mark, to: page)
         tool = .select
         select(mark)
@@ -454,6 +466,11 @@ final class EditorModel {
     func save(to target: URL? = nil) -> URL? {
         canvas.endEditing(commit: true)
         let target = target ?? output ?? FileTools.output(for: url, note: L("düzenlenmiş", "edited"), ext: "pdf")
+        // The original stays as it was: writing over it would read and write the same file at once.
+        guard !isOriginal(target) else {
+            say(L("Asıl dosyanın üstüne yazılamaz; başka bir ad seç", "Can't write over the original; pick another name"))
+            return nil
+        }
         do {
             let leftovers = try PDFTools.saveEdited(document, original: url, to: target)
             output = target
@@ -476,14 +493,19 @@ final class EditorModel {
         panel.nameFieldStringValue = (output ?? FileTools.output(for: url, note: L("düzenlenmiş", "edited"), ext: "pdf")).lastPathComponent
         let done: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard response == .OK, let picked = panel.url else { return }
-            // The original stays as it was: writing over it would read and write the same file at once.
-            if picked.standardizedFileURL == self?.url.standardizedFileURL {
-                self?.say(L("Asıl dosyanın üstüne yazılamaz; başka bir ad seç", "Can't write over the original; pick another name"))
-                return
-            }
             self?.save(to: picked)
         }
         if let window { panel.beginSheetModal(for: window, completionHandler: done) } else { done(panel.runModal()) }
+    }
+
+    /// `target` is the opened file itself, however its path is written: other capitals ("Letter.pdf" for
+    /// "letter.pdf" on a Mac's disk), or through a link.
+    private func isOriginal(_ target: URL) -> Bool {
+        if target.standardizedFileURL == url.standardizedFileURL { return true }
+        let key: Set<URLResourceKey> = [.fileResourceIdentifierKey]
+        guard let mine = try? url.resourceValues(forKeys: key).fileResourceIdentifier,
+              let theirs = try? target.resourceValues(forKeys: key).fileResourceIdentifier else { return false }
+        return mine.isEqual(theirs)
     }
 
     func revealSaved() {

@@ -292,7 +292,8 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
     override func keyDown(with event: NSEvent) {
         guard let model, field == nil else { return super.keyDown(with: event) }
         switch event.keyCode {
-        case 51, 117 where model.selected != nil:
+        // A `where` belongs to the one key before it only, so each key has its own.
+        case 51 where model.selected != nil, 117 where model.selected != nil:
             model.deleteSelected()
         case 53:
             model.select(nil)
@@ -313,7 +314,7 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
             } else {
                 super.keyDown(with: event)
             }
-        case 123, 124, 125, 126 where model.selected.map { movable($0) } == true:
+        case 123...126 where model.selected.map { movable($0) } == true:
             // Arrows nudge the selected mark by a point (ten with ⇧).
             guard let selected = model.selected else { return }
             let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
@@ -426,22 +427,30 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
         // where the line's first letter sits.
         var typeface: NSFont?
         var origin: CGPoint?
+        var angle: CGFloat = 0
         var fileFont = ""
         if let index = document?.index(for: page), index != NSNotFound, let (raw, runs) = model?.fileText(onPage: index),
            let first = runs.filter({ $0.size > 0.5 && $0.origin.y >= bounds.minY - 2 && $0.origin.y <= bounds.maxY + 1
-                                     && $0.origin.x >= bounds.minX - 3 && $0.origin.x <= bounds.maxX - 1 }).min(by: { $0.origin.x < $1.origin.x }) {
+                                     && $0.origin.x >= bounds.minX - 3 && $0.origin.x <= bounds.maxX - 1 }).min(by: { Self.along($0) < Self.along($1) }) {
             origin = first.origin
+            angle = first.angle
             size = first.size
             typeface = first.font.map { PDFTools.pdfFont($0, in: raw, size: size, letters: text) }
             fileFont = PDFTools.plainName(first.font?["BaseFont"]?.name ?? "")
         }
         let mark = TextEditMark(line: bounds, before: text, font: typeface ?? PDFTools.matchingFont(font, size: size), textColor: color,
                                 fill: PDFTools.paperColor(around: bounds, on: page), origin: origin,
-                                sameFont: !fileFont.isEmpty && typeface?.fontName == fileFont)
+                                sameFont: !fileFont.isEmpty && typeface?.fontName == fileFont, angle: angle)
         let range = line.range(at: 0, on: page)
         let clicked = page.characterIndex(at: point)
         let caret = range.location != NSNotFound && clicked >= range.location ? min(clicked - range.location, text.count) : text.count
         return (mark, caret)
+    }
+
+    /// How far along its own direction a piece of text starts: the leftmost on a level line, the lowest on a line
+    /// running up a turned page.
+    private static func along(_ run: PDFRaw.TextRun) -> CGFloat {
+        run.origin.x * cos(run.angle) + run.origin.y * sin(run.angle)
     }
 
     private func askNote(_ text: String) -> String? {
@@ -546,7 +555,7 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
         let textWidth = (field.stringValue as NSString).size(withAttributes: [.font: font]).width
         let lineHeight = ceil(font.ascender - font.descender + font.leading) + 4
         if let mark = annotation as? TextEditMark {
-            let rect = convert(mark.line, from: page)
+            let rect = convert(mark.line.offsetBy(dx: mark.shift.dx, dy: mark.shift.dy), from: page)
             let width = max(rect.width, textWidth) + 12 * scale
             field.frame = CGRect(x: rect.minX - 2, y: rect.midY - lineHeight / 2, width: width + 4, height: lineHeight)
         } else {

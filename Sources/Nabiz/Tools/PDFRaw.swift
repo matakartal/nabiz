@@ -71,7 +71,25 @@ struct PDFRaw {
         case compressed(stream: Int, index: Int)
     }
 
+    /// An object stream's unpacked bytes, and where each object in it starts (by number, and in order).
+    private struct ObjectStream {
+        var data: [UInt8]
+        var first: Int
+        var offsets: [Int: Int] = [:]
+        var order: [Int] = []
+    }
+
+    /// The object streams unpacked so far, shared by copies of the reader.
+    private final class Unpacked: @unchecked Sendable {
+        private let lock = NSLock()
+        private var streams: [Int: ObjectStream] = [:]
+
+        func get(_ number: Int) -> ObjectStream? { lock.withLock { streams[number] } }
+        func set(_ number: Int, _ stream: ObjectStream) { lock.withLock { streams[number] = stream } }
+    }
+
     let bytes: [UInt8]
+    private let unpacked = Unpacked()
     private var entries: [Int: Entry] = [:]
     private(set) var trailer = Dict()
     /// The newest cross-reference section is a stream (PDF 1.5 and later), so the update writes one too.
@@ -152,7 +170,8 @@ struct PDFRaw {
         }
         var pair = 0
         while pair + 1 < index.count {
-            for number in index[pair]..<(index[pair] + index[pair + 1]) {
+            // A damaged count below zero reads as none (a range can't run backwards).
+            for number in index[pair]..<(index[pair] + max(0, index[pair + 1])) {
                 guard position + row <= data.count else { break }
                 let type = field(widths[0], default: 1), second = field(widths[1], default: 0), third = field(widths[2], default: 0)
                 guard entries[number] == nil else { continue }
@@ -212,22 +231,34 @@ struct PDFRaw {
         switch entries[number] {
         case .direct(let offset): return try readIndirect(at: offset)
         case .compressed(let stream, let index):
-            let container = try object(stream)
-            guard let dict = container.dict, let count = dict["N"]?.int, let first = dict["First"]?.int else { throw Failure.damaged("object stream") }
-            let data = try decode(container)
-            var header = Scanner(data, at: 0)
-            var offsets: [(Int, Int)] = []
-            for _ in 0..<count {
-                guard case .object(.int(let objectNumber)) = try header.token(), case .object(.int(let offset)) = try header.token() else { break }
-                offsets.append((objectNumber, offset))
-            }
-            guard let entry = offsets.first(where: { $0.0 == number }) ?? (index < offsets.count ? offsets[index] : nil) else {
+            let unpacked = try objectStream(stream)
+            guard let offset = unpacked.offsets[number] ?? (index < unpacked.order.count ? unpacked.order[index] : nil) else {
                 throw Failure.damaged("object \(number)")
             }
-            var scanner = Scanner(data, at: first + entry.1)
+            var scanner = Scanner(unpacked.data, at: unpacked.first + offset)
             return try scanner.object()
         case .free, nil: return .null
         }
+    }
+
+    /// A stream holding many small objects, unpacked once: a big file keeps hundreds of pages in one, and unpacking
+    /// it again for each would take seconds.
+    private func objectStream(_ number: Int) throws -> ObjectStream {
+        if let known = unpacked.get(number) { return known }
+        // Always a stream of its own in the file; one said to sit inside another is damage (and would never end).
+        guard case .direct(let at) = entries[number] else { throw Failure.damaged("object stream") }
+        let container = try readIndirect(at: at)
+        guard let dict = container.dict, let count = dict["N"]?.int, let first = dict["First"]?.int else { throw Failure.damaged("object stream") }
+        let data = try decode(container)
+        var header = Scanner(data, at: 0)
+        var found = ObjectStream(data: data, first: first)
+        for _ in 0..<max(0, count) {
+            guard case .object(.int(let objectNumber)) = try header.token(), case .object(.int(let offset)) = try header.token() else { break }
+            if found.offsets[objectNumber] == nil { found.offsets[objectNumber] = offset }
+            found.order.append(offset)
+        }
+        unpacked.set(number, found)
+        return found
     }
 
     func resolve(_ object: Object?) throws -> Object {
@@ -539,7 +570,8 @@ extension PDFRaw {
 
         init(_ bytes: [UInt8], at position: Int) {
             self.bytes = bytes
-            self.position = position
+            // A damaged file can point before its own start: read as its end, where there is nothing to find.
+            self.position = position < 0 ? bytes.count : position
         }
 
         static func isSpace(_ byte: UInt8) -> Bool { byte == 0 || byte == 9 || byte == 10 || byte == 12 || byte == 13 || byte == 32 }
@@ -738,6 +770,8 @@ extension PDFRaw {
         var origin: CGPoint
         var size: CGFloat
         var font: Dict?
+        /// Which way the letters run on the page (radians; 0 is left to right).
+        var angle: CGFloat = 0
     }
 
     /// A form (a drawing kept apart and drawn by name) written again without some of its text.
@@ -808,7 +842,8 @@ extension PDFRaw {
             let matrix = textMatrix.concatenating(ctm)
             let point = CGPoint(x: matrix.tx, y: matrix.ty)
             let tall = CGSize(width: 0, height: fontSize).applying(matrix)
-            result.runs.append(TextRun(origin: point, size: hypot(tall.width, tall.height), font: font(fontName)))
+            let angle = atan2(matrix.b, matrix.a)
+            result.runs.append(TextRun(origin: point, size: hypot(tall.width, tall.height), font: font(fontName), angle: abs(angle) < 0.001 ? 0 : angle))
             return rects.contains { point.y >= $0.minY - 2 && point.y <= $0.maxY + 1 && point.x >= $0.minX - 3 && point.x <= $0.maxX - 1 }
         }
 
