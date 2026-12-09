@@ -1,66 +1,89 @@
 <div align="center">
-
-<img src="Resources/AppIcon-1024.png" width="112" alt="Nabız 图标">
+<img src="Resources/AppIcon-1024.png" width="96" alt="Nabız 应用图标">
 
 # Nabız
 
-**免费的开源 macOS 菜单栏应用，集系统监视和开发工具于一身。**
+**把系统监控、开发工具和常用操作放进 Mac 菜单栏。**
 
-查看哪些应用占用系统资源、查找端口对应的进程，并跟踪 Claude、Codex 或 Gemini 的用量限额。
-还内置启动器、剪贴板历史、截图标注和屏幕录制。
+看看什么拖慢了 Mac、哪个进程占用了端口、AI 用量还剩多少。也可以在同一个应用里录屏、签署 PDF 或打开笔记。
 
-<a href="../../releases/latest"><img src="https://img.shields.io/badge/%E5%85%8D%E8%B4%B9%E4%B8%8B%E8%BD%BD-Nab%C4%B1z-1DB954?style=for-the-badge&logo=apple&logoColor=white" alt="下载 Nabız"></a>
+**免费开源 · macOS 14 及以上 · 支持 Apple 芯片和 Intel Mac**
 
-[English](README.md) · [Türkçe](README.tr.md)
+[下载](../../releases/latest) · [安装](#安装) · [功能](#功能) · [隐私](#隐私) · [English](README.md) · [Türkçe](README.tr.md)
 
-<br>
-
-<img src="docs/hero.jpg" alt="Nabız：菜单栏、面板、AI 对话窗口和启动器">
-
+<img src="docs/hero.jpg" alt="Nabız 的系统面板、菜单栏、AI 对话和键盘启动器">
 </div>
-
-## 一分钟上手
-
-1. [下载最新 DMG](../../releases/latest)，或[通过 Homebrew 安装](#安装)。支持 macOS 14 及以上的 Apple 芯片和 Intel Mac。
-2. 点击菜单栏里的 Nabız 图标，查看 CPU、内存、电池和处理建议。
-3. 按 **⌃⌥Space** 打开启动器并输入 `:3000`，查看哪个进程占用该端口。按 **⌃⌥S** 截图并添加标注。
-
-## 功能
-
-- **面板：** 菜单栏显示 CPU、内存、GPU、网络、磁盘、电池、AI 用量限额、行情或汇率。内存不足时告诉你原因，并一键执行
-  释放最多内存的那一步。还有历史记录、外接显示器亮度、日历、天气（无需定位权限）、Hyperliquid 行情和汇率，以及通过公开地址只读查看的
-  Hyperliquid 持仓（接近强平时提醒）。顶部第四个仪表显示某个行情的 24 小时走势（默认 BTC）。
-- **Komuta：** 从面板的四方格按钮、菜单栏图标的右键菜单、启动器中输入 "komuta" 或 Dock 图标打开，也可每天早上自动打开。
-  概览用几句话总结今天，提供快捷工具和一键处理的“待你处理”；公司与产品（事项、会议与决定、证件、税号和 IBAN）、
-  Markdown 笔记与待办（用文字写日期和优先级，并提醒）、日历、健康（习惯、屏幕时间、睡眠、喝水、体重）与周报，
-  以及按每日计划阅读《古兰经》、《旧约》和《新约》：记住读到的经文，可用四种颜色标记、划线、加书签和笔记，并在页面旁与 AI 讨论。
-- **AI 对话（⌃⌥I，在 Komuta 中）：** 默认使用 Apple 设备端模型——免费、无需账号、数据不离开 Mac、离线可用（Apple Intelligence，
-  macOS 26）。也可切换到 Claude、Codex、Grok 或 Gemini；Claude、Codex 和 Grok 可以联网搜索并附上来源。模型旁的 **Nabız**
-  按钮打开时，Claude 和 Codex 可以只读地查看你在 Nabız 中的公司、笔记、日历和这台 Mac；关闭时就像普通 AI 一样回答。
-- **为 AI 时代的开发者而做：** 查看并一键停止被遗忘的开发服务器，输入 `:3000` 查看谁占用了端口；Claude Code 和
-  Cursor 可以通过 **MCP**（模型上下文协议）读取这些信息，复用已在运行的服务器。在用完之前看到 Claude、Codex、Gemini 的用量限额，也可显示在 Claude Code 的状态栏里（设置 → AI 限额 → 复制设置，粘贴到 `~/.claude/settings.json`）；一个账号快用完时，一键用另一个账号打开新的 CLI 会话。
-  列出所有正在运行的 Claude Code 会话，等待授权的排在最前，并可发送通知；还能看到今天和本周用了多少 token、按 API 价格折合多少钱（按会话、项目和模型）。
-  清理 AI 智能体（agent）用完的 Git worktree、构建目录、闲置的 `node_modules` 和多余的模拟器——列出大小，询问后才删除。
-- **截图（⌃⌥S）与录屏（⌃⌥R）：** 箭头、方框、文字、步骤编号、模糊和边框；录屏会平滑指针并在点击处放大，可导出
-  4K MP4 或 GIF。
-- **启动器（⌃⌥Space）：** 应用、文件、命令、计算与换算、剪贴板历史（⌃⌥V）、代码片段、可为任意一项设置自己的快捷键或别名。
-- **日常工具：** 番茄钟与专注模式、保持唤醒、计时器、浮动笔记（⌃⌥M）、窗口布局、取色、屏幕文字识别、网速测试等。
 
 ## 安装
 
+从[最新版本](../../releases/latest)下载 DMG，将 Nabız 拖入“应用程序”文件夹。发布版本已签名并通过 Apple 公证。菜单栏面板会显示可用更新。
+
+也可以使用 Homebrew 安装：
+
 ```bash
-brew tap matakartal/nabiz https://github.com/matakartal/nabiz && brew trust matakartal/nabiz && brew install --cask matakartal/nabiz/nabiz
+brew tap matakartal/nabiz https://github.com/matakartal/nabiz
+brew trust matakartal/nabiz
+brew install --cask matakartal/nabiz/nabiz
 ```
 
-或从 [Releases](../../releases/latest) 下载 `Nabiz-x.y.z.dmg`，拖入“应用程序”文件夹。已签名并经 Apple 公证，
-支持 Apple 芯片和 Intel，需要 macOS 14 或更高版本。界面目前提供英语和土耳其语。
+打开 Nabız 后，点击菜单栏图标。按 **⌃⌥Space** 打开启动器，输入 `:3000` 查找占用端口的进程，或输入 `5 km mi` 将公里换算成英里。快捷键可以在设置中修改。
+
+## 功能
+
+| 想做什么 | 在哪里操作 |
+| --- | --- |
+| 找出占用 CPU 或内存的应用 | **系统面板。** 实时查看 CPU、内存、GPU、网络、磁盘和电池，并查看高内存占用或闲置模拟器的处理建议。 |
+| 查看正在运行的服务和项目 | **开发工具。** 按项目查找端口和开发服务器，查看 Git 分支和未推送的提交，清理前检查旧构建文件，并管理 Homebrew 更新。 |
+| 查看 AI 限额和等待中的会话 | **AI 用量。** 跟踪 Claude、Codex 和 Gemini 的用量限额，查看正在等你授权的 Claude Code 会话、Token 用量和估算的 API 费用。 |
+| 找到应用、文件或复制过的内容 | **启动器和剪贴板。** 打开应用、文件和快捷指令，换算单位、格式化 JSON、比较复制的文本，或从剪贴板历史找回内容。 |
+| 录制或演示一个操作 | **截图和录屏。** 给截图加箭头、步骤编号或模糊效果。录制窗口或区域时可以加入音频和摄像头画面，编辑时添加点击缩放或字幕，再导出 MP4 或 GIF。 |
+| 编辑 PDF、图片或视频 | **访达 → 服务 → 使用 Nabız 编辑。** 编辑和签署 PDF，让扫描件可以搜索，转换或缩放图片，裁剪视频，或者预览并撤销批量重命名。 |
+| 安排一天的工作和生活 | **Komuta。** 在同一个窗口查看日历、Markdown 笔记、待办、公司记录、习惯和阅读计划。点击面板中的四方格按钮打开。 |
+
+面板还提供天气、汇率和可选的 Hyperliquid 只读持仓。番茄钟、窗口布局、保持唤醒、浮动笔记和屏幕文字识别等工具，可从面板里的功能帮助入口查看。
+
+| 启动器 | 截图编辑器 |
+| --- | --- |
+| ![显示开发工具的启动器](docs/launcher-dev.png) | ![带标注工具的截图编辑器](docs/screenshot-editor.png) |
+
+## AI 对话
+
+按 **⌃⌥I** 在 Komuta 中打开对话。如果 Mac 运行 macOS 26 或以上版本且已启用 Apple Intelligence，Apple 的设备端模型可以离线回答。也可以通过现有的命令行工具及账户选择 Claude、Codex、Grok 或 Gemini。Claude、Codex 和 Grok 可以联网搜索并附上来源。
+
+在 Claude 或 Codex 对话中打开 **Nabız** 开关，可让所选服务商以只读方式访问相关笔记、日历事件或项目状态。对话支持附件、搜索、文件夹和置顶。
+
+## Claude Code 与 Cursor
+
+在 **设置 → MCP** 中启用连接。Claude Code、Claude Desktop 和 Cursor 可以查看本机端口、已运行的开发服务器和项目状态。[Claude Code 手动配置和状态栏设置](README.md#claude-code-and-cursor)。
+
+## 快捷键
+
+| 按键 | 操作 | 按键 | 操作 |
+| --- | --- | --- | --- |
+| ⌃⌥Space | 启动器 | ⌃⌥V | 剪贴板历史 |
+| ⌃⌥S | 截图 | ⌃⌥R | 录屏 |
+| ⌃⌥I | AI 对话 | ⌃⌥A | 快速提问 |
+| ⌃⌥M | 浮动笔记 | ⌃⌥D | 听写 |
 
 ## 隐私
 
-所有关于你 Mac 的数据都在本机测量，没有统计分析，也不需要账号。只有汇率、行情、天气（仅城市坐标）、更新检查、
-你开启的 AI 服务商（打开对话中的 **Nabız** 按钮时，也会发送 Nabız 只读工具读取到的内容），以及你主动发起的操作（网页搜索、视频下载、网速测试）才会联网。
+系统监测和文件处理都在 Mac 上完成。Nabız 不收集分析数据，也不要求注册账户。剪贴板历史和 AI 对话使用存放在钥匙串中的密钥加密。只有当前 macOS 用户可以访问本地 MCP 套接字。崩溃报告会留在本机，直到你主动发送。
 
-## 许可
+检查更新和下载阅读资料时会连接 GitHub。天气功能将所选城市的坐标发送给 Open-Meteo，汇率来自 Frankfurter。Hyperliquid 使用你输入的公开地址查询只读持仓。已启用的 AI 服务会收到用量查询、云端对话消息以及你选择共享的上下文。Homebrew、网页搜索、测速和媒体下载在相应功能运行时联网。
 
-[GNU GPL v3 或更高版本](LICENSE)。名称和图标不在许可范围内，派生版本请使用自己的名称（见
-[TRADEMARK.md](TRADEMARK.md)）。© 2026 Mehmet Ata Kartal · [X 上关注 @mehmetatakartal](https://x.com/mehmetatakartal)
+使用录屏、辅助功能、麦克风、语音、日历或系统事件等功能时，macOS 可能会请求权限。Nabız 无需管理员权限即可运行。
+
+## 构建和贡献
+
+使用 Xcode 27 或更高版本（Swift 6.4）。运行 `./build.sh` 构建应用，运行 `swift test` 执行测试。
+
+- [更新日志](CHANGELOG.md)列出各版本的改动。
+- [获取帮助](SUPPORT.md)说明如何提问、报告错误和建议功能。
+- [贡献指南](CONTRIBUTING.md)和[设计规范](docs/DESIGN.md)介绍项目的开发方式。
+- [安全策略](SECURITY.md)说明如何私下报告安全问题。
+
+Nabız 由 [Mehmet Ata Kartal](https://x.com/mehmetatakartal) 开发，源代码采用 [GNU GPL v3 或更高版本](LICENSE)。Nabız 名称和图标的使用规则见[商标指南](TRADEMARK.md)。
+
+你也可以通过作者的 [Bybit 推荐链接](https://www.bybit.com/register?affiliate_id=971&group_id=971&group_type=1) 支持开发。
+
+© 2026 Mehmet Ata Kartal.
