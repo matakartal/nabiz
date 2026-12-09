@@ -1072,7 +1072,7 @@ enum FileJobs {
     }
 
     nonisolated static func resize(_ input: URL, to size: ImageTools.Resize) throws -> Made {
-        let output = FileTools.output(for: input, note: size.label)
+        let output = FileTools.output(for: input, note: size.label, ext: ImageTools.ownExtension(input))
         try ImageTools.resize(input, to: size, output: output)
         let info = ImageTools.info(output)
         return Made(outputs: [output], note: info.map { "\($0.width)×\($0.height) · \(FileTools.bytes(FileTools.size(output)))" })
@@ -1085,7 +1085,7 @@ enum FileJobs {
     }
 
     nonisolated static func rotateImage(_ input: URL, by degrees: Int) throws -> Made {
-        let output = FileTools.output(for: input, note: L("döndürülmüş", "rotated"))
+        let output = FileTools.output(for: input, note: L("döndürülmüş", "rotated"), ext: ImageTools.ownExtension(input))
         try ImageTools.rotate(input, by: degrees, output: output)
         return Made(outputs: [output], note: L("Döndürüldü", "Rotated"))
     }

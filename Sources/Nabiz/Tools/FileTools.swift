@@ -63,16 +63,19 @@ enum FileTools {
         return candidate(number)
     }
 
-    /// A new file next to `source`, named after it with a note: "report (smaller).pdf".
+    /// A new file next to `source`, named after it with a note: "report (smaller).pdf". A "/" typed in the note (a
+    /// watermark's words) would make it a folder, so it becomes "-".
     static func output(for source: URL, note: String?, ext: String? = nil) -> URL {
         let name = source.deletingPathExtension().lastPathComponent
+        let note = note?.replacingOccurrences(of: "/", with: "-")
         return unique(note.map { "\(name) (\($0))" } ?? name, ext ?? source.pathExtension, in: folder(for: source))
     }
 
     /// "1-3, 5", "2-" (to the end), "-3" (from the start), "son"/"last" → 0-based page indexes, in the order typed,
     /// each once. nil when it isn't page numbers or a page doesn't exist.
     static func pages(_ text: String, count: Int) -> [Int]? {
-        let text = text.lowercased().replacingOccurrences(of: "–", with: "-")
+        // "2 - 4" is one range, not "2", "-" (every page) and "4".
+        let text = text.lowercased().replacingOccurrences(of: "–", with: "-").replacing(/\s*-\s*/, with: "-")
         guard count > 0, text.contains(where: \.isNumber) || text.contains("son") || text.contains("last") else { return nil }
         var result: [Int] = []
         for part in text.split(whereSeparator: { $0 == "," || $0 == " " || $0 == ";" }) {

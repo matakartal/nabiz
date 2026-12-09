@@ -81,6 +81,7 @@ enum PDFTools {
     static func merge(_ inputs: [URL], to output: URL) throws {
         let merged = PDFDocument()
         let root = PDFOutline()
+        var parts: [(source: PDFDocument, start: Int)] = []
         for input in inputs {
             let start = merged.pageCount
             var sourceOutline: PDFOutline?
@@ -93,6 +94,7 @@ enum PDFTools {
                 }
                 sourceOutline = document.outlineRoot
                 source = document
+                parts.append((document, start))
             } else {
                 guard let image = NSImage(contentsOf: input), let page = imagePage(image) else { throw FileToolError.unreadable(input.lastPathComponent) }
                 merged.insert(page, at: merged.pageCount)
@@ -105,7 +107,34 @@ enum PDFTools {
             root.insertChild(mark, at: root.numberOfChildren)
         }
         if root.numberOfChildren > 0 { merged.outlineRoot = root }
+        for (source, start) in parts {
+            for index in 0..<source.pageCount {
+                if let page = merged.page(at: start + index), let original = source.page(at: index) {
+                    retargetLinks(on: page, copiedFrom: original, in: merged) { start + $0 }
+                }
+            }
+        }
         try write(merged, to: output)
+    }
+
+    /// A copied page's links to other pages of its document, pointed at the same pages in `result` (`map` gives where
+    /// old page n went). A link whose page was left out is taken away; after the copy it would lead nowhere.
+    static func retargetLinks(on copy: PDFPage, copiedFrom original: PDFPage, in result: PDFDocument, map: (Int) -> Int?) {
+        guard let source = original.document else { return }
+        let originals = original.annotations, copies = copy.annotations
+        guard originals.count == copies.count else { return }
+        for (old, annotation) in zip(originals, copies) where old.type == "Link" {
+            // The copy's destination has lost its page; the original's still knows it.
+            guard let destination = old.destination ?? (old.action as? PDFActionGoTo)?.destination, let target = destination.page else { continue }
+            let index = source.index(for: target)
+            guard index != NSNotFound else { continue }
+            guard let new = map(index), let moved = result.page(at: new) else {
+                copy.removeAnnotation(annotation)
+                continue
+            }
+            let place = PDFDestination(page: moved, at: destination.point)
+            if annotation.action is PDFActionGoTo { annotation.action = PDFActionGoTo(destination: place) } else { annotation.destination = place }
+        }
     }
 
     /// A file's own bookmarks, pointed at the same pages in `merged`: page n there is `offset` + n, or `map(n)`. A
@@ -125,11 +154,17 @@ enum PDFTools {
         }
     }
 
-    /// The source's bookmarks on a new document made of some of its pages (`order[n]` = old page of new page n).
+    /// The source's bookmarks and links between pages on a new document made of some of its pages (`order[n]` = old
+    /// page of new page n).
     private static func carryOutline(from source: PDFDocument, to result: PDFDocument, order: [Int]) {
-        guard let outline = source.outlineRoot, outline.numberOfChildren > 0 else { return }
         var position: [Int: Int] = [:]
         for (new, old) in order.enumerated() where position[old] == nil { position[old] = new }
+        for (new, old) in order.enumerated() {
+            if let page = result.page(at: new), let original = source.page(at: old) {
+                retargetLinks(on: page, copiedFrom: original, in: result) { position[$0] }
+            }
+        }
+        guard let outline = source.outlineRoot, outline.numberOfChildren > 0 else { return }
         let root = PDFOutline()
         copyOutline(outline, from: source, into: root, in: result, map: { position[$0] })
         if root.numberOfChildren > 0 { result.outlineRoot = root }
@@ -341,6 +376,7 @@ enum PDFTools {
         for index in 0..<document.pageCount {
             if let page = document.page(at: index)?.copy() as? PDFPage { copy.insert(page, at: copy.pageCount) }
         }
+        carryOutline(from: document, to: copy, order: Array(0..<document.pageCount))
         // An empty producer and creator, or PDFKit fills in its own.
         copy.documentAttributes = [PDFDocumentAttribute.creatorAttribute: "", PDFDocumentAttribute.producerAttribute: ""]
         try write(copy, to: output)

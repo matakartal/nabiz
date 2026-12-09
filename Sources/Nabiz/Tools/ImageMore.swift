@@ -356,6 +356,13 @@ extension ImageTools {
         Format.of(input).flatMap { $0.isWritable ? $0 : nil } ?? .png
     }
 
+    /// The extension a changed copy needs: the original's while its format is kept, else the new one's (a GIF or BMP
+    /// comes back as a PNG and must be named so).
+    static func ownExtension(_ input: URL) -> String {
+        let format = ownFormat(input)
+        return Format.of(input) == format ? input.pathExtension : format.fileExtension
+    }
+
     private static func save(_ image: CGImage, like input: URL, to output: URL) throws {
         let format = ownFormat(input)
         try write(format.keepsTransparency ? image : flattened(image), to: output, type: format.type,

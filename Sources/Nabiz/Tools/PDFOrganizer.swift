@@ -198,10 +198,19 @@ final class OrganizerModel {
     /// A new PDF of these pages, turned as shown, with their notes and links.
     func document(of chosen: [Page]) -> PDFDocument {
         let result = PDFDocument()
+        var placed: [Page] = []
         for page in chosen {
             guard let copy = self.page(page)?.copy() as? PDFPage else { continue }
             copy.rotation = ((copy.rotation + page.turns * 90) % 360 + 360) % 360
             result.insert(copy, at: result.pageCount)
+            placed.append(page)
+        }
+        // Links to other pages lead to where those pages are now (the first copy of a duplicated one).
+        for (number, page) in placed.enumerated() {
+            guard let copy = result.page(at: number), let original = self.page(page) else { continue }
+            PDFTools.retargetLinks(on: copy, copiedFrom: original, in: result) { old in
+                placed.firstIndex { $0.source == page.source && $0.index == old }
+            }
         }
         return result
     }
