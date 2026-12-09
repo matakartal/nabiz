@@ -128,6 +128,10 @@ extension LauncherModel {
                 sections.append(LauncherSection(id: "ft-fit", title: L("Dosya boyutu", "File size"), items: [row]))
             }
         }
+        // "0:10-0:45", "kırp -0:30": keep that part of the videos.
+        if !videos.isEmpty, let range = VideoTools.TrimRange.parse(query) {
+            sections.append(LauncherSection(id: "ft-trim", title: L("Kırp", "Trim"), items: [trimRow(videos, range)]))
+        }
         // A hash pasted: does the file match it?
         if let expected = FileHash.expected(query) {
             sections.append(LauncherSection(id: "ft-check", title: L("Doğrula", "Check"), items: [hashCheckRow(selection.all, expected, from: L("yazdığın", "the one typed"))]))
@@ -493,6 +497,11 @@ extension LauncherModel {
                          L("yaz: 25mb, 10mb · e-posta, Discord, WhatsApp için", "type: 25mb, 10mb · for e-mail, Discord, WhatsApp")) {
             Monitor.panelActions.flash(L("Boyutu yaz: 25mb", "Type the size: 25mb"))
         }, "size limit mb boyut sınır discord whatsapp mail"))
+        rows.append((row("vid-trim-hint", "scissors", L("Kırp", "Trim"),
+                         L("yaz: 0:10-0:45 · ilk 30 saniye için -0:30, 1:00'dan sonrası için 1:00-",
+                           "type: 0:10-0:45 · -0:30 for the first 30 seconds, 1:00- for the rest from 1:00")) {
+            Monitor.panelActions.flash(L("Tutulacak kısmı yaz: 0:10-0:45", "Type the part to keep: 0:10-0:45"))
+        }, "trim cut shorten clip kırp kes kısalt parça"))
         rows.append((row("vid-gif", "photo.stack", L("GIF yap", "Make a GIF"),
                          L("döngülü, en çok ilk 30 saniye", "looping, the first 30 seconds at most")) { [weak self] in
             self?.close()
@@ -508,6 +517,22 @@ extension LauncherModel {
             FileJobs.runAsync(videos, label: L("Ses kaldırılıyor", "Removing the sound"), work: FileJobs.muteVideo)
         }, "mute silent remove audio sessiz sesi kaldır sil"))
         return rows
+    }
+
+    /// "Trim: 0:10 – 0:45". An end before the start shows why here instead of running.
+    private func trimRow(_ videos: [URL], _ range: VideoTools.TrimRange) -> LauncherItem {
+        let title = L("Kırp: \(range.label)", "Trim: \(range.label)")
+        guard !range.isEmpty else {
+            return row("vid-trim", "scissors", title, L("başlangıç bitişten önce olmalı", "the start has to come before the end")) {
+                Monitor.panelActions.flash(FileToolError.trimEmpty.localizedDescription)
+            }
+        }
+        let subtitle = videos.count == 1 ? L("bu kısım yeni bir dosyaya, kalite düşmez", "this part into a new file, no quality lost")
+            : L("her biri ayrı ayrı · \(videos.count) video", "each one on its own · \(videos.count) videos")
+        return row("vid-trim", "scissors", title, subtitle) { [weak self] in
+            self?.close()
+            FileJobs.runAsync(videos, label: L("Video kırpılıyor", "Trimming the video"), work: { try await FileJobs.trimVideo($0, range, progress: $1) })
+        }
     }
 
     /// Every file: its fingerprint, to check a download against the one its site shows.
@@ -977,6 +1002,15 @@ enum FileJobs {
         let output = FileTools.output(for: input, note: FileTools.bytes(limit), ext: "mp4")
         let made = try await VideoTools.fit(input, under: limit, output: output, progress: progress)
         return Made(outputs: [output], note: FileTools.saving(before: made.before, after: made.after))
+    }
+
+    nonisolated static func trimVideo(_ input: URL, _ range: VideoTools.TrimRange, progress: @escaping @Sendable (Double) -> Void) async throws -> Made {
+        let (start, end) = try range.bounds(duration: try await VideoTools.info(input).seconds)
+        let output = FileTools.output(for: input, note: VideoTools.TrimRange.fileNote(start: start, end: end), ext: VideoTools.trimmedExtension(for: input))
+        try await VideoTools.trim(input, from: start, to: end, output: output, progress: progress)
+        let part = "\(VideoTools.TrimRange.clock(start))–\(VideoTools.TrimRange.clock(end))"
+        return Made(outputs: [output], note: L("Kırpıldı · \(part) · \(FileTools.bytes(FileTools.size(output)))",
+                                                "Trimmed · \(part) · \(FileTools.bytes(FileTools.size(output)))"))
     }
 
     nonisolated static func videoGIF(_ input: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> Made {

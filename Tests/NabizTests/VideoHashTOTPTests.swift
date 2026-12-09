@@ -98,7 +98,8 @@ struct VideoHashTOTPTests {
     // MARK: Video
 
     /// A busy picture that changes every frame (hard to compress, like a real video), with a tone when `sound`.
-    private static func video(in folder: URL, seconds: Int = 3, width: Int = 1280, height: Int = 720, sound: Bool = true) async throws -> URL {
+    private static func video(in folder: URL, seconds: Int = 3, width: Int = 1280, height: Int = 720, sound: Bool = true,
+                              turned: Bool = false) async throws -> URL {
         let picture = folder.appendingPathComponent("picture.mov")
         let writer = try AVAssetWriter(outputURL: picture, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -109,6 +110,8 @@ struct VideoHashTOTPTests {
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: width,
             kCVPixelBufferHeightKey as String: height,
         ])
+        // Filmed holding the phone upright: stored on its side, shown turned.
+        if turned { input.transform = CGAffineTransform(rotationAngle: .pi / 2) }
         writer.add(input)
         writer.startWriting()
         writer.startSession(atSourceTime: .zero)
@@ -158,7 +161,9 @@ struct VideoHashTOTPTests {
         let videoTrack = try await pictureAsset.loadTracks(withMediaType: .video)[0]
         let audioTrack = try await toneAsset.loadTracks(withMediaType: .audio)[0]
         let videoRange = try await videoTrack.load(.timeRange), audioRange = try await audioTrack.load(.timeRange)
-        try composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)!.insertTimeRange(videoRange, of: videoTrack, at: .zero)
+        let videoCopy = try #require(composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        try videoCopy.insertTimeRange(videoRange, of: videoTrack, at: .zero)
+        videoCopy.preferredTransform = try await videoTrack.load(.preferredTransform)
         try composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)!.insertTimeRange(audioRange, of: audioTrack, at: .zero)
         let both = folder.appendingPathComponent("clip.mov")
         let session = try #require(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough))
@@ -235,5 +240,83 @@ struct VideoHashTOTPTests {
         #expect(quietAudio.isEmpty && quietVideo.count == 1)
         await #expect(throws: FileToolError.self) { try await VideoTools.removeAudio(quiet, output: folder.appendingPathComponent("again.mov")) }
         await #expect(throws: FileToolError.self) { try await VideoTools.extractAudio(quiet, output: folder.appendingPathComponent("none.m4a")) }
+    }
+
+    // MARK: Trim
+
+    @Test func readsThePartToKeep() {
+        typealias Range = VideoTools.TrimRange
+        #expect(Range.parse("0:10-0:45") == Range(start: 10, end: 45))
+        #expect(Range.parse("1:02:03-1:05:00") == Range(start: 3723, end: 3900))
+        #expect(Range.parse("10-45") == Range(start: 10, end: 45))
+        #expect(Range.parse("-0:30") == Range(start: nil, end: 30))
+        #expect(Range.parse("1:00-") == Range(start: 60, end: nil))
+        #expect(Range.parse("  0:10 - 0:45 ") == Range(start: 10, end: 45))
+        #expect(Range.parse("0:10 – 0:45") == Range(start: 10, end: 45))
+        #expect(Range.parse("kırp 0:10-0:45") == Range(start: 10, end: 45))
+        #expect(Range.parse("KIRP -0:30") == Range(start: nil, end: 30))
+        #expect(Range.parse("trim 1:00-") == Range(start: 60, end: nil))
+        #expect(Range.parse("cut 90-120") == Range(start: 90, end: 120))
+        // "." is ":" (Turkish times), so "1.30" is a minute and a half, never 1.3 seconds.
+        #expect(Range.parse("1.30-2.00") == Range(start: 90, end: 120))
+        #expect(Range.parse("0:01.30-0:02:00") == Range(start: 90, end: 120))
+        // Not a part of a video.
+        for text in ["", "-", "kırp", "trim -", "0:30", "1.5-3", "1:5-2", "0:60-1:00", "1-2-3", "a-b", "25mb", "1:2:3:4-5",
+                     "watermark 1-2", "1,5-3", "١-٢"] {
+            #expect(Range.parse(text) == nil, "\(text)")
+        }
+        // The end before the start parses, so the row can say why.
+        let backwards = Range.parse("0:45-0:10")
+        #expect(backwards?.isEmpty == true && Range.parse("0:10-0:10")?.isEmpty == true)
+        #expect(Range.parse("0:10-0:45")?.isEmpty == false && Range.parse("-0:30")?.isEmpty == false)
+        #expect(Range(start: 10, end: 45).label == "0:10 – 0:45" && Range.clock(3723) == "1:02:03" && Range.clock(59.6) == "1:00")
+        #expect(Range.fileNote(start: 10, end: 3723) == "0.10-1.02.03")
+    }
+
+    @Test func fitsThePartToTheVideo() throws {
+        typealias Range = VideoTools.TrimRange
+        let bounds = try Range(start: 10, end: 45).bounds(duration: 60)
+        #expect(bounds.start == 10 && bounds.end == 45)
+        // An end past the video stops at its end; open ends reach the start and the end.
+        #expect(try Range(start: 30, end: 500).bounds(duration: 60) == (30, 60))
+        #expect(try Range(start: nil, end: 20).bounds(duration: 60) == (0, 20))
+        #expect(try Range(start: 50, end: nil).bounds(duration: 60) == (50, 60))
+        #expect(throws: FileToolError.trimEmpty) { try Range(start: 45, end: 10).bounds(duration: 60) }
+        #expect(throws: FileToolError.trimEmpty) { try Range(start: 10, end: 10).bounds(duration: 60) }
+        #expect(throws: FileToolError.trimOutside("1:00")) { try Range(start: 60, end: 90).bounds(duration: 60) }
+        #expect(throws: FileToolError.trimOutside("1:00")) { try Range(start: 75, end: nil).bounds(duration: 60) }
+        #expect(throws: FileToolError.trimWhole) { try Range(start: nil, end: 300).bounds(duration: 60) }
+        #expect(throws: FileToolError.trimWhole) { try Range(start: 0, end: nil).bounds(duration: 60) }
+        #expect(VideoTools.trimmedExtension(for: URL(fileURLWithPath: "/a/b.MP4")) == "mp4")
+        #expect(VideoTools.trimmedExtension(for: URL(fileURLWithPath: "/a/b.avi")) == "mov")
+    }
+
+    @Test func trimsAVideoWithoutWritingItAgain() async throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let clip = try await Self.video(in: folder, seconds: 4, width: 320, height: 240, turned: true)
+        let source = try await VideoTools.info(clip)
+        #expect(source.width == 240 && source.height == 320)
+
+        let range = try #require(VideoTools.TrimRange.parse("kırp 0:01-0:03"))
+        let made = try await FileJobs.trimVideo(clip, range) { _ in }
+        let output = try #require(made.outputs.first)
+        #expect(output.lastPathComponent == "clip (0.01-0.03).mov" && output != clip)
+        let trimmed = try await VideoTools.info(output)
+        #expect(abs(trimmed.seconds - 2) < 0.2, "\(trimmed.seconds)")
+        // Still turned the right way, with its sound, and the original untouched.
+        #expect(trimmed.width == 240 && trimmed.height == 320 && trimmed.hasAudio)
+        #expect(abs(try await VideoTools.info(clip).seconds - 4) < 0.1)
+
+        // The same part again: a second file, never over the first.
+        let again = try await FileJobs.trimVideo(clip, range) { _ in }
+        #expect(again.outputs.first?.lastPathComponent == "clip (0.01-0.03) 2.mov")
+        // The end past the video stops at the end.
+        let rest = try await FileJobs.trimVideo(clip, VideoTools.TrimRange(start: 3, end: 600)) { _ in }
+        let restInfo = try await VideoTools.info(try #require(rest.outputs.first))
+        #expect(abs(restInfo.seconds - 1) < 0.2, "\(restInfo.seconds)")
+        await #expect(throws: FileToolError.trimOutside("0:04")) {
+            try await FileJobs.trimVideo(clip, VideoTools.TrimRange(start: 10, end: 20)) { _ in }
+        }
     }
 }
