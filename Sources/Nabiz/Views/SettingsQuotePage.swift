@@ -108,6 +108,7 @@ private struct ReadingPlanSection: View {
     @AppStorage(Prefs.readingRemind) private var remind = false
     @AppStorage(Prefs.readingRemindHour) private var hour = 20
     @AppStorage(Prefs.readingOriginal) private var original = false
+    @AppStorage(Prefs.showReading) private var showInPanel = true
     @State private var family: BookID.Family = .quran
     @State private var days = 30
     @State private var stopping: BookID.Family?
@@ -147,6 +148,7 @@ private struct ReadingPlanSection: View {
                         .disabled(!books.isInstalled(family.reading) || !free.contains(family))
                 }
             }
+            Toggle(L("Panelde göster", "Show in the panel"), isOn: $showInPanel)
             Toggle(L("Okumadığım günler hatırlat", "Remind me on days I haven't read"), isOn: $remind)
                 .onChange(of: remind) {
                     if remind { Notifier.shared.requestPermission(keepSetting: true) }
@@ -164,8 +166,8 @@ private struct ReadingPlanSection: View {
         } header: {
             SectionTitle(L("Okuma planı", "Reading plan"))
         } footer: {
-            Footnote(L("Her kitap için ayrı plan başlatabilirsin; Kur'an, Tevrat ve İncil'i aynı anda okuyabilirsin. Kitap seçtiğin gün sayısına eşit parçalara bölünür; bir gün kaçırırsan kaldığın yerden devam eder. Panelde her kitabın bugünkü okuması bir satırda görünür; başlatıcıda \"oku\" yaz.",
-                       "Start a plan for each book you like, and read the Quran, the Tevrat and the İncil side by side. A book is split into as many equal parts as the days you pick; miss a day and you go on where you left off. The panel shows each book's reading on its own row; type \"read\" in the launcher."))
+            Footnote(L("Her kitap için ayrı plan başlatabilirsin; Kur'an, Tevrat ve İncil'i aynı anda okuyabilirsin. Kitap seçtiğin gün sayısına eşit parçalara bölünür; bir gün kaçırırsan kaldığın yerden devam eder. Panelde her kitabın bugünkü okuması bir satırda görünür, okuyunca ertesi güne kadar gizlenir; başlatıcıda \"oku\" yaz.",
+                       "Start a plan for each book you like, and read the Quran, the Tevrat and the İncil side by side. A book is split into as many equal parts as the days you pick; miss a day and you go on where you left off. The panel shows each book's reading on its own row until you've read it that day; type \"read\" in the launcher."))
         }
         .onAppear { if let first = free.first, !free.contains(family) { family = first } }
         .onChange(of: reading.plans) { if let first = free.first, !free.contains(family) { family = first } }

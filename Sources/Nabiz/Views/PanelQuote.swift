@@ -9,6 +9,7 @@ struct QuoteSection: View {
     let showQuote: Bool
     @AppStorage(Prefs.quoteSources) private var sources = "world"
     @AppStorage(Prefs.language) private var language = "system"
+    @AppStorage(Prefs.showReading) private var showReading = true
     @State private var open = false
     @State private var hovering = false
     @Environment(\.panelOpen) private var panelOpen
@@ -18,7 +19,8 @@ struct QuoteSection: View {
 
     var body: some View {
         let quote = showQuote ? DailyQuote.today(sources) : nil
-        let plans = reading.active.compactMap(\.book)
+        // A book read today leaves the panel until tomorrow; Settings can hide the rows altogether.
+        let plans = showReading ? reading.active.filter { !$0.readToday }.compactMap(\.book) : []
         if quote != nil || !plans.isEmpty {
             PanelDivider()
         }
@@ -59,10 +61,10 @@ struct QuoteSection: View {
                      actions.close()
                      ReaderWindow.show(.today(family))
                  }) { hovering in
-            if hovering && !reading.readToday(family) {
+            if hovering {
                 InlineButton(L("Okudum", "Done")) { reading.markRead(family) }
             } else {
-                Value(reading.readToday(family) ? L("okundu", "read") : reading.progress(family))
+                Value(reading.progress(family))
             }
         }
         .help(L("Bugünkü okuma", "Today's reading"))

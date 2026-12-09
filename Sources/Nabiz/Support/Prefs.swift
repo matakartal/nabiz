@@ -100,6 +100,8 @@ enum Prefs {
     /// A notification at `readingRemindHour` on days you haven't read yet.
     static let readingRemind = "readingRemind"
     static let readingRemindHour = "readingRemindHour"
+    /// Each book's reading on its own row in the panel (hidden for the rest of the day once it's read).
+    static let showReading = "showReading"
     /// The habits section in the panel, and the habits themselves (JSON: names, icons, days done).
     static let showHabits = "showHabits"
     static let habits = "habits"
@@ -417,7 +419,7 @@ enum Prefs {
             showAdvice: true, showSimulators: true, showPorts: true, showProjects: true, projectCount: 5, showDocker: true, showHomebrew: true, homebrewDailyCheck: false, "expanded.homebrew": true,
             devEditor: "", devAgent: "claude", notaryWatch: true, notaryProfile: "", devStaleDays: 30,
             "expanded.projects": true, "expanded.docker": true, showDisplays: true, brightnessKeys: false,
-            menuBarHider: false, menuBarHiderDelay: 10, showApps: true, showCurrency: true, showWeather: true, showQuote: false, quoteSources: "world", footerOff: "", footerRotate: true, footerSeconds: 6, footerCities: "", readingRemind: false, readingRemindHour: 20, showHabits: true, habitRemind: false, habitRemindHour: 21, readingOriginal: false, readingTextSize: 2, readingFont: "system", readingRoomy: false, readingFocus: false, barWeather: false, weatherUnit: "system", weatherDetails: false, "expanded.weather": false, showTools: true, showAI: true,
+            menuBarHider: false, menuBarHiderDelay: 10, showApps: true, showCurrency: true, showWeather: true, showQuote: false, quoteSources: "world", footerOff: "", footerRotate: true, footerSeconds: 6, footerCities: "", readingRemind: false, readingRemindHour: 20, showReading: true, showHabits: true, habitRemind: false, habitRemindHour: 21, readingOriginal: false, readingTextSize: 2, readingFont: "system", readingRoomy: false, readingFocus: false, barWeather: false, weatherUnit: "system", weatherDetails: false, "expanded.weather": false, showTools: true, showAI: true,
             "ai.claude": false, "ai.codex": false, "ai.gemini": false, "ai.grok": false,
             memoryAppCount: 5, cpuAppCount: 3,
             baseCurrency: defaultBaseCurrency, watchedCurrencies: "USD,EUR,GBP", aiBarAccount: AIFeatured.tightest,

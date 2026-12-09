@@ -361,7 +361,7 @@ enum SettingsIndex {
         .init(.weather, "weather.city", "Hava durumu şehri", "Weather city", "konum location şehir city yer place"),
         .init(.quote, "quote.main", "Günün sözünü panelde göster", "Show the quote of the day in the panel", "söz quote alıntı saying özlü"),
         .init(.quote, "quote.books", "Kitapları indir", "Download books", "kitap book kuran quran incil bible tevrat torah kutsal holy meal translation çeviri arapça arabic indir download"),
-        .init(.quote, "quote.reading", "Okuma planı", "Reading plan", "okuma reading plan hatim günlük daily hatırlat remind bir yılda in a year"),
+        .init(.quote, "quote.reading", "Okuma planı", "Reading plan", "okuma reading plan hatim günlük daily hatırlat remind bir yılda in a year panel göster show gizle hide"),
         .init(.quote, "quote.sources", "Sözlerin kaynakları", "Where quotes come from", "din religion ayet verse kuran quran incil bible tevrat torah budizm buddhism hinduizm hinduism gita taoizm taoism sihizm sikhism ünlü famous filozof philosopher"),
         .init(.habits, "habits.main", "Alışkanlıkları panelde göster", "Show habits in the panel", "alışkanlık habit takip tracker ızgara grid github seri streak her gün daily"),
         .init(.habits, "habits.list", "Alışkanlık ekle", "Add a habit", "yeni new spor exercise su water yürüyüş walk meditasyon meditate kitap book günde a day hedef goal sil delete"),
