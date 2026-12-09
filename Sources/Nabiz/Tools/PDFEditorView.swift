@@ -11,7 +11,6 @@ struct EditorView: View {
     @Bindable var model: EditorModel
     let save: () -> Void
     let saveAs: () -> Void
-    @State private var signing = false
     @AppStorage("editorThumbnails") private var thumbnails = true
     @AppStorage("panelStyle") private var style = "material"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -53,9 +52,9 @@ struct EditorView: View {
         .background(MenuMaterial().ignoresSafeArea())
         .appearanceRoot(opaqueFill: Theme.surface)
         .background(shortcuts)
-        .sheet(isPresented: $signing) {
+        .sheet(isPresented: $model.signing) {
             SignaturePad(color: model.textColor) { image in
-                signing = false
+                model.signing = false
                 if let image { model.place(image, width: 170) }
             }
             .appearanceRoot(opaqueFill: Theme.surface)
@@ -79,7 +78,7 @@ struct EditorView: View {
             ShotToolButton(symbol: "photo", help: L("Görsel ekle…\nBir resmi sayfaya koy; sonra taşı ya da köşesinden büyüt.",
                                                    "Add a picture…\nPut an image on the page, then move it or resize it from its corner.")) { model.choosePicture() }
             ShotToolButton(symbol: "signature", help: L("İmza ekle…\nİmzanı bir kez çiz; sonraki seferler için saklanır.",
-                                                       "Add a signature…\nDraw it once; it's kept for next time.")) { signing = true }
+                                                       "Add a signature…\nDraw it once; it's kept for next time.")) { model.signing = true }
             Spacer(minLength: Theme.Spacing.s)
             BarButton(symbol: "arrow.uturn.backward", help: L("Geri al  ⌘Z", "Undo  ⌘Z")) { model.performUndo() }
                 .disabled(!model.canUndo).opacity(model.canUndo ? 1 : 0.4)
@@ -323,6 +322,9 @@ enum SignatureStore {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Nabiz").appendingPathComponent("signature.png")
     }
+
+    /// Whether one was drawn, without reading the picture.
+    static var isSaved: Bool { FileManager.default.fileExists(atPath: file.path) }
 
     static func load() -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
