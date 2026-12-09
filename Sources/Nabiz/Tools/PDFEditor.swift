@@ -10,9 +10,11 @@ import SwiftUI
 enum PDFEditor {
     private static var open: [EditorController] = []
 
-    static func show(_ url: URL) {
+    /// `signing`: opens with the signature pad showing, to draw one.
+    static func show(_ url: URL, signing: Bool = false) {
         if let already = open.first(where: { $0.model.url == url }) {
             already.show()
+            if signing { already.model.signing = true }
             return
         }
         guard let document = PDFDocument(url: url) else {
@@ -24,6 +26,7 @@ enum PDFEditor {
             return
         }
         let controller = EditorController(model: EditorModel(url: url, document: document))
+        controller.model.signing = signing
         open.append(controller)
         controller.show()
     }
@@ -175,6 +178,8 @@ final class EditorModel {
     var zoom: CGFloat = 1
     /// After the first save, the same file is written again.
     private(set) var output: URL?
+    /// The signature pad is showing.
+    var signing = false
 
     @ObservationIgnored let undo = UndoManager()
     @ObservationIgnored let canvas = EditorCanvas()

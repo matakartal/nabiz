@@ -6,6 +6,10 @@
   seconds) or `1:00-` (from a minute to the end), with or without `trim`. It's copied into a new file next to the
   original without being written again, so nothing is lost and it takes seconds; it stays turned the right way and
   keeps its date and place.
+- **Sign and send a PDF:** "Sign and send" in the PDF tools puts the signature you drew once in the editor at the
+  bottom right of the last page (turned and cropped pages too), saves a new PDF next to the original, makes it
+  smaller if it's over 10 MB and opens a new e-mail with it attached. "Sign" only saves it and shows it in Finder.
+  No signature yet: the editor opens on the file so you can draw it once.
 
 ## 1.19.0
 

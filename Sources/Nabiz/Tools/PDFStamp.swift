@@ -31,7 +31,7 @@ extension PDFTools {
     }
 
     /// How the new pages are drawn, and what goes on top.
-    private enum Draw {
+    enum Draw {
         /// The page's own content; notes, links and form fields are put back afterwards.
         case content
         /// Everything as it is seen, notes and filled-in forms included.
@@ -39,7 +39,7 @@ extension PDFTools {
     }
 
     /// Draws every page into a new PDF, then `overlay` on top in the page's own coordinates. Text stays text.
-    private static func redraw(_ input: URL, to output: URL, draw: Draw = .content,
+    static func redraw(_ input: URL, to output: URL, draw: Draw = .content,
                                overlay: (CGContext, Int, Int, CGRect) throws -> Void) throws {
         let document = try openUnlocked(input)
         try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)

@@ -204,6 +204,19 @@ extension LauncherModel {
             self?.close()
             for url in open.filter({ !locked.contains($0) }).prefix(4) { PDFEditor.show(url) }
         }, "edit editor change text write sign signature draw highlight redact düzenle değiştir yaz imza çiz vurgula karart"))
+        let unsigned = L("önce imzanı bir kez çiz", "draw your signature once first")
+        rows.append((row("sign-send", "paperplane", L("İmzala ve gönder", "Sign and send"),
+                         SignatureStore.isSaved ? L("imzan son sayfanın sağ altına, sonra yeni bir e-postaya", "your signature at the bottom right of the last page, then into a new e-mail")
+                                                : unsigned) { [weak self] in
+            self?.close()
+            FileJobs.signAndSend(open)
+        }, "sign send mail email signature imzala gönder e-posta posta imza"))
+        rows.append((row("sign", "signature", L("İmzala", "Sign"),
+                         SignatureStore.isSaved ? L("imzan son sayfanın sağ altına, yeni bir PDF olarak", "your signature at the bottom right of the last page, as a new PDF")
+                                                : unsigned) { [weak self] in
+            self?.close()
+            FileJobs.sign(open)
+        }, "sign signature imzala imza"))
         rows.append((row("organize", "square.grid.3x3", L("Sayfaları düzenle…", "Arrange the pages…"),
                          L("\(pages) sayfa: sürükle, döndür, sil, ayır", "\(pages) pages: drag, rotate, delete, pick")) { [weak self] in
             self?.close()
