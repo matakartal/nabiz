@@ -25,6 +25,12 @@ enum FileToolError: LocalizedError, Equatable {
     case noAudio
     /// The size asked for is too small for this long a video; the smallest that works.
     case limitTooSmall(String)
+    /// A part of a video to keep that ends before it starts.
+    case trimEmpty
+    /// It starts after the video ends; how long the video is.
+    case trimOutside(String)
+    /// The part typed is the whole video.
+    case trimWhole
 
     var errorDescription: String? {
         switch self {
@@ -48,6 +54,10 @@ enum FileToolError: LocalizedError, Equatable {
         case .noAudio: L("İçinde ses yok", "There's no sound in it")
         case .limitTooSmall(let least): L("Bu uzunlukta bir video için çok küçük; en az \(least) olabilir",
                                           "Too small for a video this long; it can be \(least) at the least")
+        case .trimEmpty: L("Başlangıç bitişten önce olmalı", "The start has to come before the end")
+        case .trimOutside(let length): L("Video \(length) uzunluğunda; başlangıç bundan önce olmalı",
+                                         "The video is \(length) long; the start has to come before that")
+        case .trimWhole: L("Bu, videonun tamamı; kesilecek bir şey yok", "That's the whole video; there's nothing to cut")
         }
     }
 }

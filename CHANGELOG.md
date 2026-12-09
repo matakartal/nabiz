@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Trim a video:** with a video in the tools, type the part to keep, like `0:10-0:45`, `-0:30` (the first 30
+  seconds) or `1:00-` (from a minute to the end), with or without `trim`. It's copied into a new file next to the
+  original without being written again, so nothing is lost and it takes seconds; it stays turned the right way and
+  keeps its date and place.
+
 ## 1.19.0
 
 - **Edit a PDF:** "Edit the PDF…" (first in the PDF tools) opens it to change: click a line of its own text and

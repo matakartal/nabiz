@@ -4,7 +4,8 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// Video tools on this Mac with AVFoundation: make a video smaller or get it under a size (H.264 MP4, which opens
-/// everywhere), turn it into a GIF, take its sound out as M4A, or drop the sound. Each one writes a new file.
+/// everywhere), cut out a part of it, turn it into a GIF, take its sound out as M4A, or drop the sound. Each one writes
+/// a new file.
 enum VideoTools {
     static func isVideo(_ url: URL) -> Bool {
         guard let type = UTType(filenameExtension: url.pathExtension.lowercased()) else { return false }
@@ -336,11 +337,141 @@ enum VideoTools {
         try await export(session, to: output, as: output.pathExtension.lowercased() == "mov" ? .mov : .mp4)
     }
 
-    private static func export(_ session: AVAssetExportSession, to output: URL, as type: AVFileType) async throws {
+    // MARK: Trim
+
+    /// The part of a video to keep, as typed: "0:10-0:45", "1:02:03-1:05:00", "10-45" (seconds), "-0:30" (the first 30
+    /// seconds), "1:00-" (from a minute to the end), with or without "kırp"/"trim" before it. Spaces don't matter.
+    /// "." works like ":" because Turkish writes 14.30 for a time, so "1.30" is a minute and a half; that leaves no
+    /// fractions of a second, which a cut that keeps the picture as it is couldn't hit anyway.
+    struct TrimRange: Equatable, Sendable {
+        /// nil: from the start.
+        var start: Double?
+        /// nil: to the end.
+        var end: Double?
+
+        /// nil when the text isn't a part of a video. An end before the start still parses, so the row can say why
+        /// it won't work instead of disappearing.
+        static func parse(_ text: String) -> TrimRange? {
+            var text = Fuzzy.fold(text.trimmingCharacters(in: .whitespaces))
+                .replacingOccurrences(of: "–", with: "-").replacingOccurrences(of: "—", with: "-")
+            let words = text.split(separator: " ", maxSplits: 1).map(String.init)
+            if words.count == 2, ["kirp", "kes", "trim", "cut"].contains(words[0]) { text = words[1] }
+            text.removeAll { $0 == " " }
+            let sides = text.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+            guard sides.count == 2, !(sides[0].isEmpty && sides[1].isEmpty) else { return nil }
+            var range = TrimRange()
+            if !sides[0].isEmpty {
+                guard let start = seconds(sides[0]) else { return nil }
+                range.start = start
+            }
+            if !sides[1].isEmpty {
+                guard let end = seconds(sides[1]) else { return nil }
+                range.end = end
+            }
+            return range
+        }
+
+        /// "45", "0:45", "1:02:03", "1.30" → seconds. Minutes and seconds after the first number take two digits
+        /// and stay under 60, like on a clock.
+        static func seconds(_ token: String) -> Double? {
+            let parts = token.split(separator: /[:.]/, omittingEmptySubsequences: false)
+            guard (1...3).contains(parts.count), parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }),
+                  parts[0].count <= 6 else { return nil }
+            var total = 0
+            for (index, part) in parts.enumerated() {
+                guard let value = Int(part) else { return nil }
+                if index > 0 { guard part.count == 2, value < 60 else { return nil } }
+                total = total * 60 + value
+            }
+            return Double(total)
+        }
+
+        var isEmpty: Bool {
+            guard let start, let end else { return false }
+            return end <= start
+        }
+
+        /// Where the cut starts and ends in a video this long. An end past the video stops at its end.
+        func bounds(duration: Double) throws -> (start: Double, end: Double) {
+            guard !isEmpty else { throw FileToolError.trimEmpty }
+            let start = start ?? 0
+            guard start < duration - 0.05 else { throw FileToolError.trimOutside(TrimRange.clock(duration)) }
+            let end = min(end ?? duration, duration)
+            guard end - start >= 0.1 else { throw FileToolError.trimEmpty }
+            guard start > 0.05 || end < duration - 0.05 else { throw FileToolError.trimWhole }
+            return (start, end)
+        }
+
+        /// "0:10 – 0:45", "1:00 – the end".
+        var label: String {
+            "\(TrimRange.clock(start ?? 0)) – \(end.map(TrimRange.clock) ?? L("sonu", "the end"))"
+        }
+
+        /// "0:45", "1:02:03".
+        static func clock(_ seconds: Double) -> String {
+            let total = Int(seconds.rounded())
+            let (hours, minutes, rest) = (total / 3600, total / 60 % 60, total % 60)
+            return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
+        }
+
+        /// For the new file's name, "0.10-0.45": a ":" shows as "/" in Finder.
+        static func fileNote(start: Double, end: Double) -> String {
+            "\(clock(start))-\(clock(end))".replacingOccurrences(of: ":", with: ".")
+        }
+    }
+
+    /// MOV stays MOV and MP4 stays MP4; anything else becomes MOV, which takes every kind of picture as it is.
+    static func trimmedExtension(for input: URL) -> String {
+        let ext = input.pathExtension.lowercased()
+        return ["mov", "mp4", "m4v"].contains(ext) ? ext : "mov"
+    }
+
+    /// Keeps `start`…`end` seconds of the video. The picture and sound are copied as they are (no quality lost,
+    /// seconds even for a long film), with the way it's turned and its details (date, place); only a video that
+    /// can't be copied that way is written again.
+    static func trim(_ input: URL, from start: Double, to end: Double, output: URL,
+                     progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
+        let asset = AVURLAsset(url: input)
+        guard try await !asset.loadTracks(withMediaType: .video).isEmpty else { throw FileToolError.noVideo }
+        let type: AVFileType = switch output.pathExtension.lowercased() {
+        case "mov": .mov
+        case "m4v": .m4v
+        default: .mp4
+        }
+        let range = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600), end: CMTime(seconds: end, preferredTimescale: 600))
+        let metadata = try await asset.load(.metadata)
+        var failure: Error?
+        for preset in [AVAssetExportPresetPassthrough, AVAssetExportPresetHighestQuality] {
+            guard await AVAssetExportSession.compatibility(ofExportPreset: preset, with: asset, outputFileType: type),
+                  let session = AVAssetExportSession(asset: asset, presetName: preset) else { continue }
+            session.timeRange = range
+            session.metadata = metadata
+            do {
+                try await export(session, to: output, as: type, progress: progress)
+                return
+            } catch {
+                failure = error
+            }
+        }
+        throw failure ?? FileToolError.cantWrite(output.lastPathComponent)
+    }
+
+    private static func export(_ session: AVAssetExportSession, to output: URL, as type: AVFileType,
+                               progress: (@Sendable (Double) -> Void)? = nil) async throws {
         try? FileManager.default.removeItem(at: output)
         session.outputURL = output
         session.outputFileType = type
         let box = Box(session)
+        // The session only tells how far it got when asked.
+        let watcher = progress.map { report in
+            Task.detached {
+                while !Task.isCancelled {
+                    report(Double(box.value.progress))
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                }
+            }
+        }
+        defer { watcher?.cancel() }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             box.value.exportAsynchronously { continuation.resume() }
         }
