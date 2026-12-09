@@ -119,6 +119,7 @@ extension LauncherModel {
         sections += twoFactorSections(query, head: Fuzzy.fold(head), rest: rest)
         sections += textToolSections(query)
         sections += fileEntrySections(query)
+        sections += renameUndoSections(query)
         // A web link after "url" is taken apart instead (see textToolSections).
         if ["url", "urlencode", "urldecode"].contains(head), !rest.isEmpty, head != "url" || TextTools.webURL(rest) == nil {
             var items: [LauncherItem] = []

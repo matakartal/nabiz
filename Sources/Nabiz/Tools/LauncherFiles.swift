@@ -52,8 +52,12 @@ extension LauncherModel {
 
     /// The tools for these files, the ones the text asks for first. No preview beside them: the list stays wide so
     /// each tool's one-line explanation shows.
+    /// `query` is the text as typed: a rename's replacement keeps its spaces ("IMG_=>Holiday ").
     func fileToolSections(_ selection: FileTools.Selection, query: String) -> [LauncherSection] {
-        toolSections(selection, query: query)
+        if let rename = renameSections(selection, query: query) { return rename }
+        var sections = toolSections(selection, query: query)
+        if query.trimmingCharacters(in: .whitespaces).isEmpty, let undo = renameUndoFirst(selection) { sections.insert(undo, at: 0) }
+        return sections
     }
 
     private func toolSections(_ selection: FileTools.Selection, query: String) -> [LauncherSection] {
@@ -562,6 +566,7 @@ extension LauncherModel {
             self?.close()
             FileJobs.copyHash(files, .sha256)
         }, "hash checksum sha256 sha-256 fingerprint verify parmak izi doğrula"))
+        rows.append((renameHelpRow(), "rename adlandır isim ad değiştir numara tarih date number büyük küçük harf upper lower title"))
         // The older kinds only when asked for by name.
         if !query.isEmpty {
             for kind in [DevUtils.HashKind.md5, .sha1, .sha512] {

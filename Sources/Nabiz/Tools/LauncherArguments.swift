@@ -164,7 +164,7 @@ extension LauncherModel {
             }
             return [LauncherSection(id: "argument", title: L("Parçacık", "Snippet"), items: [row])]
         case .files(let urls):
-            return fileToolSections(FileTools.Selection(urls), query: value)
+            return fileToolSections(FileTools.Selection(urls), query: text)
         }
     }
 

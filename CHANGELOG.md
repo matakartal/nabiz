@@ -14,6 +14,11 @@
   "Saving… page 3 of 120" over the page; meanwhile nothing can be changed, and closing the window waits for the file
   to be written. Blacking out on a poster-sized page no longer fails or saves the page blank, and typing in the
   launcher no longer opens the copied PDF again on every key.
+- **Rename many files at once** from the file tools: `rename Holiday ###` numbers them (Holiday 001, 002…),
+  `rename date` names photos by when they were taken (2026-12-09 14.30.05), `rename IMG_=>Holiday ` swaps words in
+  the name, and `rename lower`, `upper` or `title` changes the letters (the Turkish way when Nabız is in Turkish;
+  `adlandır` works too). The row shows the first new names before you press Return, extensions stay, no file is
+  ever written over (a taken name gets " 2"), and one Undo puts every name back.
 
 ## 1.19.0
 
