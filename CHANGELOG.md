@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Rename many files at once** from the file tools: `rename Holiday ###` numbers them (Holiday 001, 002…),
+  `rename date` names photos by when they were taken (2026-12-09 14.30.05), `rename IMG_=>Holiday ` swaps words in
+  the name, and `rename lower`, `upper` or `title` changes the letters (the Turkish way when Nabız is in Turkish;
+  `adlandır` works too). The row shows the first new names before you press Return, extensions stay, no file is
+  ever written over (a taken name gets " 2"), and one Undo puts every name back.
+
 ## 1.19.0
 
 - **Edit a PDF:** "Edit the PDF…" (first in the PDF tools) opens it to change: click a line of its own text and
