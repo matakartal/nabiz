@@ -124,7 +124,7 @@ extension LauncherModel {
 
     /// The broken line with a caret under the spot, and a line either side.
     nonisolated static func around(_ problem: TextTools.JSONProblem, in text: String) -> String {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
         guard lines.indices.contains(problem.line - 1) else { return text }
         var out: [String] = []
         for number in max(1, problem.line - 1)...min(lines.count, problem.line + 1) {

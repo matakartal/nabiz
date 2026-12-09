@@ -123,7 +123,12 @@ enum VideoTools {
                 AVVideoAllowFrameReorderingKey: true,
             ] as [String: Any],
         ])
-        videoIn.transform = transform
+        // The turn also moves the picture back into view by the stored size; that move has to fit the new size.
+        var turn = transform
+        (turn.tx, turn.ty) = (0, 0)
+        let turned = CGRect(x: 0, y: 0, width: plan.width, height: plan.height).applying(turn)
+        (turn.tx, turn.ty) = (-turned.minX, -turned.minY)
+        videoIn.transform = turn
         videoIn.expectsMediaDataInRealTime = false
         writer.add(videoIn)
         var pumps = [Pump(input: videoIn, output: videoOut, name: "video", maxFps: plan.fps, duration: duration, progress: progress)]

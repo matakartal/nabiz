@@ -45,7 +45,8 @@ enum TextTools {
     private static func position(ofByte index: Int, in data: Data) -> JSONProblem {
         let before = data.prefix(max(0, min(index, data.count)))
         let text = String(decoding: before, as: UTF8.self)
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        // "\r\n" is one Character, so lines are split on any line break, not only "\n".
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         return JSONProblem(line: lines.count, column: (lines.last?.count ?? 0) + 1)
     }
 
@@ -262,7 +263,7 @@ enum TextTools {
                     let range = result.range(at: index)
                     return range.location == NSNotFound ? nil : ns.substring(with: range)
                 }
-                let line = ns.substring(to: result.range.location).filter { $0 == "\n" }.count + 1
+                let line = ns.substring(to: result.range.location).filter(\.isNewline).count + 1
                 found.append(RegexMatch(text: ns.substring(with: result.range), groups: groups, line: line))
             }
             // Without "g" a replacement only touches the first match, like sed; a search still lists all.
@@ -326,7 +327,8 @@ enum TextTools {
 
     /// The link without its tracking parameters; nil when there was nothing to take out.
     static func cleanURL(_ text: String) -> String? {
-        guard var components = webURL(text), let items = components.queryItems, !items.isEmpty else { return nil }
+        // Still encoded, so a "%2B" or "%26" in a value isn't written back as a bare "+" (a space) or "&".
+        guard var components = webURL(text), let items = components.percentEncodedQueryItems, !items.isEmpty else { return nil }
         let host = (components.host ?? "").lowercased()
         let site = trackingBySite.first { host == $0.key || host.hasSuffix("." + $0.key) }?.value ?? []
         let kept = items.filter { item in
@@ -334,7 +336,7 @@ enum TextTools {
             return !(name.hasPrefix("utm_") || tracking.contains(name) || site.contains(item.name))
         }
         guard kept.count < items.count else { return nil }
-        components.queryItems = kept.isEmpty ? nil : kept
+        components.percentEncodedQueryItems = kept.isEmpty ? nil : kept
         return components.string
     }
 
@@ -350,8 +352,8 @@ enum TextTools {
 
     /// Line by line, the old text first. nil when either is too long to compare while typing.
     static func diff(_ old: String, _ new: String, maxLines: Int = 5000) -> [DiffLine]? {
-        let a = old.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let b = new.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let a = old.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+        let b = new.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
         guard a.count <= maxLines, b.count <= maxLines else { return nil }
         let difference = b.difference(from: a)
         var removed = Set<Int>()

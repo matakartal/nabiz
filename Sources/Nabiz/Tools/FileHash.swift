@@ -27,17 +27,20 @@ enum FileHash {
         return bytes.map { String(format: "%02x", $0) }.joined()
     }
 
-    /// A hash pasted from a website: 32, 40, 64 or 128 hex digits, maybe with spaces, a "sha256:" label or a file
-    /// name after it (as `shasum` prints). Gives the kind its length means and the digits in lowercase.
+    /// A hash pasted from a website: 32, 40, 64 or 128 hex digits, maybe with spaces, a "sha256:" label, a file
+    /// name after it (as `shasum` prints) or before it ("SHA256 (file.zip) = …", as `openssl` and BSD tools print).
+    /// Gives the kind its length means and the digits in lowercase.
     static func expected(_ text: String) -> (kind: DevUtils.HashKind, hex: String)? {
         var text = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         for label in ["sha256:", "sha-256:", "sha512:", "sha-512:", "sha1:", "sha-1:", "md5:"] where text.hasPrefix(label) {
             text = String(text.dropFirst(label.count)).trimmingCharacters(in: .whitespaces)
         }
         let lengths = [32, 40, 64, 128]
-        // "e3b0…855  file.zip": the first word; else the digits written in groups.
-        let first = text.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "*" }).first.map(String.init) ?? ""
-        let hex = first.allSatisfy(\.isHexDigit) && lengths.contains(first.count) ? first : text.filter { !$0.isWhitespace }
+        // "e3b0…855  file.zip" or "SHA256 (file.zip) = e3b0…855": the word that is a whole hash; else the digits
+        // written in groups.
+        let words = text.split(whereSeparator: { $0.isWhitespace || "*()=".contains($0) }).map(String.init)
+        let whole = words.first { $0.allSatisfy(\.isHexDigit) && lengths.contains($0.count) }
+        let hex = whole ?? text.filter { !$0.isWhitespace }
         guard hex.allSatisfy(\.isHexDigit) else { return nil }
         let kind: DevUtils.HashKind? = switch hex.count {
         case 32: .md5

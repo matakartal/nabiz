@@ -39,11 +39,11 @@ struct TOTP: Equatable {
         return code
     }
 
-    /// Base32 (RFC 4648), as sites show keys: any case, spaces and dashes allowed, padding optional. nil for
+    /// Base32 (RFC 4648), as sites show keys: any case, spaces, line breaks and dashes allowed, padding optional. nil for
     /// anything else, so ordinary words aren't taken for a key.
     static func base32(_ text: String) -> Data? {
         let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
-        let cleaned = text.uppercased().filter { $0 != " " && $0 != "-" && $0 != "=" }
+        let cleaned = text.uppercased().filter { !$0.isWhitespace && $0 != "-" && $0 != "=" }
         guard !cleaned.isEmpty else { return nil }
         var bits = 0, value = 0
         var bytes: [UInt8] = []
