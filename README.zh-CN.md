@@ -4,11 +4,10 @@
 
 # Nabız
 
-**把 Mac 的脉搏和你的开发环境放进菜单栏。**
+**免费的开源 macOS 菜单栏应用，集系统监视和开发工具于一身。**
 
-免费、开源的原生 macOS 菜单栏应用：一键解决问题的系统监视器、AI 用量限额与 AI 对话（Apple 设备端模型，或你自己的
-Claude、Codex、Grok、Gemini 订阅）、开发服务器与端口、启动器、剪贴板历史、截图标注，以及 Screen Studio 风格的录屏；
-还有 **Komuta**——把你的一天放进一个窗口：公司、笔记、待办、日历、习惯、阅读和 AI 对话。
+查看哪些应用占用系统资源、查找端口对应的进程，并跟踪 Claude、Codex 或 Gemini 的用量限额。
+还内置启动器、剪贴板历史、截图标注和屏幕录制。
 
 <a href="../../releases/latest"><img src="https://img.shields.io/badge/%E5%85%8D%E8%B4%B9%E4%B8%8B%E8%BD%BD-Nab%C4%B1z-1DB954?style=for-the-badge&logo=apple&logoColor=white" alt="下载 Nabız"></a>
 
@@ -19,6 +18,12 @@ Claude、Codex、Grok、Gemini 订阅）、开发服务器与端口、启动器�
 <img src="docs/hero.jpg" alt="Nabız：菜单栏、面板、AI 对话窗口和启动器">
 
 </div>
+
+## 一分钟上手
+
+1. [下载最新 DMG](../../releases/latest)，或[通过 Homebrew 安装](#安装)。支持 macOS 14 及以上的 Apple 芯片和 Intel Mac。
+2. 点击菜单栏里的 Nabız 图标，查看 CPU、内存、电池和处理建议。
+3. 按 **⌃⌥Space** 打开启动器并输入 `:3000`，查看哪个进程占用该端口。按 **⌃⌥S** 截图并添加标注。
 
 ## 功能
 

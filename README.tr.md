@@ -4,12 +4,10 @@
 
 # Nabız
 
-**Her geliştiricinin Mac'inde olması gereken menü çubuğu uygulaması — vibecoder'lar için de en kullanışlısı.**
+**Mac için ücretsiz, açık kaynak sistem izleyici ve geliştirici araçları.**
 
-macOS için küçük, yerel ve açık kaynak bir menü çubuğu uygulaması: tek tuşla çözüm sunan sistem izleyici, kendi
-aboneliklerinle ya da Apple'ın ücretsiz cihaz içi modeliyle AI sohbeti, başlatıcı, ekran görüntüsü ve ekran kaydı, hava
-durumu, geliştirici araçları — ve **Komuta**: günün tek pencerede; şirketler, notlar, yapılacaklar, takvim, alışkanlıklar,
-okuma ve AI sohbeti.
+Menü çubuğundan Mac'i neyin yorduğunu gör, bir portu hangi işlemin kullandığını bul ve
+Claude, Codex ya da Gemini limitlerini takip et. Başlatıcı, pano geçmişi, ekran görüntüsü düzenleme ve ekran kaydı da var.
 
 <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/matakartal/nabiz?label=%C4%B0ndir&color=1DB954&style=for-the-badge&logo=apple&logoColor=white" alt="Nabız'ı indir"></a>
 
@@ -20,6 +18,12 @@ okuma ve AI sohbeti.
 <img src="docs/hero.jpg" alt="Nabız: menü çubuğu, panel, AI sohbet penceresi ve başlatıcı">
 
 </div>
+
+## Bir dakikada dene
+
+1. [Son DMG'yi indir](../../releases/latest) veya [Homebrew ile kur](#kurulum). macOS 14 ve üstünde, Apple silicon ve Intel Mac'lerde çalışır.
+2. Menü çubuğundaki Nabız simgesinden işlemciyi, belleği, pili ve çözüm önerilerini gör.
+3. **⌃⌥Space** ile başlatıcıyı açıp `:3000` yaz. O portu kullanan işlem görünür. **⌃⌥S** ile ekran görüntüsü alıp üzerine not ekleyebilirsin.
 
 ## AI ile üretenler için
 

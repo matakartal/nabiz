@@ -4,12 +4,10 @@
 
 # Nabız
 
-**Your Mac's pulse — and your dev stack — in the menu bar.**
+**A free, open-source macOS menu bar app for system monitoring and developer tools.**
 
-Free and open source. A native macOS menu bar app with a system monitor that fixes things in one tap, your AI limits
-and an AI chat (Apple's on-device model, or your own Claude, Codex, Grok or Gemini), dev servers and ports, and a
-launcher, clipboard, screenshots and Screen Studio–style recordings — plus **Komuta**, one window for your day:
-companies, notes, to-dos, the calendar, habits, reading and the AI chat.
+See what is using your Mac, find a process by port, and check your Claude, Codex or Gemini limits.
+Nabız also includes a launcher, clipboard history, screenshot editing and screen recording.
 
 <a href="../../releases/latest"><img src="docs/download.svg" width="272" alt="Download Nabız free"></a>
 
@@ -18,11 +16,7 @@ companies, notes, to-dos, the calendar, habits, reading and the AI chat.
 <img src="https://img.shields.io/badge/license-GPLv3-blue" alt="GPLv3">
 <a href="https://x.com/mehmetatakartal"><img src="https://img.shields.io/badge/follow-%40mehmetatakartal-000?logo=x&logoColor=white" alt="Follow @mehmetatakartal on X"></a>
 
-```bash
-brew tap matakartal/nabiz https://github.com/matakartal/nabiz && brew trust matakartal/nabiz && brew install --cask matakartal/nabiz/nabiz
-```
-
-[Features](#features) · [Komuta](#komuta--your-day-in-one-window) · [Install](#install) · [Use it from Claude Code](#use-it-from-claude-code-and-cursor) · [Privacy](#privacy) · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
+[Features](#features) · [Komuta](#komuta--your-day-in-one-window) · [Install](#install) · [MCP setup](#use-it-from-claude-code-and-cursor) · [Privacy](#privacy) · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
 <br>
 
@@ -30,13 +24,19 @@ brew tap matakartal/nabiz https://github.com/matakartal/nabiz && brew trust mata
 
 </div>
 
-<br>
+## Try it in a minute
+
+1. [Download the latest DMG](../../releases/latest) or [install with Homebrew](#install). Nabız runs on macOS 14+ on Apple silicon and Intel.
+2. Click the Nabız icon in the menu bar to see CPU, memory, battery and suggested fixes.
+3. Press **⌃⌥Space** and type `:3000` to see which process is using that port. Press **⌃⌥S** to capture and annotate a screenshot.
+
+Use Claude Code or Cursor? [Connect Nabız via MCP](#use-it-from-claude-code-and-cursor) so your agent can find existing dev servers and ports.
 
 ## Why Nabız
 
 <table>
 <tr>
-<td width="25%" valign="top"><b>Native and light</b><br>SwiftUI + AppKit, the system's own menu material and grid. Idle at 0–1% CPU.</td>
+<td width="25%" valign="top"><b>Native and light</b><br>SwiftUI + AppKit, the system's own menu material and grid. Uses macOS controls and keeps background work light.</td>
 <td width="25%" valign="top"><b>Fixes, not just numbers</b><br>When memory runs out it says why and offers the one step that frees the most.</td>
 <td width="25%" valign="top"><b>AI that can stay on your Mac</b><br>Apple's on-device model is free, private and works offline — or bring Claude, Codex, Grok or Gemini.</td>
 <td width="25%" valign="top"><b>Open and private</b><br>No analytics, no account. Open source, so you can see exactly what it does.</td>
@@ -296,7 +296,7 @@ screen recording, Accessibility, the microphone, speech, the calendar or System 
 chats are encrypted on disk with a key in your Keychain; the MCP server listens on a socket only your user can open;
 crash reports stay on your Mac until you choose to send one.
 
-## Build
+## Build and contribute
 
 Xcode 27 or later (Swift 6.4) to build; the app itself runs on macOS 14 or later.
 
@@ -344,8 +344,9 @@ Every user-facing string is written in both languages side by side: `L("Türkçe
 
 </details>
 
-Bug reports, ideas and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md), [SUPPORT.md](SUPPORT.md), the design rules in
-[docs/DESIGN.md](docs/DESIGN.md) and [SECURITY.md](SECURITY.md).
+- [Report a bug or suggest a feature](../../issues/new/choose).
+- [Ask a question or share how you use Nabız](../../discussions).
+- [Contribute a change](CONTRIBUTING.md) or [report a security issue privately](SECURITY.md).
 
 ## Author
 
