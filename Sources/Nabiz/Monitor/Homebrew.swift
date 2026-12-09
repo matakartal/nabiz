@@ -173,7 +173,7 @@ final class HomebrewStore {
         if panelOpen {
             Monitor.panelActions.flash(title)
         } else {
-            Notifier.shared.post(id: "homebrew", title: title, body: body)
+            Notifier.shared.post(id: "homebrew", title: title, body: body, open: .komuta(.developer))
         }
     }
 }

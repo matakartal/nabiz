@@ -200,7 +200,7 @@ final class Toolbox {
             Notifier.shared.post(id: "rust-auto",
                                  title: L("Rust önbelleği temizlendi", "Rust caches cleaned"),
                                  body: L("\(count) proje, \(Format.bytes(freed)) boşaldı (\(days) gündür derlenmemişti).",
-                                         "\(count) projects, \(Format.bytes(freed)) freed (not built for \(days) days)."), sound: false)
+                                         "\(count) projects, \(Format.bytes(freed)) freed (not built for \(days) days)."), open: .komuta(.developer), sound: false)
         }
     }
 

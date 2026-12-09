@@ -424,7 +424,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Clicking the Dock icon with no window open opens Komuta (or the panel, by the setting).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard !flag else { return true }
-        if Prefs.bool(Prefs.komutaDock) { KomutaWindow.show() } else if !panel.isShown { togglePanel() }
+        // A click on a notification comes with a reopen too, before or after the click itself: wait a moment, and
+        // leave it to the notification when it was one.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+            guard !AINotifications.justClicked else { return }
+            if Prefs.bool(Prefs.komutaDock) { KomutaWindow.show() } else if !panel.isShown { togglePanel() }
+        }
         return true
     }
 

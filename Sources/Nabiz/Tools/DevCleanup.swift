@@ -921,7 +921,7 @@ final class DevCleanupStore {
                                     : L("Geliştirici temizliği bitti", "Developer clean-up done")
             if failed > 0 { message += L(" · \(failed) temizlenemedi", " · \(failed) couldn't be cleaned") }
             if failed > 0 || outcomes.contains(where: { $0.skipped > 0 }) { scan() }
-            if notify { Notifier.shared.post(id: "devCleanup", title: "Nabız", body: message) } else { Monitor.panelActions.flash(message) }
+            if notify { Notifier.shared.post(id: "devCleanup", title: "Nabız", body: message, open: .komuta(.developer)) } else { Monitor.panelActions.flash(message) }
         }
     }
 }

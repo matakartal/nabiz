@@ -14,6 +14,11 @@ final class AINotifications: NSObject, UNUserNotificationCenterDelegate {
     static let shared = AINotifications()
     private static let prefix = "ai-chat-"
 
+    /// When a notification was last clicked. macOS also sends the app a "reopen" with that click, which would open
+    /// Komuta or the panel on top of what the notification is about.
+    static var clickedAt: Date?
+    static var justClicked: Bool { clickedAt.map { Date().timeIntervalSince($0) < 2 } ?? false }
+
     static func answered(_ conversation: AIConversation) {
         guard AIChatStore.persists, Prefs.bool(Prefs.aiNotify), let answer = conversation.lastAnswer else { return }
         shared.post(conversation, answer)
@@ -64,6 +69,7 @@ final class AINotifications: NSObject, UNUserNotificationCenterDelegate {
         let todo = info["note"] as? String, raw = info["raw"] as? String, open = info["open"] as? String
         completionHandler()
         Task { @MainActor in
+            Self.clickedAt = Date()
             if let open {
                 Notifier.Open.go(open)
                 return
