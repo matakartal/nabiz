@@ -1,19 +1,19 @@
-# Getting help
+# Help with Nabız
 
-| You have… | Go to |
+| What you need | Where to go |
 | --- | --- |
-| A question, an idea to talk through, or something to show | [Discussions](../../discussions) |
-| Something that doesn't work | [A bug report](../../issues/new?template=bug_report.yml) |
-| A feature you'd like | [A feature request](../../issues/new?template=feature_request.yml) |
-| A security problem | [A private report](../../security/advisories/new) — never a public issue |
-| A crash | Settings → About → **Send crash report** (it opens an issue with the report attached) |
+| Find a tool, setting or shortcut | Open **What can it do?** from the question mark at the bottom of the panel. |
+| Ask a question or share how you use Nabız | [GitHub Discussions](../../discussions) |
+| Report a bug | [Bug report](../../issues/new?template=bug_report.yml) |
+| Suggest a feature | [Feature request](../../issues/new?template=feature_request.yml) |
+| Report a security issue | [Private security report](../../security/advisories/new) |
 
-Before opening an issue:
+## Before reporting a bug
 
-1. Update to the [latest release](../../releases/latest) — the panel's **Update** button does it.
-2. Search [open and closed issues](../../issues?q=is%3Aissue); add a 👍 to an existing one rather than opening a
-   duplicate.
-3. Look in **What can it do?** (the "?" in the panel's footer): every shortcut, tool and setting is there.
+1. Install the [latest release](../../releases/latest), or use **Update** in the panel.
+2. [Search existing issues](../../issues?q=is%3Aissue). Add a reaction or new details if someone has already reported it.
+3. Include your Nabız version from **Settings → About**, your macOS version, and the steps that reproduce the problem.
 
-Nabız is made in spare time. Issues are read, but there's no guaranteed response time and no private support by
-email.
+For a crash, **Settings → About → Send crash report** opens a GitHub issue with the report attached. Review it for private information before posting.
+
+Nabız is maintained in spare time. Replies are handled through GitHub as time allows.
