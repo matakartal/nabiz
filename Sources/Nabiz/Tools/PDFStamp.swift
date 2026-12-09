@@ -70,42 +70,117 @@ extension PDFTools {
         try rebuild(output, like: document) { _, old in draw == .content ? old.annotations : [] }
     }
 
+    /// What a page drawn again gets back from the old one: its turn, boxes and the notes, links and form fields to
+    /// keep (already copied, so the old document isn't needed any more and this can travel to another thread).
+    struct KeptPage {
+        struct Kept {
+            let copy: PDFAnnotation
+            let bounds: CGRect
+            let url: URL?
+            /// A jump inside the PDF: the page it goes to (by number) and where on it.
+            let goTo: (page: Int, point: CGPoint)?
+        }
+
+        let rotation: Int
+        let mediaBox: CGRect
+        let cropBox: CGRect
+        let kept: [Kept]
+    }
+
+    /// A bookmark with the page it points at by number, so it can be pointed at the same page of a new document.
+    struct KeptOutline {
+        let label: String?
+        let page: Int?
+        let point: CGPoint
+        let children: [KeptOutline]
+    }
+
+    /// Everything `rebuild` takes from the old document, read in one go. `pages[n]` is nil where it had no page n.
+    struct Layout: @unchecked Sendable {
+        let pages: [KeptPage?]
+        /// Nil when it has no bookmarks.
+        let outline: [KeptOutline]?
+        let attributes: [AnyHashable: Any]?
+    }
+
+    /// Reads what `rebuild` needs from `document` (on the thread that owns it); `annotations` picks what each page keeps.
+    static func layout(of document: PDFDocument, annotations: (Int, PDFPage) -> [PDFAnnotation]) -> Layout {
+        let pages: [KeptPage?] = (0..<document.pageCount).map { index in
+            guard let old = document.page(at: index) else { return nil }
+            let kept: [KeptPage.Kept] = annotations(index, old).compactMap { annotation in
+                guard let copy = annotation.copy() as? PDFAnnotation else { return nil }
+                var goTo: (Int, CGPoint)?
+                if let action = annotation.action as? PDFActionGoTo, let page = action.destination.page {
+                    goTo = (document.index(for: page), action.destination.point)
+                }
+                return KeptPage.Kept(copy: copy, bounds: annotation.bounds, url: annotation.url ?? (annotation.action as? PDFActionURL)?.url, goTo: goTo)
+            }
+            return KeptPage(rotation: old.rotation, mediaBox: old.bounds(for: .mediaBox), cropBox: old.bounds(for: .cropBox), kept: kept)
+        }
+        func outline(_ item: PDFOutline) -> [KeptOutline] {
+            (0..<item.numberOfChildren).compactMap { index in
+                guard let child = item.child(at: index) else { return nil }
+                let page = child.destination?.page.map { document.index(for: $0) }
+                return KeptOutline(label: child.label, page: page, point: child.destination?.point ?? .zero, children: outline(child))
+            }
+        }
+        let root = document.outlineRoot.flatMap { $0.numberOfChildren > 0 ? outline($0) : nil }
+        return Layout(pages: pages, outline: root, attributes: document.documentAttributes)
+    }
+
     /// The pages just drawn to `output` get back the old ones' turn, crop, notes, links and form fields (those
     /// `annotations` gives for each page), and the bookmarks come along. Read whole into memory (it is written over),
     /// and moved into a fresh document: PDFKit doesn't save bookmarks given to a document it read from a file.
     static func rebuild(_ output: URL, like document: PDFDocument, annotations: (Int, PDFPage) -> [PDFAnnotation]) throws {
+        try rebuild(output, as: layout(of: document, annotations: annotations))
+    }
+
+    /// The same, from what was read from the old document beforehand: runs on any thread.
+    static func rebuild(_ output: URL, as layout: Layout) throws {
         guard let data = try? Data(contentsOf: output), let drawn = PDFDocument(data: data) else { throw FileToolError.cantWrite(output.lastPathComponent) }
         let made = PDFDocument()
         for index in 0..<drawn.pageCount {
             if let page = drawn.page(at: index)?.copy() as? PDFPage { made.insert(page, at: made.pageCount) }
         }
-        for index in 0..<min(made.pageCount, document.pageCount) {
-            guard let old = document.page(at: index), let new = made.page(at: index) else { continue }
+        for index in 0..<min(made.pageCount, layout.pages.count) {
+            guard let old = layout.pages[index], let new = made.page(at: index) else { continue }
             new.rotation = old.rotation
             // Drawing a page again puts its corner at 0,0: what was placed on the old page moves with it.
-            let oldBox = old.bounds(for: .mediaBox), newBox = new.bounds(for: .mediaBox)
-            let dx = newBox.minX - oldBox.minX, dy = newBox.minY - oldBox.minY
-            new.setBounds(old.bounds(for: .cropBox).offsetBy(dx: dx, dy: dy), for: .cropBox)
-            for annotation in annotations(index, old) {
-                guard let copy = annotation.copy() as? PDFAnnotation else { continue }
-                copy.bounds = annotation.bounds.offsetBy(dx: dx, dy: dy)
+            let newBox = new.bounds(for: .mediaBox)
+            let dx = newBox.minX - old.mediaBox.minX, dy = newBox.minY - old.mediaBox.minY
+            new.setBounds(old.cropBox.offsetBy(dx: dx, dy: dy), for: .cropBox)
+            for kept in old.kept {
+                let copy = kept.copy
+                copy.bounds = kept.bounds.offsetBy(dx: dx, dy: dy)
                 // A copy loses where a link goes: a web address is set again, a jump inside the PDF is pointed at
                 // the same page of the new one.
-                if let url = annotation.url ?? (annotation.action as? PDFActionURL)?.url { copy.url = url }
-                if let goTo = annotation.action as? PDFActionGoTo, let page = goTo.destination.page,
-                   let target = made.page(at: document.index(for: page)) {
-                    copy.action = PDFActionGoTo(destination: PDFDestination(page: target, at: goTo.destination.point))
+                if let url = kept.url { copy.url = url }
+                if let goTo = kept.goTo, let target = made.page(at: goTo.page) {
+                    copy.action = PDFActionGoTo(destination: PDFDestination(page: target, at: goTo.point))
                 }
                 new.addAnnotation(copy)
             }
         }
-        if let outline = document.outlineRoot, outline.numberOfChildren > 0 {
+        if let outline = layout.outline {
             let root = PDFOutline()
-            copyOutline(outline, from: document, into: root, in: made)
+            insert(outline, into: root, in: made)
             made.outlineRoot = root
         }
-        if let attributes = document.documentAttributes { made.documentAttributes = attributes }
+        if let attributes = layout.attributes { made.documentAttributes = attributes }
         guard made.write(to: output) else { throw FileToolError.cantWrite(output.lastPathComponent) }
+    }
+
+    /// `copyOutline` for bookmarks read beforehand: one whose page is gone (and has nothing under it) is left out.
+    private static func insert(_ items: [KeptOutline], into parent: PDFOutline, in made: PDFDocument) {
+        for item in items {
+            let copy = PDFOutline()
+            copy.label = item.label
+            if let page = item.page, let target = made.page(at: page) {
+                copy.destination = PDFDestination(page: target, at: item.point)
+            }
+            insert(item.children, into: copy, in: made)
+            if copy.destination != nil || copy.numberOfChildren > 0 { parent.insertChild(copy, at: parent.numberOfChildren) }
+        }
     }
 
     /// Text nobody sees, stretched over `rect` (page coordinates): it can be found, selected and copied there.

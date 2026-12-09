@@ -94,7 +94,11 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
         return (page, convert(point, to: page))
     }
 
+    /// While saving, the pages can be scrolled and zoomed but not changed (forms included).
+    private var locked: Bool { model?.isSaving == true }
+
     override func mouseDown(with event: NSEvent) {
+        guard !locked else { return }
         if field != nil { endEditing(commit: true) }
         passedDown = false
         pendingEdit = nil
@@ -182,6 +186,7 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        guard !locked else { return }
         guard let drag else {
             if passedDown { super.mouseDragged(with: event) }
             return
@@ -238,12 +243,18 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard !locked else {
+            // Saving started with the button still down (⌘S mid-drag): what was being dragged is already in.
+            passedDown = false
+            pendingEdit = nil
+            return
+        }
         if let pending = pendingEdit {
             pendingEdit = nil
             beginEditing(pending.annotation, on: pending.page, new: pending.new, caret: pending.caret)
             return
         }
-        guard let model, let current = drag else {
+        guard drag != nil else {
             if passedDown {
                 super.mouseUp(with: event)
                 if [.highlight, .underline, .strike].contains(model?.tool) { markSelection() }
@@ -251,6 +262,12 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
             passedDown = false
             return
         }
+        finishDrag()
+    }
+
+    /// Ends a move, resize or drawing under way as if the mouse were let go: on mouse up, and before saving.
+    func finishDrag() {
+        guard let model, let current = drag else { return }
         drag = nil
         switch current {
         case .move(let annotation, let before, _), .resize(let annotation, let before, _):
@@ -290,6 +307,7 @@ final class EditorCanvas: PDFView, NSTextFieldDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
+        guard !locked else { return }
         guard let model, field == nil else { return super.keyDown(with: event) }
         switch event.keyCode {
         case 51, 117 where model.selected != nil:

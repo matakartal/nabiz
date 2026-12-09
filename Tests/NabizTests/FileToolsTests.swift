@@ -566,7 +566,7 @@ private struct Fixtures {
 
     // MARK: Arranging pages
 
-    @MainActor @Test func arrangesPages() throws {
+    @MainActor @Test func arrangesPages() async throws {
         let files = try Fixtures()
         defer { files.clean() }
         let model = OrganizerModel()
@@ -590,7 +590,7 @@ private struct Fixtures {
         model.duplicateSelected()
         #expect(model.pages.count == 6)
 
-        let saved = try #require(model.save(selectedOnly: false))
+        let saved = try #require(await model.save(selectedOnly: false))
         let document = try #require(PDFDocument(url: saved))
         #expect(document.pageCount == 6)
         #expect(document.page(at: 1)?.rotation == 90)

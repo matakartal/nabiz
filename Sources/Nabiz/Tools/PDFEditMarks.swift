@@ -19,6 +19,9 @@ class PageMark: PDFAnnotation {
     var resizable: Bool { true }
     /// Keeps its shape when resized (pictures).
     var keepsAspect: Bool { false }
+
+    /// A copy of its own, for saving on another thread while the page goes on showing this one.
+    func detached() -> PageMark { PageMark(bounds: bounds) }
 }
 
 /// A line of the page's own text, rewritten: the old line is taken out of the page when saved (or covered,
@@ -55,6 +58,21 @@ final class TextEditMark: PageMark {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    private init(copying other: TextEditMark) {
+        line = other.line
+        before = other.before
+        origin = other.origin
+        text = other.text
+        typeface = other.typeface
+        textColor = other.textColor
+        fill = other.fill
+        covers = other.covers
+        super.init(bounds: other.bounds)
+        stretch = other.stretch
+    }
+
+    override func detached() -> PageMark { TextEditMark(copying: self) }
 
     override var resizable: Bool { false }
 
@@ -103,6 +121,8 @@ final class ImageMark: PageMark {
 
     override var keepsAspect: Bool { true }
 
+    override func detached() -> PageMark { ImageMark(image: image, bounds: bounds) }
+
     override func draw(with box: PDFDisplayBox, in context: CGContext) {
         context.saveGState()
         context.interpolationQuality = .high
@@ -114,6 +134,8 @@ final class ImageMark: PageMark {
 /// An area blacked out for good: when saved, the page becomes a picture with the area black, so nothing under it
 /// (text, pictures, drawings) can be got back; the rest of the text stays searchable.
 final class RedactMark: PageMark {
+    override func detached() -> PageMark { RedactMark(bounds: bounds) }
+
     override func draw(with box: PDFDisplayBox, in context: CGContext) {
         context.saveGState()
         context.setFillColor(CGColor(gray: 0, alpha: 1))
@@ -284,19 +306,68 @@ extension PDFTools {
         return pieces
     }
 
+    /// What saving the editor's work needs from its document, read in a moment on the thread that owns it: the marks
+    /// (copied), the notes, links and form fields to keep (copied), and the pages' turn and boxes. The slow part
+    /// (taking text out, drawing the pages again, writing the file) then runs from this alone, on any thread, while
+    /// the document stays on screen.
+    struct EditedPDF: @unchecked Sendable {
+        let original: URL
+        let pageCount: Int
+        let marks: [Int: [PageMark]]
+        /// What the pages get back after being drawn again; nil when there are no marks.
+        let layout: Layout?
+        /// No marks: the document as it is, written as it is.
+        let plain: Data?
+        /// The original can't be read any more (moved or deleted since): the pages are drawn from this instead.
+        let fallback: Data?
+
+        init(_ document: PDFDocument, original: URL) {
+            self.original = original
+            pageCount = document.pageCount
+            var marks: [Int: [PageMark]] = [:]
+            for index in 0..<document.pageCount {
+                let found = document.page(at: index)?.annotations.compactMap { $0 as? PageMark } ?? []
+                if !found.isEmpty { marks[index] = found.map { $0.detached() } }
+            }
+            self.marks = marks
+            if marks.isEmpty {
+                layout = nil
+                plain = document.dataRepresentation()
+                fallback = nil
+            } else {
+                let redactions = marks.mapValues { $0.compactMap { $0 is RedactMark ? $0.bounds : nil } }
+                layout = PDFTools.layout(of: document) { index, page in
+                    let black = redactions[index] ?? []
+                    return page.annotations.filter { annotation in
+                        !(annotation is PageMark) && !black.contains { $0.intersects(annotation.bounds) }
+                    }
+                }
+                plain = nil
+                fallback = FileManager.default.isReadableFile(atPath: original.path) ? nil : document.dataRepresentation()
+            }
+        }
+    }
+
+    /// The most pixels a blacked-out page is drawn at on its longer side (as for reading a scan): a poster-sized page
+    /// at full sharpness would need gigabytes, and a picture that can't be made would leave the page blank.
+    static let blackOutMaxPixels: CGFloat = 4000
+
     /// Saves what was done in the editor to a new file: changed lines are taken out of the pages and written again,
     /// pictures and signatures become part of the page, blacked-out areas are gone for good, and everything else
     /// stays a normal annotation. Returns how many changed lines could only be covered, not taken out.
     @discardableResult
     static func saveEdited(_ document: PDFDocument, original: URL, to output: URL) throws -> Int {
-        var marks: [Int: [PageMark]] = [:]
-        for index in 0..<document.pageCount {
-            let found = document.page(at: index)?.annotations.compactMap { $0 as? PageMark } ?? []
-            if !found.isEmpty { marks[index] = found }
-        }
+        try saveEdited(EditedPDF(document, original: original), to: output)
+    }
+
+    /// The same from what was read beforehand, on any thread; `progress` hears of each page as it is drawn
+    /// (page, pages).
+    @discardableResult
+    static func saveEdited(_ edit: EditedPDF, to output: URL, progress: (@Sendable (Int, Int) -> Void)? = nil) throws -> Int {
+        let marks = edit.marks
         try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
-        guard !marks.isEmpty else {
-            guard document.write(to: output) else { throw FileToolError.cantWrite(output.lastPathComponent) }
+        guard let layout = edit.layout, !marks.isEmpty else {
+            guard let data = edit.plain, (try? data.write(to: output)) != nil else { throw FileToolError.cantWrite(output.lastPathComponent) }
             return 0
         }
         let lines = marks.mapValues { $0.compactMap { ($0 as? TextEditMark)?.line.insetBy(dx: 0, dy: 1) } }.filter { !$0.value.isEmpty }
@@ -305,18 +376,21 @@ extension PDFTools {
         // The pages to draw from: the original's, with the changed lines taken out where that works.
         var base: PDFDocument?
         if !lines.isEmpty || !redactions.isEmpty {
-            var source = try? Data(contentsOf: original)
-            if let data = source, (try? PDFRaw(data)) == nil, let plain = PDFDocument(url: original), !plain.isLocked {
+            var source = try? Data(contentsOf: edit.original)
+            if let data = source, (try? PDFRaw(data)) == nil, let plain = PDFDocument(data: data), !plain.isLocked {
                 // Encrypted with only limits (or damaged in a way PDFKit forgives): PDFKit's own copy, written plainly.
                 source = plain.dataRepresentation()
             }
             let wanted = lines.merging(redactions) { $0 + $1 }
             if let data = source, let cleaned = try? removeText(data, lines: wanted), let drawn = PDFDocument(data: cleaned.data),
-               drawn.pageCount == document.pageCount {
+               drawn.pageCount == edit.pageCount {
                 base = drawn
             }
         }
-        let pages = base ?? document
+        // Otherwise the pages as they are, from the original opened again: the editor never changes what a page draws.
+        guard let pages = base ?? edit.fallback.flatMap({ PDFDocument(data: $0) }) ?? PDFDocument(url: edit.original) else {
+            throw FileToolError.unreadable(edit.original.lastPathComponent)
+        }
 
         var leftovers = 0
         for (index, list) in marks {
@@ -328,11 +402,11 @@ extension PDFTools {
                 if mark.covers { leftovers += 1 }
             }
         }
-        defer { for list in marks.values { for case let mark as TextEditMark in list { mark.covers = true } } }
 
         guard let consumer = CGDataConsumer(url: output as CFURL),
               let context = CGContext(consumer: consumer, mediaBox: nil, nil) else { throw FileToolError.cantWrite(output.lastPathComponent) }
-        for index in 0..<document.pageCount {
+        for index in 0..<edit.pageCount {
+            progress?(index + 1, edit.pageCount)
             guard let page = pages.page(at: index) else { continue }
             var box = page.bounds(for: .mediaBox)
             let pageInfo = [kCGPDFContextMediaBox: Data(bytes: &box, count: MemoryLayout<CGRect>.size)] as CFDictionary
@@ -340,7 +414,7 @@ extension PDFTools {
             let list = marks[index] ?? []
             if let black = redactions[index] {
                 // The whole page as a picture with the areas black, and its other text written again invisibly.
-                let scale: CGFloat = 220 / 72
+                let scale = min(220 / 72, blackOutMaxPixels / max(box.width, box.height, 1))
                 let width = Int(box.width * scale), height = Int(box.height * scale)
                 if let bitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
@@ -365,12 +439,7 @@ extension PDFTools {
             context.endPDFPage()
         }
         context.closePDF()
-        try rebuild(output, like: document) { index, page in
-            let black = redactions[index] ?? []
-            return page.annotations.filter { annotation in
-                !(annotation is PageMark) && !black.contains { $0.intersects(annotation.bounds) }
-            }
-        }
+        try rebuild(output, as: layout)
         return leftovers
     }
 }

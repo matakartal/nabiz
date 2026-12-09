@@ -376,14 +376,14 @@ final class EditorModel {
 
     func performUndo() {
         canvas.endEditing(commit: true)
-        guard undo.canUndo else { return }
+        guard undo.canUndo, saving == nil else { return }
         undo.undo()
         changed()
     }
 
     func performRedo() {
         canvas.endEditing(commit: true)
-        guard undo.canRedo else { return }
+        guard undo.canRedo, saving == nil else { return }
         undo.redo()
         changed()
     }
@@ -403,7 +403,7 @@ final class EditorModel {
     }
 
     func deleteSelected() {
-        if let selected { remove(selected) }
+        if let selected, saving == nil { remove(selected) }
     }
 
     // MARK: Pictures and signatures
@@ -449,19 +449,69 @@ final class EditorModel {
 
     // MARK: Saving
 
-    /// Writes a new file next to the original (the same one again after the first save), or to `target`.
+    /// How far saving has come: pages drawn of all. Nil when not saving.
+    struct Progress: Equatable {
+        var done = 0
+        var total: Int
+    }
+
+    /// Saving runs on its own thread; meanwhile the pages can be looked at but not changed.
+    private(set) var saving: Progress?
+    var isSaving: Bool { saving != nil }
+    /// The save under way, to wait for (closing the window waits for it).
+    @ObservationIgnored private(set) var saveTask: Task<URL?, Never>?
+
+    /// What the message over the page says: how far saving has come, else the last short message.
+    var message: String? {
+        guard let saving else { return toast }
+        guard saving.done > 0 else { return L("Kaydediliyor…", "Saving…") }
+        return L("Kaydediliyor… sayfa \(saving.done) / \(saving.total)", "Saving… page \(saving.done) of \(saving.total)")
+    }
+
+    /// Writes a new file next to the original (the same one again after the first save), or to `target`. What is on
+    /// the pages is read in a moment; taking text out, drawing the pages again and writing the file run on another
+    /// thread. Nil when a save is already under way; the task gives the file, or nil when it couldn't be saved.
     @discardableResult
-    func save(to target: URL? = nil) -> URL? {
+    func save(to target: URL? = nil) -> Task<URL?, Never>? {
+        guard saving == nil else { return nil }
+        canvas.finishDrag()
         canvas.endEditing(commit: true)
         let target = target ?? output ?? FileTools.output(for: url, note: L("düzenlenmiş", "edited"), ext: "pdf")
-        do {
-            let leftovers = try PDFTools.saveEdited(document, original: url, to: target)
+        let edit = PDFTools.EditedPDF(document, original: url)
+        saving = Progress(total: edit.pageCount)
+        toast = nil
+        let task = Task { [weak self] () -> URL? in
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<Int, Error> in
+                Result {
+                    try PDFTools.saveEdited(edit, to: target) { done, _ in
+                        Task { @MainActor in self?.progressed(done) }
+                    }
+                }
+            }.value
+            return self?.saved(result, to: target)
+        }
+        saveTask = task
+        return task
+    }
+
+    private func progressed(_ done: Int) {
+        // A late word from the saving thread after it finished is dropped.
+        guard var progress = saving, done > progress.done else { return }
+        progress.done = done
+        saving = progress
+    }
+
+    private func saved(_ result: Result<Int, Error>, to target: URL) -> URL? {
+        saving = nil
+        saveTask = nil
+        switch result {
+        case .success(let leftovers):
             output = target
             edited = false
             say(leftovers > 0 ? L("Kaydedildi · \(leftovers) satırın eskisi yalnızca örtüldü", "Saved · \(leftovers) old lines could only be covered")
                               : L("Kaydedildi: \(target.lastPathComponent)", "Saved: \(target.lastPathComponent)"))
             return target
-        } catch {
+        case .failure(let error):
             say(L("Kaydedilemedi: \(error.localizedDescription)", "Couldn't save: \(error.localizedDescription)"))
             return nil
         }
@@ -469,6 +519,7 @@ final class EditorModel {
 
     /// Asks where to save.
     func saveAs(in window: NSWindow?) {
+        guard saving == nil else { return }
         canvas.endEditing(commit: true)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
@@ -495,6 +546,8 @@ final class EditorModel {
 final class EditorController: NSObject, NSWindowDelegate {
     let model: EditorModel
     private var window: NSWindow?
+    /// Asked to close while saving: closes once the save is done.
+    private var closing = false
 
     init(model: EditorModel) {
         self.model = model
@@ -536,7 +589,23 @@ final class EditorController: NSObject, NSWindowDelegate {
         model.save()
     }
 
+    /// Closing while a save is under way waits for it, so a half-written file is never left behind: the window
+    /// closes once the file is written, and stays open (with the reason) if it couldn't be.
+    private func closeWhenSaved(_ task: Task<URL?, Never>) {
+        guard !closing else { return }
+        closing = true
+        Task { [weak self] in
+            let saved = await task.value
+            self?.closing = false
+            if saved != nil { self?.window?.performClose(nil) }
+        }
+    }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if let task = model.saveTask {
+            closeWhenSaved(task)
+            return false
+        }
         model.canvas.endEditing(commit: true)
         guard model.edited else { return true }
         let alert = NSAlert()
@@ -547,8 +616,8 @@ final class EditorController: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: L("Kaydetme", "Don't save"))
         switch alert.runModal() {
         case .alertFirstButtonReturn:
-            save()
-            return !model.edited
+            if let task = model.save() { closeWhenSaved(task) }
+            return false
         case .alertThirdButtonReturn: return true
         default: return false
         }

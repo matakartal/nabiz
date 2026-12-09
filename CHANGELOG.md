@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Saving big PDFs no longer freezes the window:** the PDF editor and the page grid save in the background, with
+  "Saving… page 3 of 120" over the page; meanwhile nothing can be changed, and closing the window waits for the file
+  to be written. Blacking out on a poster-sized page no longer fails or saves the page blank, and typing in the
+  launcher no longer opens the copied PDF again on every key.
+
 ## 1.19.0
 
 - **Edit a PDF:** "Edit the PDF…" (first in the PDF tools) opens it to change: click a line of its own text and
