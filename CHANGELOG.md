@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.20.0
 
 - **Trim a video:** with a video in the tools, type the part to keep, like `0:10-0:45`, `-0:30` (the first 30
   seconds) or `1:00-` (from a minute to the end), with or without `trim`. It's copied into a new file next to the
@@ -19,6 +19,14 @@
   the name, and `rename lower`, `upper` or `title` changes the letters (the Turkish way when Nabız is in Turkish;
   `adlandır` works too). The row shows the first new names before you press Return, extensions stay, no file is
   ever written over (a taken name gets " 2"), and one Undo puts every name back.
+
+- **Fixes:** clicking a notification opens only what it's about (Komuta or the panel no longer open on top);
+  Nabız opens once, even with another copy or the login item starting it together, and "Open at login" points at
+  the copy in Applications. The PDF editor keeps a retyped line, a picture or a signature upright on turned pages,
+  saves a dragged line where it was dragged and never saves over the original; damaged PDFs don't crash it and big
+  ones open much faster. `2 - 4` picks pages 2 to 4, links inside a PDF keep working after picking, merging or
+  arranging pages, a cleaned link keeps its meaning, Windows line breaks count as lines, a turned phone video made
+  smaller stays in place, more pasted hash shapes are checked and a 2FA key split over two lines works.
 
 ## 1.19.0
 
